@@ -1,0 +1,22 @@
+//
+//  StreamConfiguration.m
+//  Moonlight
+//
+//  Created by Diego Waxemberg on 10/20/14.
+//  Copyright (c) 2014 Moonlight Stream. All rights reserved.
+//
+
+#import "StreamConfiguration.h"
+
+@implementation StreamConfiguration
+@synthesize host, httpsPort, appID, appUUID, width, height, frameRate, bitRate, riKeyId, riKey, gamepadMask, appName, optimizeGameSettings, playAudioOnPC, swapABXYButtons, audioConfiguration, supportedVideoFormats, multiController, serverCert, serverId, rtspSessionUrl, serverCodecModeSupport, virtualDisplayCapable, virtualDisplay, scaleFactor;
+
+- (instancetype)init {
+    self = [super init];
+    if (self != nil) {
+        self.scaleFactor = 100;
+    }
+    return self;
+}
+
+@end
