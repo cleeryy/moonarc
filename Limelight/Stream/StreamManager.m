@@ -97,6 +97,17 @@
     // Populate the config's version fields from serverinfo
     _config.appVersion = appversion;
     _config.gfeVersion = gfeVersion;
+    // Always prefer the live server's codec capability mask. A stale/cached
+    // host entry (sync merge, old pairing) may carry 0 here, which makes
+    // LiStartConnection() fail silently before any stage callback runs.
+    NSString* liveCodecSupport = [[serverInfoResp getStringTag:@"ServerCodecModeSupport"] trim];
+    if (liveCodecSupport.length > 0) {
+        int liveMask = [liveCodecSupport intValue];
+        if (liveMask != 0 && _config.serverCodecModeSupport != liveMask) {
+            [[MoonArcDiagnostics shared] log:@"Server codec mask refreshed: %d → %d", _config.serverCodecModeSupport, liveMask];
+            _config.serverCodecModeSupport = liveMask;
+        }
+    }
     
     // resumeApp and launchApp handle calling launchFailed
     NSString* sessionUrl;

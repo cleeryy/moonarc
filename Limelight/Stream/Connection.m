@@ -8,6 +8,7 @@
 
 #import "Connection.h"
 #import "Utils.h"
+#import "LoadingFrameViewController.h"
 
 #import <VideoToolbox/VideoToolbox.h>
 
@@ -36,6 +37,7 @@ static OpusMSDecoder* opusDecoder;
 static id<ConnectionCallbacks> _callbacks;
 static int lastFrameNumber;
 static int activeVideoFormat;
+static BOOL lastStartFailureReported;
 static video_stats_t currentVideoStats;
 static video_stats_t lastVideoStats;
 static NSLock* videoStatsLock;
@@ -340,6 +342,7 @@ void ClStageComplete(int stage)
 
 void ClStageFailed(int stage, int errorCode)
 {
+    lastStartFailureReported = YES;
     [_callbacks stageFailed:LiGetStageName(stage) withError:errorCode portTestFlags:LiGetPortFlagsFromStage(stage)];
 }
 
@@ -510,14 +513,22 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
 -(void) main
 {
     [initLock lock];
-    LiStartConnection(&_serverInfo,
-                      &_streamConfig,
-                      &_clCallbacks,
-                      &_drCallbacks,
-                      &_arCallbacks,
-                      NULL, 0,
-                      NULL, 0);
+    lastStartFailureReported = NO;
+    int startErr = LiStartConnection(&_serverInfo,
+                                     &_streamConfig,
+                                     &_clCallbacks,
+                                     &_drCallbacks,
+                                     &_arCallbacks,
+                                     NULL, 0,
+                                     NULL, 0);
     [initLock unlock];
+    if (startErr != 0 && !lastStartFailureReported) {
+        // LiStartConnection() can reject the configuration before invoking
+        // any stage callback. Report the failure so the UI never hangs on
+        // the loading screen.
+        Log(LOG_E, @"LiStartConnection failed before callbacks: %d", startErr);
+        [_callbacks launchFailed:MoonArcLocalizedFormat(@"Failed to start stream (error %d)", startErr)];
+    }
 }
 
 @end

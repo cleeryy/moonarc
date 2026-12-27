@@ -1768,6 +1768,11 @@ static BOOL stIsGrayscale(UIColor* color) {
     _streamControllerBadge.layer.cornerCurve = kCACornerCurveContinuous;
     _streamControllerBadge.clipsToBounds = YES;
     _streamControllerBadge.isAccessibilityElement = YES;
+    _streamControllerBadge.userInteractionEnabled = YES;
+    _streamControllerBadge.accessibilityTraits = UIAccessibilityTraitButton;
+    _streamControllerBadge.accessibilityHint = MoonArcLocalized(@"Opens the in-app stream menu");
+    UITapGestureRecognizer* badgeTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(togglePauseMenu)];
+    [_streamControllerBadge addGestureRecognizer:badgeTap];
     _streamControllerBadge.hidden = YES;
     [self.view addSubview:_streamControllerBadge];
 
@@ -1943,22 +1948,11 @@ static BOOL stIsGrayscale(UIColor* color) {
 }
 
 - (void)configureStreamController:(GCController*)controller {
-    if (controller == nil) return;
-    __weak typeof(self) weakSelf = self;
-    void (^bindMenu)(GCControllerButtonInput*) = ^(GCControllerButtonInput* menuButton) {
-        if (menuButton == nil) return;
-        menuButton.pressedChangedHandler = ^(GCControllerButtonInput* button, float value, BOOL pressed) {
-            if (pressed) {
-                [weakSelf togglePauseMenu];
-            }
-        };
-    };
-    if (controller.extendedGamepad != nil) {
-        bindMenu(controller.extendedGamepad.buttonMenu);
-        bindMenu(controller.extendedGamepad.buttonOptions);
-    } else if (controller.microGamepad != nil) {
-        bindMenu(controller.microGamepad.buttonMenu);
-    }
+    // Controller Menu/Options buttons belong to the host game (Start/Pause/Back).
+    // Do not install pressedChangedHandler overrides here: ControllerSupport sends
+    // them through the normal remote input path. The in-app stream menu is opened
+    // by tapping the controller badge instead.
+    (void)controller;
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection*)previousTraitCollection {
@@ -1998,9 +1992,9 @@ static BOOL stIsGrayscale(UIColor* color) {
     if (_pauseMenu == nil) return;
     if (_pauseMenu.isVisible) {
         [_pauseMenu hide];
-        [[MoonArcDiagnostics shared] log:@"Pause menu closed via controller"];
+        [[MoonArcDiagnostics shared] log:@"Pause menu closed"];
     } else {
-        [[MoonArcDiagnostics shared] log:@"Pause menu opened via controller"];
+        [[MoonArcDiagnostics shared] log:@"Pause menu opened from HUD badge"];
         [_pauseMenu showInView:self.view title:self.streamConfig.appName];
     }
     [self updateStreamControllerUI];

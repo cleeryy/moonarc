@@ -1069,7 +1069,12 @@ static NSNumber* MoonArcSyncEntryNumber(NSDictionary* entries, NSString* key, do
         if (mac.length > 0) host.mac = mac;
         NSInteger httpsPort = [entry[@"httpsPort"] integerValue];
         host.httpsPort = (unsigned short)(httpsPort > 0 ? httpsPort : 47989);
-        host.serverCodecModeSupport = [entry[@"serverCodecModeSupport"] intValue];
+        if (entry[@"serverCodecModeSupport"] != nil) {
+            NSInteger incomingCodecMask = [entry[@"serverCodecModeSupport"] integerValue];
+            if (incomingCodecMask != 0 || host.serverCodecModeSupport == 0) {
+                host.serverCodecModeSupport = (int)incomingCodecMask;
+            }
+        }
         host.isNvidiaServerSoftware = MoonArcSyncBool(entry[@"isNvidiaServerSoftware"]);
         NSString* appVersion = MoonArcSyncString(entry[@"serverAppVersion"]);
         if (appVersion.length > 0) host.serverAppVersion = appVersion;
