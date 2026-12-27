@@ -69,6 +69,11 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
     else {
         [_view.layer addSublayer:displayLayer];
     }
+    // A24.2 — keep the current pan/zoom transform on a recreated video layer.
+    [_view applyVideoZoomTransformToLayers];
+    // A24.4 — a fresh layer is hidden until the next IDR, even if the local
+    // video is currently shown on the external display.
+    [_view setVideoLayerRevealed:NO];
     
     if (formatDesc != nil) {
         CFRelease(formatDesc);
@@ -428,6 +433,23 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
     return formatDesc;
 }
 
++ (BOOL)enqueueMirrorSampleBuffer:(CMSampleBufferRef)sampleBuffer
+                          toLayer:(AVSampleBufferDisplayLayer*)layer
+                            isIDR:(BOOL)isIDR
+{
+    if (sampleBuffer == NULL || layer == nil) {
+        return NO;
+    }
+    if (layer.status == AVQueuedSampleBufferRenderingStatusFailed) {
+        return NO;
+    }
+    [layer enqueueSampleBuffer:sampleBuffer];
+    if (isIDR) {
+        layer.hidden = NO;
+    }
+    return YES;
+}
+
 // This function must free data for bufferType == BUFFER_TYPE_PICDATA
 - (int)submitDecodeBuffer:(unsigned char *)data length:(int)length bufferType:(int)bufferType decodeUnit:(PDECODE_UNIT)du
 {
@@ -623,11 +645,38 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
 
     // Enqueue the next frame
     [self->displayLayer enqueueSampleBuffer:sampleBuffer];
+    BOOL isIDR = (du->frameType == FRAME_TYPE_IDR);
+    if (isIDR) {
+        // Ensure the layer is visible now (unless the external display is active).
+        [self->_view setVideoLayerRevealed:YES];
+    }
+
+    // A24.4 — mirror the same sample buffer to the external display layer, if any.
+    AVSampleBufferDisplayLayer* mirror = self->_view.externalVideoLayer;
+    if (mirror != nil) {
+        BOOL mirrorEnqueued = [VideoDecoderRenderer enqueueMirrorSampleBuffer:sampleBuffer toLayer:mirror isIDR:isIDR];
+        if (!mirrorEnqueued) {
+            Log(LOG_E, @"External display layer failed: %@", mirror.error);
+            AVSampleBufferDisplayLayer* rebuilt = self->_view.externalVideoLayerRebuildHandler != nil
+                ? self->_view.externalVideoLayerRebuildHandler() : nil;
+            if (rebuilt != nil) {
+                self->_view.externalVideoLayer = rebuilt;
+                mirrorEnqueued = [VideoDecoderRenderer enqueueMirrorSampleBuffer:sampleBuffer toLayer:rebuilt isIDR:isIDR];
+                mirror = rebuilt;
+                if (!isIDR) {
+                    // Resync the rebuilt mirror on the next IDR.
+                    LiRequestIdrFrame();
+                }
+            } else {
+                self->_view.externalVideoLayer = nil;
+            }
+        }
+        if (mirrorEnqueued && isIDR) {
+            [self->_view notifyExternalVideoRevealed];
+        }
+    }
     
-    if (du->frameType == FRAME_TYPE_IDR) {
-        // Ensure the layer is visible now
-        self->displayLayer.hidden = NO;
-        
+    if (isIDR) {
         // Tell our parent VC to hide the progress indicator
         [self->_callbacks videoContentShown];
     }

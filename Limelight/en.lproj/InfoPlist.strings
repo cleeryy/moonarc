@@ -1,2 +1,8 @@
 /* Localized versions of Info.plist keys */
-
+"Launch Last PC" = "Launch Last PC";
+"Open Favorites" = "Open Favorites";
+"Add a PC" = "Add a PC";
+"Resume your latest stream" = "Resume your latest stream";
+"Your pinned apps" = "Your pinned apps";
+"Pair a new PC" = "Pair a new PC";
+"NSCameraUsageDescription" = "MoonArc uses the camera to scan a pairing QR code. Nothing is recorded or uploaded.";

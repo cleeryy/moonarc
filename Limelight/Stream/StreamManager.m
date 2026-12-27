@@ -97,6 +97,11 @@
     // Populate the config's version fields from serverinfo
     _config.appVersion = appversion;
     _config.gfeVersion = gfeVersion;
+    // A23.6 — refill Apollo Server Commands from the live /serverinfo response
+    // (fail-closed: cleared when absent or without the server_cmd permission).
+    NSArray<NSString*>* liveServerCommands = [serverInfoResp apolloServerCommandsIfPermitted];
+    _config.serverCommands = liveServerCommands;
+    _config.serverCommandsAvailable = liveServerCommands.count > 0;
     // Always prefer the live server's codec capability mask. A stale/cached
     // host entry (sync merge, old pairing) may carry 0 here, which makes
     // LiStartConnection() fail silently before any stage callback runs.
@@ -111,13 +116,16 @@
     
     // resumeApp and launchApp handle calling launchFailed
     NSString* sessionUrl;
-    if ([serverState hasSuffix:@"_SERVER_BUSY"]) {
+    BOOL serverBusy = [serverState hasSuffix:@"_SERVER_BUSY"];
+    // A23.5 — Remote Input always launches with the special UUID, even when
+    // another app is running, so Apollo attaches to the running app.
+    if (MoonArcStreamShouldUseResume(serverBusy, _config.inputOnly)) {
         // App already running, resume it
         if (![self resumeApp:hMan receiveSessionUrl:&sessionUrl]) {
             return;
         }
     } else {
-        // Start app
+        // Start app (or attach an input-only session to the running app)
         if (![self launchApp:hMan receiveSessionUrl:&sessionUrl]) {
             return;
         }

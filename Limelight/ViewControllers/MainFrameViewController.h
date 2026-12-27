@@ -16,6 +16,7 @@
 
 @class MoonArcNetworkStatus;
 @class MoonArcHostAppsViewController;
+@class MoonArcPairLink;
 
 @interface MainFrameViewController : UICollectionViewController <DiscoveryCallback, PairCallback, HostCallback, AppCallback, AppAssetCallback, NSURLConnectionDelegate>
 
@@ -31,6 +32,8 @@
 #if !TARGET_OS_TV
 /// A21.1: re-applies saved preferences when the PCs tab becomes visible again.
 - (void)reloadSettingsOnReturn;
+/// A30: re-applies theme colors, fonts and corner radii after a theme switch.
+- (void)refreshThemeAppearance;
 /// App prefs / sorting helpers (shared with the apps selftest and A6).
 - (BOOL)isAppFavorite:(TemporaryApp*)app;
 - (void)toggleFavoriteForApp:(TemporaryApp*)app;
@@ -82,6 +85,9 @@
 - (void)refreshHandoffActivity;
 - (MoonArcHostAppsViewController*)presentHostAppsForHost:(TemporaryHost*)host animated:(BOOL)animated;
 - (void)hostAppsDidClose:(MoonArcHostAppsViewController*)hostApps;
+/// A23.4 — executes a confirmed art:// pairing link (host discovery then
+/// normal PairManager flow, optionally using the link OTP and cert pin).
+- (void)confirmPairingWithLink:(MoonArcPairLink*)link;
 #endif
 
 @end

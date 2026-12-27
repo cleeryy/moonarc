@@ -38,6 +38,9 @@ typedef NS_ENUM(int32_t, ResolutionMode) {
 @property (nonatomic) BOOL optimizeGames;
 @property (nonatomic) BOOL enableHdr;
 @property (nonatomic) BOOL absoluteTouchMode;
+// A26.1/A26.2 — 59.94 Hz fractional flag carried with ephemeral settings copies
+// (profiles/presets apply it without modifying the saved preference until saved).
+@property (nonatomic) BOOL fractionalRefresh;
 @property (nonatomic) BOOL statsOverlay;
 @property (nonatomic) enum {
     VIDEO_SCALING_FIT,

@@ -466,7 +466,19 @@
     // used to use 60 here but that locked the frame rate to 60 FPS
     // on GFE 3.20.3. We do not do this hack for Sunshine (which is
     // indicated by a negative version in the last field.
-    int fps = (config.frameRate > 60 && ![config.appVersion containsString:@".-"]) ? 0 : config.frameRate;
+    // A24.1 — fractional 59.94 Hz is sent as 59940 milli-fps (nominal
+    // frameRate stays 60 for LiStartConnection); custom 90/100 Hz rates
+    // are sent explicitly so Sunshine/Apollo receive the requested rate.
+    int fps;
+    if (config.fractionalRefreshRate && config.frameRate == 60) {
+        fps = 59940;
+    } else if (config.frameRate == 90 || config.frameRate == 100) {
+        fps = config.frameRate;
+    } else if (config.frameRate > 60 && ![config.appVersion containsString:@".-"]) {
+        fps = 0;
+    } else {
+        fps = config.frameRate;
+    }
 
     // A23.1 — Apollo virtual display and scaling parameters. Only sent for
     // hosts that advertised Apollo support over HTTPS /serverinfo so standard

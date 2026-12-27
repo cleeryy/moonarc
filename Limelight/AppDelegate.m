@@ -11,8 +11,12 @@
 #import "KeychainManager.h"
 #import "LoadingFrameViewController.h"
 #import "Settings+CoreDataClass.h"
+#import "MoonArcDeepLink.h"
+#import "MoonArcPairLink.h"
 #if !TARGET_OS_TV
 #import "MainFrameViewController.h"
+#import "MoonArcRootTabBarController.h"
+#import <CoreSpotlight/CoreSpotlight.h>
 #endif
 
 #include "Limelight.h"
@@ -185,7 +189,101 @@ static void liLogMessage(const char* format, ...)
     [self migrateUniqueIdToKeychain];
     [self migrateClientKeyPairToKeychain];
     // Home screen shortcuts are delivered to SceneDelegate under the UIScene lifecycle
+#if !TARGET_OS_TV
+    NSURL* launchURL = launchOptions[UIApplicationLaunchOptionsURLKey];
+    if ([launchURL isKindOfClass:[NSURL class]]) {
+        [self handleOpenURL:launchURL];
+    }
+#endif
     return YES;
+}
+
+#if !TARGET_OS_TV
+static BOOL MoonArcRootTabBarReady(UIViewController* root) {
+    if (root == nil) return NO;
+    if ([root isKindOfClass:[MoonArcRootTabBarController class]]) return YES;
+    if ([root isKindOfClass:[UINavigationController class]]) {
+        return MoonArcRootTabBarReady(((UINavigationController*)root).topViewController);
+    }
+    if ([root isKindOfClass:[UITabBarController class]]) {
+        return MoonArcRootTabBarReady(((UITabBarController*)root).selectedViewController);
+    }
+    for (UIViewController* child in root.childViewControllers) {
+        if (MoonArcRootTabBarReady(child)) return YES;
+    }
+    if (root.presentedViewController != nil) return MoonArcRootTabBarReady(root.presentedViewController);
+    return NO;
+}
+
+- (BOOL)application:(UIApplication*)application openURL:(NSURL*)url options:(NSDictionary<UIApplicationOpenURLOptionsKey, id>*)options {
+    (void)application;
+    (void)options;
+    return [self handleOpenURL:url];
+}
+#endif
+
+- (BOOL)handleOpenURL:(NSURL*)url {
+    if (url == nil) return NO;
+    NSString* scheme = url.scheme.lowercaseString;
+    if (![scheme isEqualToString:MoonArcURLScheme] &&
+        ![scheme isEqualToString:MoonArcPairURLScheme]) {
+        return NO;
+    }
+    self.pendingDeepLinkString = url.absoluteString;
+    [self processPendingRequests];
+    return YES;
+}
+
+- (void)handleQuickActionType:(NSString*)type
+                     userInfo:(NSDictionary*)userInfo
+            completionHandler:(void (^)(BOOL))completionHandler {
+    if (type.length == 0) {
+        if (completionHandler != nil) completionHandler(NO);
+        return;
+    }
+    self.pendingQuickActionType = [type copy];
+    self.pendingQuickActionUserInfo = [userInfo isKindOfClass:[NSDictionary class]] ? [userInfo copy] : nil;
+    if (self.shortcutCompletionHandler != nil) {
+        void (^previous)(BOOL) = self.shortcutCompletionHandler;
+        self.shortcutCompletionHandler = nil;
+        previous(NO);
+    }
+    self.shortcutCompletionHandler = completionHandler;
+    [self processPendingRequests];
+}
+
+- (void)processPendingRequests {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self processPendingRequests];
+        });
+        return;
+    }
+#if !TARGET_OS_TV
+    UIViewController* root = self.window.rootViewController;
+    if (!MoonArcRootTabBarReady(root)) return;
+    if (self.pendingDeepLinkString.length > 0) {
+        NSString* raw = self.pendingDeepLinkString;
+        self.pendingDeepLinkString = nil;
+        NSURL* url = [NSURL URLWithString:raw];
+        if (url != nil) {
+            [MoonArcDeepLinkRouter routeURL:url inRootViewController:root animated:NO];
+        }
+    }
+    if (self.pendingQuickActionType.length > 0) {
+        NSString* type = self.pendingQuickActionType;
+        NSDictionary* info = self.pendingQuickActionUserInfo;
+        void (^completion)(BOOL) = self.shortcutCompletionHandler;
+        self.pendingQuickActionType = nil;
+        self.pendingQuickActionUserInfo = nil;
+        self.shortcutCompletionHandler = nil;
+        BOOL handled = [MoonArcDeepLinkRouter routeQuickActionType:type
+                                                          userInfo:info
+                                              inRootViewController:root
+                                                        completion:nil];
+        if (completion != nil) completion(handled);
+    }
+#endif
 }
 
 - (void)applicationWillResignActive:(UIApplication *)application
@@ -374,7 +472,10 @@ static void liLogMessage(const char* format, ...)
 #if !TARGET_OS_TV
     UIApplicationShortcutItem* shortcut = connectionOptions.shortcutItem;
     if (shortcut != nil) {
-        appDelegate.pcUuidToLoad = (NSString*)[shortcut.userInfo objectForKey:@"UUID"];
+        [appDelegate handleQuickActionType:shortcut.type userInfo:shortcut.userInfo completionHandler:nil];
+    }
+    for (UIOpenURLContext* context in connectionOptions.URLContexts) {
+        [appDelegate handleOpenURL:context.URL];
     }
 #endif
 
@@ -392,6 +493,9 @@ static void liLogMessage(const char* format, ...)
     // Existing code reaches the window through the app delegate
     appDelegate.window = self.window;
     [self.window makeKeyAndVisible];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [appDelegate processPendingRequests];
+    });
 }
 
 #if !TARGET_OS_TV
@@ -419,16 +523,46 @@ static MainFrameViewController* MoonArcFindMainFrameController(UIViewController*
 
 - (void)scene:(UIScene *)scene continueUserActivity:(NSUserActivity *)userActivity {
     (void)scene;
+    AppDelegate* appDelegate = (AppDelegate*)[UIApplication sharedApplication].delegate;
+    if ([userActivity.activityType isEqualToString:CSSearchableItemActionType]) {
+        id identifier = userActivity.userInfo[CSSearchableItemActivityIdentifier];
+        if ([identifier isKindOfClass:[NSString class]] && [(NSString*)identifier length] > 0) {
+            NSURL* url = [NSURL URLWithString:(NSString*)identifier];
+            if (url != nil) {
+                [appDelegate handleOpenURL:url];
+                return;
+            }
+        }
+    }
     MainFrameViewController* main = MoonArcFindMainFrameController(self.window.rootViewController);
-    if (main != nil) {
-        [main restoreHandoffActivity:userActivity];
+    if (main != nil && [main restoreHandoffActivity:userActivity]) {
+        return;
+    }
+    // Siri/Shortcuts may deliver our activity with deepLink userInfo.
+    id deepLink = userActivity.userInfo[@"deepLink"];
+    if ([deepLink isKindOfClass:[NSString class]] && [(NSString*)deepLink length] > 0) {
+        NSURL* url = [NSURL URLWithString:(NSString*)deepLink];
+        if (url != nil) {
+            [appDelegate handleOpenURL:url];
+        }
     }
 }
 
-- (void)windowScene:(UIWindowScene *)windowScene performActionForShortcutItem:(UIApplicationShortcutItem *)shortcutItem completionHandler:(void (^)(BOOL succeeded))completionHandler {
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts {
+    (void)scene;
     AppDelegate* appDelegate = (AppDelegate*)[UIApplication sharedApplication].delegate;
-    appDelegate.pcUuidToLoad = (NSString*)[shortcutItem.userInfo objectForKey:@"UUID"];
-    appDelegate.shortcutCompletionHandler = completionHandler;
+    for (UIOpenURLContext* context in URLContexts) {
+        [appDelegate handleOpenURL:context.URL];
+    }
+    [appDelegate processPendingRequests];
+}
+
+- (void)windowScene:(UIWindowScene *)windowScene performActionForShortcutItem:(UIApplicationShortcutItem *)shortcutItem completionHandler:(void (^)(BOOL succeeded))completionHandler {
+    (void)windowScene;
+    AppDelegate* appDelegate = (AppDelegate*)[UIApplication sharedApplication].delegate;
+    [appDelegate handleQuickActionType:shortcutItem.type
+                             userInfo:shortcutItem.userInfo
+                    completionHandler:completionHandler];
 }
 #endif
 

@@ -23,4 +23,10 @@
 
 - (int)submitDecodeBuffer:(unsigned char *)data length:(int)length bufferType:(int)bufferType decodeUnit:(PDECODE_UNIT)du;
 
+// A24.4 — mirror the decoded sample buffer into the external display layer.
+// Returns NO when the layer is missing or in the failed state (caller rebuilds it).
++ (BOOL)enqueueMirrorSampleBuffer:(CMSampleBufferRef)sampleBuffer
+                          toLayer:(AVSampleBufferDisplayLayer*)layer
+                            isIDR:(BOOL)isIDR;
+
 @end

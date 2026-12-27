@@ -36,12 +36,65 @@ static BOOL sParseServerInfoUInt32(NSString* raw, uint32_t* out) {
     return YES;
 }
 
+// A23.6 — Apollo Server Commands are free-form host-configured names. Keep
+// their order (the list index is the command id sent to the host), trim, drop
+// empty entries, cap the count and length. Parsed XML text is never treated as
+// HTML/rich text (entities are already decoded by libxml2).
+static const NSUInteger kMoonArcMaxServerCommands = 64;
+static const NSUInteger kMoonArcMaxServerCommandLength = 128;
+
+static NSString* sCapServerCommandName(NSString* name) {
+    if (name.length <= kMoonArcMaxServerCommandLength) {
+        return name;
+    }
+    NSMutableString* capped = [NSMutableString string];
+    __block NSUInteger total = 0;
+    [name enumerateSubstringsInRange:NSMakeRange(0, name.length)
+                             options:NSStringEnumerationByComposedCharacterSequences
+                          usingBlock:^(NSString* substring, NSRange substringRange, NSRange enclosingRange, BOOL* stop) {
+        if (total + substring.length > kMoonArcMaxServerCommandLength) {
+            *stop = YES;
+            return;
+        }
+        [capped appendString:substring];
+        total += substring.length;
+    }];
+    return [capped copy];
+}
+
+static NSArray<NSString*>* sParseServerCommands(NSArray<NSString*>* rawValues) {
+    NSMutableArray<NSString*>* commands = [NSMutableArray array];
+    for (NSString* raw in rawValues) {
+        if (commands.count >= kMoonArcMaxServerCommands) {
+            break;
+        }
+        if (![raw isKindOfClass:[NSString class]]) {
+            continue;
+        }
+        NSString* name = [raw trim];
+        if (name.length == 0) {
+            continue;
+        }
+        [commands addObject:sCapServerCommandName(name)];
+    }
+    return [commands copy];
+}
+
 @implementation ServerInfoResponse
 @synthesize data, statusCode, statusMessage;
 
 - (void) populateWithData:(NSData *)xml {
     self.data = xml;
     [super parseData];
+}
+
+- (NSArray<NSString*>*) apolloServerCommandsIfPermitted {
+    uint32_t permissionMask = 0;
+    BOOL permissionKnown = sParseServerInfoUInt32([self getStringTag:TAG_APOLLO_PERMISSION], &permissionMask);
+    if (!permissionKnown || (permissionMask & MoonArcApolloPermissionServerCommand) == 0) {
+        return @[];
+    }
+    return sParseServerCommands([self getStringTags:TAG_SERVER_COMMAND]);
 }
 
 - (void) populateHost:(TemporaryHost*)host {
@@ -162,6 +215,17 @@ static BOOL sParseServerInfoUInt32(NSString* raw, uint32_t* out) {
         host.apolloPermissionKnown = permissionKnown;
         host.apolloPermissionMask = effectiveMask;
         [host saveMoonArcPreferences];
+    }
+
+    // A23.6 — Apollo Server Commands. Never persisted: refilled from each
+    // /serverinfo response and cleared when absent or not permitted (fail-closed
+    // for Sunshine, unknown permissions and clients without server_cmd).
+    NSArray<NSString*>* serverCommands = permissionKnown
+        ? [self apolloServerCommandsIfPermitted]
+        : @[];
+    host.apolloServerCommands = serverCommands;
+    if (serverCommands.count > 0) {
+        Log(LOG_I, @"Apollo server commands: %lu available", (unsigned long)serverCommands.count);
     }
 }
 

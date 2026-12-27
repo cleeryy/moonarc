@@ -58,12 +58,18 @@ typedef NS_OPTIONS(uint32_t, MoonArcApolloPermission) {
 // Transient: the last applist fetch returned Apollo's fake "Permission Denied"
 // entry (the device is not allowed to list apps on this host).
 @property (atomic) BOOL apolloAppListPermissionDenied;
+// A23.6 — Apollo Server Commands (ordered names from <ServerCommand>, index =
+// command id). Runtime-only: never persisted, refilled on each /serverinfo.
+@property (atomic, copy) NSArray<NSString*>* apolloServerCommands;
 - (BOOL)canLaunch;
 - (BOOL)canView;
 - (BOOL)canList;
 /// YES when known permissions contain view or launch (pre-launch gate).
 - (BOOL)apolloAllowsLaunchAttempt;
 - (NSString*)permissionSummary;
+/// A23.6 — fail-closed: requires known Apollo permissions with server_cmd and
+/// at least one command name (unknown/Sunshine/permission absent => NO).
+- (BOOL)apolloServerCommandsAvailable;
 
 // MoonArc per-host preferences (persisted in NSUserDefaults, no CoreData migration needed).
 @property (atomic) BOOL pinned;

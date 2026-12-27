@@ -19,9 +19,13 @@
 /// Monochrome derived tile used when an app has no box art (or only a GFE placeholder).
 @interface MoonArcDerivedIconView : UIView
 @property (nonatomic, strong, readonly) UILabel* initialsLabel;
+@property (nonatomic, strong, readonly) UIImageView* symbolImageView;
 @property (nonatomic, copy, readonly) NSString* initials;
+@property (nonatomic, copy, readonly) NSString* symbolName;
 @property (nonatomic, readonly) NSUInteger toneIndex;
 - (instancetype)initWithInitials:(NSString*)initials toneIndex:(NSUInteger)toneIndex;
+/// A23.5 — Derived tile with an SF Symbol (e.g. "keyboard" for Remote Input).
+- (instancetype)initWithInitials:(NSString*)initials toneIndex:(NSUInteger)toneIndex symbolName:(nullable NSString*)symbolName;
 @end
 
 /// A14.2 — shared monochrome dithering tile, built once and reused by skeletons.
@@ -68,6 +72,10 @@
 @property (nonatomic, strong, readonly) UIView* runningBadgeView;
 @property (nonatomic, strong, readonly) UILabel* runningBadgeLabel;
 @property (nonatomic, strong, readonly) UIView* favoriteBadgeView;
+// A23.5 — Apollo Remote Input badge ("Input Only" + keyboard symbol).
+@property (nonatomic, strong, readonly) UIView* remoteInputBadgeView;
+@property (nonatomic, strong, readonly) UILabel* remoteInputBadgeLabel;
+@property (nonatomic, readonly) BOOL isRemoteInput;
 @property (nonatomic, strong, readonly) UILabel* appNameLabel;
 @property (nonatomic, readonly) BOOL showingDerivedIcon;
 @property (nonatomic, readonly) BOOL showingRunningBadge;

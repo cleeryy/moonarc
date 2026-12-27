@@ -13,6 +13,7 @@
 
 @implementation HttpResponse {
     NSMutableDictionary* _elements;
+    NSMutableDictionary<NSString*, NSMutableArray<NSString*>*>* _allElements;
 }
 @synthesize data, statusCode, statusMessage;
 
@@ -23,6 +24,11 @@
 
 - (NSString*) getStringTag:(NSString*)tag {
     return [_elements objectForKey:tag];
+}
+
+- (NSArray<NSString*>*) getStringTags:(NSString*)tag {
+    NSArray<NSString*>* values = [_allElements objectForKey:tag];
+    return values != nil ? [values copy] : @[];
 }
 
 - (BOOL) getIntTag:(NSString *)tag value:(NSInteger*)value {
@@ -41,6 +47,7 @@
 
 - (void) parseData {
     _elements = [[NSMutableDictionary alloc] init];
+    _allElements = [[NSMutableDictionary alloc] init];
     xmlDocPtr docPtr = xmlParseMemory([self.data bytes], (int)[self.data length]);
     if (docPtr == NULL) {
         Log(LOG_W, @"An error occured trying to parse xml.");
@@ -89,7 +96,15 @@
             value = [[NSString alloc] initWithCString:(const char*)nodeVal encoding:NSUTF8StringEncoding];
         }
         NSString* key = [[NSString alloc] initWithCString:(const char*)node->name encoding:NSUTF8StringEncoding];
-        [_elements setObject:value forKey:key];
+        if (key != nil) {
+            [_elements setObject:value forKey:key];
+            NSMutableArray<NSString*>* values = [_allElements objectForKey:key];
+            if (values == nil) {
+                values = [NSMutableArray array];
+                [_allElements setObject:values forKey:key];
+            }
+            [values addObject:value];
+        }
         xmlFree(nodeVal);
         node = node->next;
     }

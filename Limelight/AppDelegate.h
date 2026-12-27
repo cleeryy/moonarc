@@ -13,6 +13,15 @@
 @property (strong, nonatomic) UIWindow *window;
 @property (strong, nonatomic) NSString *pcUuidToLoad;
 @property (strong, nonatomic) void (^shortcutCompletionHandler)(BOOL);
+// A26.6 — queued moonarc:// URL and Home Screen quick action handling.
+@property (strong, nonatomic) NSString *pendingDeepLinkString;
+@property (strong, nonatomic) NSString *pendingQuickActionType;
+@property (strong, nonatomic) NSDictionary *pendingQuickActionUserInfo;
+- (BOOL)handleOpenURL:(NSURL*)url;
+- (void)handleQuickActionType:(NSString*)type
+                     userInfo:(NSDictionary*)userInfo
+            completionHandler:(void (^)(BOOL succeeded))completionHandler;
+- (void)processPendingRequests;
 
 @property (readonly, strong, nonatomic) NSManagedObjectContext *managedObjectContext;
 @property (readonly, strong, nonatomic) NSManagedObjectModel *managedObjectModel;

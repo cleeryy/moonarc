@@ -25,7 +25,7 @@ static const int LABEL_DY = 20;
 #endif
 
 #if !TARGET_OS_TV
-#define kMLCardCornerRadius MoonArcRadiusSmall
+#define kMLCardCornerRadius MoonArcThemeCornerRadius(MoonArcRadiusSmall)
 #define kMLCardPaddingX MoonArcLayoutMarginCompact
 static const CGFloat kMLCardPaddingY = 14.0f;
 static const CGFloat kMLCardGap = 3.0f;
@@ -201,13 +201,14 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
 
     _iconBadge = [[UIView alloc] initWithFrame:CGRectMake(kMLCardPaddingX, 0, kMLIconBadgeSize, kMLIconBadgeSize)];
     _iconBadge.backgroundColor = mlIconBadgeColor();
-    _iconBadge.layer.cornerRadius = MoonArcRadiusSmall;
+    _iconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusSmall);
     _iconBadge.layer.cornerCurve = kCACornerCurveContinuous;
     _iconBadge.layer.borderWidth = 1.0f;
     _iconBadge.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
     _iconBadge.userInteractionEnabled = NO;
 
-    UIImage* hostGlyph = [UIImage systemImageNamed:@"desktopcomputer"
+    NSString* hostSymbol = MoonArcCoquetteThemeEnabled() ? @"heart.fill" : @"desktopcomputer";
+    UIImage* hostGlyph = [UIImage systemImageNamed:hostSymbol
                               withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:21 weight:UIImageSymbolWeightMedium]];
     if (hostGlyph == nil) {
         hostGlyph = [UIImage imageNamed:@"Computer"];
@@ -351,19 +352,75 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
 - (void)mlUpdateDynamicAppearance {
 #if !TARGET_OS_TV
     if (_iconBadge != nil) {
+        _iconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusSmall);
         _iconBadge.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
+        if (_hostIcon != nil) {
+            BOOL coquette = MoonArcCoquetteThemeEnabled();
+            _hostIcon.tintColor = mlAccentColor();
+            NSString* hostSymbol;
+            UIImageSymbolConfiguration* symbolConfig;
+            if (_host == nil) {
+                hostSymbol = coquette ? @"sparkles" : @"plus";
+                symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightSemibold];
+            } else {
+                hostSymbol = coquette ? @"heart.fill" : @"desktopcomputer";
+                symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:(coquette ? 20 : 21)
+                                                                              weight:(coquette ? UIImageSymbolWeightSemibold : UIImageSymbolWeightMedium)];
+            }
+            UIImage* hostImage = [UIImage systemImageNamed:hostSymbol withConfiguration:symbolConfig];
+            if (hostImage != nil) {
+                _hostIcon.image = hostImage;
+            }
+        }
+    }
+    self.layer.cornerRadius = kMLCardCornerRadius;
+    if (_hostLabel != nil) {
+        _hostLabel.font = MoonArcFontForStyle(MoonArcTextStyleHeadline);
+    }
+    if (_statusLabel != nil) {
+        _statusLabel.font = MoonArcFontForStyle(MoonArcTextStyleSubheadline);
+    }
+    if (_latencyBadge != nil) {
+        _latencyBadge.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleFootnote, UIFontWeightMedium);
+    }
+    if (_lastAccessLabel != nil) {
+        _lastAccessLabel.font = MoonArcFontForStyle(MoonArcTextStyleCaption2);
+    }
+    if (_statsLabel != nil) {
+        _statsLabel.font = MoonArcFontForStyle(MoonArcTextStyleCaption);
+    }
+    if (_defaultBadge != nil) {
+        _defaultBadge.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleCaption2, UIFontWeightSemibold);
+        _defaultBadge.layer.cornerRadius = MAX(8.0f, MoonArcThemeCornerRadius(8.0f));
+    }
+    if (_wakeButton != nil && _wakeButton.configuration != nil) {
+        UIButtonConfiguration* wakeConfig = _wakeButton.configuration;
+        wakeConfig.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id>* (NSDictionary<NSAttributedStringKey, id>* attrs) {
+            NSMutableDictionary* out = [attrs mutableCopy];
+            out[NSFontAttributeName] = MoonArcFontForStyleWithWeight(MoonArcTextStyleSubheadline, UIFontWeightSemibold);
+            return out;
+        };
+        _wakeButton.configuration = wakeConfig;
     }
     if (self.layer.borderWidth >= 2.0f) {
         self.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, self.traitCollection) CGColor];
         self.layer.borderWidth = MoonArcFocusBorderWidthForTraitCollection(self.traitCollection);
-    } else if (self.layer.borderWidth > 0.0f || MoonArcHighContrastForTraitCollection(self.traitCollection)) {
-        BOOL high = MoonArcHighContrastForTraitCollection(self.traitCollection);
-        self.layer.borderWidth = high ? 1.0f : 0.0f;
-        self.layer.borderColor = high
-            ? [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor]
-            : [UIColor clearColor].CGColor;
+        self.backgroundColor = mlFocusedCardColor();
+    } else {
+        self.backgroundColor = mlCardColor();
+        if (self.layer.borderWidth > 0.0f || MoonArcHighContrastForTraitCollection(self.traitCollection)) {
+            BOOL high = MoonArcHighContrastForTraitCollection(self.traitCollection);
+            self.layer.borderWidth = high ? 1.0f : 0.0f;
+            self.layer.borderColor = high
+                ? [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor]
+                : [UIColor clearColor].CGColor;
+        }
     }
+    [self setNeedsLayout];
 #endif
+}
+- (void)applyThemeAppearance {
+    [self mlUpdateDynamicAppearance];
 }
 - (void)traitCollectionDidChange:(UITraitCollection*)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];

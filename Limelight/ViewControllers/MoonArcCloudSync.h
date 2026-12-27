@@ -66,6 +66,8 @@ typedef NS_ENUM(NSInteger, MoonArcCloudSyncStatus) {
 + (instancetype)sharedSync;
 + (BOOL)cloudSyncEnabled;
 + (void)setCloudSyncEnabled:(BOOL)enabled;
+/// A24.1 — YES when the preference key is part of the synced prefs map.
++ (BOOL)syncsPreferenceKey:(NSString*)key;
 
 - (BOOL)isBackendAvailable;
 - (NSString*)statusText;

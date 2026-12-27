@@ -8,13 +8,35 @@
 
 #import "StreamConfiguration.h"
 
+BOOL MoonArcStreamWaitsForFirstVideoFrame(BOOL inputOnly) {
+    return !inputOnly;
+}
+
+BOOL MoonArcStreamAllowsPictureInPictureForMode(BOOL inputOnly, BOOL layerReady, BOOL deviceSupported) {
+    if (inputOnly) return NO;
+    return layerReady && deviceSupported;
+}
+
+BOOL MoonArcStreamAllowsExternalDisplayForMode(BOOL inputOnly, BOOL preferExternal, BOOL externalConnected) {
+    if (inputOnly) return NO;
+    return preferExternal && externalConnected;
+}
+
+BOOL MoonArcStreamShouldUseResume(BOOL serverBusy, BOOL inputOnly) {
+    if (inputOnly) return NO;
+    return serverBusy;
+}
+
 @implementation StreamConfiguration
-@synthesize host, httpsPort, appID, appUUID, width, height, frameRate, bitRate, riKeyId, riKey, gamepadMask, appName, optimizeGameSettings, playAudioOnPC, swapABXYButtons, audioConfiguration, supportedVideoFormats, multiController, serverCert, serverId, rtspSessionUrl, serverCodecModeSupport, virtualDisplayCapable, virtualDisplay, scaleFactor;
+@synthesize host, hostName, httpsPort, appID, appUUID, width, height, frameRate, fractionalRefreshRate, refreshRateMilliHz, bitRate, riKeyId, riKey, gamepadMask, appName, optimizeGameSettings, playAudioOnPC, swapABXYButtons, audioConfiguration, supportedVideoFormats, multiController, serverCert, serverId, rtspSessionUrl, serverCodecModeSupport, virtualDisplayCapable, virtualDisplay, scaleFactor, inputOnly, serverCommands, serverCommandsAvailable;
 
 - (instancetype)init {
     self = [super init];
     if (self != nil) {
         self.scaleFactor = 100;
+        self.inputOnly = NO;
+        self.serverCommands = @[];
+        self.serverCommandsAvailable = NO;
     }
     return self;
 }

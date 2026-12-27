@@ -13,6 +13,8 @@
 
 #import "DataManager.h"
 #import "MoonArcStickSettings.h"
+#import "MoonArcPointerSettings.h"
+#import "MoonArcQuickMenu.h"
 #include "Limelight.h"
 
 #if !TARGET_OS_TV
@@ -23,6 +25,11 @@
 
 @import GameController;
 @import AudioToolbox;
+
+@interface ControllerSupport (MoonArcQuickMenuHold)
+- (void)moonArcUpdateQuickMenuHoldPressed:(BOOL)pressed;
+- (void)moonArcCancelQuickMenuHold;
+@end
 
 // Whether the connected gamepad exposes a usable motion sensor for the
 // requested Moonlight motion type. Used by both the gamepad timers and the
@@ -73,6 +80,7 @@ static BOOL MoonArcControllerCanRumble(Controller* controller) {
 -(void) handleGyroFallbackAppBackground:(NSNotification*)notification;
 -(void) handleGyroFallbackAppForeground:(NSNotification*)notification;
 -(void) handleGyroFallbackDefaultsChanged:(NSNotification*)notification;
+-(void) handleControllerMouseClick:(MoonArcControllerMouseClick)click;
 @end
 #endif
 
@@ -96,6 +104,8 @@ static BOOL MoonArcControllerCanRumble(Controller* controller) {
     
     OnScreenControls *_osc;
     Controller *_oscController;
+    NSTimer* _quickMenuHoldTimer;
+    BOOL _quickMenuHoldTriggered;
     
 #define EMULATING_SELECT     0x1
 #define EMULATING_SPECIAL    0x2
@@ -120,6 +130,10 @@ static BOOL MoonArcControllerCanRumble(Controller* controller) {
     id _gyroFallbackForegroundObserver;
     id _gyroFallbackDefaultsObserver;
     NSLock* _gyroFallbackLock;
+
+    // A25.7 — controller mouse accumulation.
+    float _controllerMouseAccumX;
+    float _controllerMouseAccumY;
 #endif
 }
 
@@ -729,6 +743,7 @@ static BOOL MoonArcControllerCanRumble(Controller* controller) {
 -(void) unregisterControllerCallbacks:(GCController*) controller
 {
     if (controller != NULL) {
+        [self moonArcCancelQuickMenuHold];
         controller.controllerPausedHandler = NULL;
         
         if (controller.extendedGamepad != NULL) {
@@ -1069,21 +1084,62 @@ static BOOL MoonArcControllerCanRumble(Controller* controller) {
                 UPDATE_BUTTON_FLAG(limeController, LB_FLAG, gamepad.leftShoulder.pressed);
                 UPDATE_BUTTON_FLAG(limeController, RB_FLAG, gamepad.rightShoulder.pressed);
                 
+                // A25.7 — controller mouse mode consumes R3 as left click and
+                // L3 as right click (no gamepad button flags are sent then).
+#if !TARGET_OS_TV
+                BOOL controllerMouseMode = MoonArcControllerMouseModeEnabled();
+                BOOL lsWasPressed = (limeController.lastButtonFlags & LS_CLK_FLAG) != 0;
+                BOOL rsWasPressed = (limeController.lastButtonFlags & RS_CLK_FLAG) != 0;
+                if (gamepad.leftThumbstickButton != nil) {
+                    BOOL pressed = gamepad.leftThumbstickButton.pressed;
+                    if (controllerMouseMode) {
+                        UPDATE_BUTTON_FLAG(limeController, LS_CLK_FLAG, NO);
+                        MoonArcControllerMouseClick click =
+                            MoonArcControllerMouseClickForStickButton(NO, lsWasPressed, pressed, YES);
+                        if (click != MoonArcControllerMouseClickNone) {
+                            [self handleControllerMouseClick:click];
+                        }
+                    } else {
+                        UPDATE_BUTTON_FLAG(limeController, LS_CLK_FLAG, pressed);
+                    }
+                }
+                if (gamepad.rightThumbstickButton != nil) {
+                    BOOL pressed = gamepad.rightThumbstickButton.pressed;
+                    if (controllerMouseMode) {
+                        UPDATE_BUTTON_FLAG(limeController, RS_CLK_FLAG, NO);
+                        MoonArcControllerMouseClick click =
+                            MoonArcControllerMouseClickForStickButton(YES, rsWasPressed, pressed, YES);
+                        if (click != MoonArcControllerMouseClickNone) {
+                            [self handleControllerMouseClick:click];
+                        }
+                    } else {
+                        UPDATE_BUTTON_FLAG(limeController, RS_CLK_FLAG, pressed);
+                    }
+                }
+#else
+                BOOL controllerMouseMode = NO;
                 if (gamepad.leftThumbstickButton != nil) {
                     UPDATE_BUTTON_FLAG(limeController, LS_CLK_FLAG, gamepad.leftThumbstickButton.pressed);
                 }
                 if (gamepad.rightThumbstickButton != nil) {
                     UPDATE_BUTTON_FLAG(limeController, RS_CLK_FLAG, gamepad.rightThumbstickButton.pressed);
                 }
+#endif
                 
                 // Options button is optional (only present on Xbox One S and PS4 gamepads)
+                BOOL quickMenuHoldPressed = NO;
                 if (gamepad.buttonOptions != nil) {
                     UPDATE_BUTTON_FLAG(limeController, BACK_FLAG, gamepad.buttonOptions.pressed);
 
                     // For older MFi gamepads, the menu button will already be handled by
                     // the controllerPausedHandler.
                     UPDATE_BUTTON_FLAG(limeController, PLAY_FLAG, gamepad.buttonMenu.pressed);
+                    quickMenuHoldPressed = gamepad.buttonOptions.pressed ||
+                        (gamepad.buttonMenu != nil && gamepad.buttonMenu.pressed);
+                } else if (gamepad.buttonMenu != nil) {
+                    quickMenuHoldPressed = gamepad.buttonMenu.pressed;
                 }
+                [self moonArcUpdateQuickMenuHoldPressed:quickMenuHoldPressed];
                 
                 // Home/Guide button is optional (only present on Xbox One S and PS4 gamepads)
                 if (gamepad.buttonHome != nil) {
@@ -1135,10 +1191,34 @@ static BOOL MoonArcControllerCanRumble(Controller* controller) {
                                                                   deadzonePercent, antiDeadzonePercent);
                 leftStickX = leftStick.x * 0x7FFE;
                 leftStickY = leftStick.y * 0x7FFE;
-                
+
+#if !TARGET_OS_TV
+                if (controllerMouseMode) {
+                    // A25.7 — shaped right stick (deadzone/anti-deadzone applied
+                    // by MoonArcShapeStick above) drives relative mouse motion.
+                    MoonArcControllerMouseDelta delta =
+                        MoonArcControllerMouseStep(rightStick.x, rightStick.y, YES);
+                    self->_controllerMouseAccumX += delta.dx;
+                    self->_controllerMouseAccumY += delta.dy;
+                    short mouseDeltaX = (short)self->_controllerMouseAccumX;
+                    short mouseDeltaY = (short)self->_controllerMouseAccumY;
+                    if (mouseDeltaX != 0 || mouseDeltaY != 0) {
+                        LiSendMouseMoveEvent(mouseDeltaX, mouseDeltaY);
+                        self->_controllerMouseAccumX -= mouseDeltaX;
+                        self->_controllerMouseAccumY -= mouseDeltaY;
+                    }
+                    // Right stick is consumed for pointer movement.
+                    rightStickX = 0;
+                    rightStickY = 0;
+                } else {
+                    rightStickX = rightStick.x * 0x7FFE;
+                    rightStickY = rightStick.y * 0x7FFE;
+                }
+#else
                 rightStickX = rightStick.x * 0x7FFE;
                 rightStickY = rightStick.y * 0x7FFE;
-                
+#endif
+
                 leftTrigger = gamepad.leftTrigger.value * 0xFF;
                 rightTrigger = gamepad.rightTrigger.value * 0xFF;
                 
@@ -1152,6 +1232,15 @@ static BOOL MoonArcControllerCanRumble(Controller* controller) {
         Log(LOG_W, @"Tried to register controller callbacks on NULL controller");
     }
 }
+
+#if !TARGET_OS_TV
+-(void) handleControllerMouseClick:(MoonArcControllerMouseClick)click {
+    NSInteger button = MoonArcControllerMouseClickButton(click);
+    if (button < 0) return;
+    char action = MoonArcControllerMouseClickIsPress(click) ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE;
+    LiSendMouseButtonEvent(action, button == 0 ? BUTTON_LEFT : BUTTON_RIGHT);
+}
+#endif
 
 -(void) unregisterMouseCallbacks:(GCMouse*)mouse {
     mouse.mouseInput.mouseMovedHandler = nil;
@@ -1179,7 +1268,16 @@ static BOOL MoonArcControllerCanRumble(Controller* controller) {
         short truncatedDeltaY = (short)self->accumulatedDeltaY;
         
         if (truncatedDeltaX != 0 || truncatedDeltaY != 0) {
-            LiSendMouseMoveEvent(truncatedDeltaX, truncatedDeltaY);
+            // A25.6 — absolute mode forwards the delta to StreamView so the
+            // pointer maps to a stream position; relative mode is unchanged.
+#if !TARGET_OS_TV
+            if (MoonArcAbsoluteMouseModeEnabled() && self.absoluteMouseMoveHandler != nil) {
+                self.absoluteMouseMoveHandler(truncatedDeltaX, truncatedDeltaY);
+            } else
+#endif
+            {
+                LiSendMouseMoveEvent(truncatedDeltaX, truncatedDeltaY);
+            }
             
             self->accumulatedDeltaX -= truncatedDeltaX;
             self->accumulatedDeltaY -= truncatedDeltaY;
@@ -1587,8 +1685,44 @@ static BOOL MoonArcControllerCanRumble(Controller* controller) {
     }
 }
 
+-(void)moonArcCancelQuickMenuHold
+{
+    [_quickMenuHoldTimer invalidate];
+    _quickMenuHoldTimer = nil;
+    _quickMenuHoldTriggered = NO;
+}
+
+-(void)moonArcUpdateQuickMenuHoldPressed:(BOOL)pressed
+{
+    if (!pressed) {
+        [self moonArcCancelQuickMenuHold];
+        return;
+    }
+    if (!MoonArcQuickMenuControllerHoldEnabled() || _quickMenuHoldTimer != nil || _quickMenuHoldTriggered) {
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    _quickMenuHoldTimer = [NSTimer scheduledTimerWithTimeInterval:MoonArcQuickMenuControllerHoldDuration
+                                                          repeats:NO
+                                                            block:^(NSTimer* timer) {
+        (void)timer;
+        ControllerSupport* strong = weakSelf;
+        if (strong == nil) return;
+        strong->_quickMenuHoldTimer = nil;
+        strong->_quickMenuHoldTriggered = YES;
+        if (!MoonArcQuickMenuControllerHoldEnabled()) return;
+        void (^handler)(void) = strong.quickMenuHoldHandler;
+        if (handler == nil) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            handler();
+        });
+    }];
+}
+
 -(void) cleanup
 {
+    [self moonArcCancelQuickMenuHold];
+    self.quickMenuHoldHandler = nil;
     [[NSNotificationCenter defaultCenter] removeObserver:_controllerConnectObserver];
     [[NSNotificationCenter defaultCenter] removeObserver:_controllerDisconnectObserver];
     [[NSNotificationCenter defaultCenter] removeObserver:_mouseConnectObserver];
@@ -1614,6 +1748,11 @@ static BOOL MoonArcControllerCanRumble(Controller* controller) {
 #endif
     
     _controllerNumbers = 0;
+#if !TARGET_OS_TV
+    _controllerMouseAccumX = 0.0f;
+    _controllerMouseAccumY = 0.0f;
+    self.absoluteMouseMoveHandler = nil;
+#endif
     
     for (Controller* controller in [_controllers allValues]) {
         [self cleanupControllerHaptics:controller];

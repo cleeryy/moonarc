@@ -31,6 +31,8 @@
 - (instancetype)initWithHost:(TemporaryHost*)host owner:(MainFrameViewController*)owner;
 - (void)focusAppWithID:(NSString*)appID;
 - (void)reloadAppsFromHost;
+- (void)refreshLocalizedText;
+- (void)maUpdateDynamicAppearance;
 - (void)receivedAssetForApp:(TemporaryApp*)app;
 - (void)retryLastStream;
 - (NSString*)gridSectionHeaderTitleForSection:(NSInteger)section;
@@ -38,5 +40,11 @@
 - (NSInteger)flatAppCount;
 - (void)appClicked:(TemporaryApp*)app view:(UIView*)view;
 - (void)appLongClicked:(TemporaryApp*)app view:(UIView*)view;
+- (NSArray<NSDictionary*>*)appMenuActionsForApp:(TemporaryApp*)app message:(NSString**)messageOut;
+- (BOOL)hasStreamPresetForApp:(TemporaryApp*)app;
+- (void)saveStreamPresetForApp:(TemporaryApp*)app;
+- (void)clearStreamPresetForApp:(TemporaryApp*)app;
+- (void)confirmSaveStreamPresetForApp:(TemporaryApp*)app;
+- (void)confirmClearStreamPresetForApp:(TemporaryApp*)app;
 
 @end

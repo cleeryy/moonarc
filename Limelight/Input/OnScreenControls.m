@@ -7,6 +7,7 @@
 //
 
 #import "OnScreenControls.h"
+#import "MoonArcOSCLayout.h"
 #import "StreamView.h"
 #import "ControllerSupport.h"
 #import "Controller.h"
@@ -78,6 +79,12 @@
     CGFloat _lastTouchOpacity;
     CGFloat _lastTouchScale;
     CGFloat _lastTouchPositionFactor;
+    // A25.3 — per-control custom layout (global or host/app override).
+    StreamConfiguration* _streamConfig;
+    MoonArcOSCLayout* _layout;
+    BOOL _layoutCustom;
+    NSMutableDictionary<NSString*, NSValue*>* _appliedFrames;
+    CGFloat _layoutStickScale;
 }
 
 static const float EDGE_WIDTH = .05;
@@ -128,6 +135,10 @@ static float L3_Y;
     _controller = [controllerSupport getOscController];
     _deadTouches = [[NSMutableArray alloc] init];
     _swapABXY = streamConfig.swapABXYButtons;
+    _streamConfig = streamConfig;
+    _layoutStickScale = 1.0;
+    _appliedFrames = [NSMutableDictionary dictionary];
+    [self reloadLayout];
 
     [self updateControlArea];
     _lastTouchOpacity = MoonArcTouchControlOpacity();
@@ -201,6 +212,17 @@ static float L3_Y;
     return [visible copy];
 }
 
+- (BOOL)isPointOnVisibleControl:(CGPoint)point {
+    for (CALayer* layer in [self allControlLayers]) {
+        if (layer.superlayer == nil) continue;
+        CALayer* hitLayer = layer.presentationLayer ?: layer;
+        if ([hitLayer hitTest:point]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 - (CGFloat)appliedTouchOpacity {
     return _lastTouchOpacity;
 }
@@ -211,8 +233,75 @@ static float L3_Y;
 
 - (void)defaultsDidChange:(NSNotification*)notification {
     dispatch_async(dispatch_get_main_queue(), ^{
+        // Force a full relayout: custom OSC layout or touch prefs may have changed.
+        self->_layoutSize = CGSizeZero;
+        self->_divisionFrames = nil;
+        [self reloadLayout];
         [self updateLayout];
     });
+}
+
+- (void)reloadLayout {
+    _layoutStickScale = 1.0;
+    if (_streamConfig == nil) {
+        _layout = [MoonArcOSCLayout defaultLayout];
+        _layoutCustom = NO;
+        return;
+    }
+    NSString* hostKey = _streamConfig.serverId.length > 0 ? _streamConfig.serverId : _streamConfig.host;
+    NSString* appID = _streamConfig.appID;
+    BOOL custom = NO;
+    _layout = MoonArcOSCEffectiveOSCLayout(hostKey.length > 0 ? hostKey : nil,
+                                           appID.length > 0 ? appID : nil,
+                                           &custom);
+    _layoutCustom = custom;
+}
+
+- (BOOL)hasCustomLayout {
+    return _layoutCustom;
+}
+
+- (MoonArcOSCLayout*)effectiveLayout {
+    return _layout ?: [MoonArcOSCLayout defaultLayout];
+}
+
+- (CGRect)frameForControlID:(NSString*)controlID {
+    if (controlID.length == 0) return CGRectZero;
+    if (_layoutCustom) {
+        NSValue* stored = _appliedFrames[controlID];
+        if (stored != nil) return stored.CGRectValue;
+    }
+    static NSDictionary<NSString*, NSString*>* layerKeys = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        layerKeys = @{
+            @"a": @"a", @"b": @"b", @"x": @"x", @"y": @"y",
+            @"up": @"up", @"down": @"down", @"left": @"left", @"right": @"right",
+            @"l1": @"l1", @"r1": @"r1", @"l2": @"l2", @"r2": @"r2",
+            @"start": @"start", @"select": @"select",
+            @"leftStick": @"leftStickBg", @"rightStick": @"rightStickBg",
+        };
+    });
+    NSString* key = layerKeys[controlID];
+    if (key == nil) return CGRectZero;
+    CALayer* layer = nil;
+    if ([key isEqualToString:@"a"]) layer = _aButton;
+    else if ([key isEqualToString:@"b"]) layer = _bButton;
+    else if ([key isEqualToString:@"x"]) layer = _xButton;
+    else if ([key isEqualToString:@"y"]) layer = _yButton;
+    else if ([key isEqualToString:@"up"]) layer = _upButton;
+    else if ([key isEqualToString:@"down"]) layer = _downButton;
+    else if ([key isEqualToString:@"left"]) layer = _leftButton;
+    else if ([key isEqualToString:@"right"]) layer = _rightButton;
+    else if ([key isEqualToString:@"l1"]) layer = _l1Button;
+    else if ([key isEqualToString:@"r1"]) layer = _r1Button;
+    else if ([key isEqualToString:@"l2"]) layer = _l2Button;
+    else if ([key isEqualToString:@"r2"]) layer = _r2Button;
+    else if ([key isEqualToString:@"start"]) layer = _startButton;
+    else if ([key isEqualToString:@"select"]) layer = _selectButton;
+    else if ([key isEqualToString:@"leftStickBg"]) layer = _leftStickBackground;
+    else if ([key isEqualToString:@"rightStickBg"]) layer = _rightStickBackground;
+    return layer != nil ? layer.frame : CGRectZero;
 }
 
 - (BOOL) isLargeScreen {
@@ -388,6 +477,7 @@ static float L3_Y;
 }
 
 - (void) updateControls {
+    [self reloadLayout];
     for (CALayer* layer in [self allControlLayers]) {
         layer.transform = CATransform3DIdentity;
     }
@@ -464,7 +554,101 @@ static float L3_Y;
             Log(LOG_W, @"Unknown on-screen controls level: %d", (int)_level);
             break;
     }
+    [self applyCustomLayoutIfNeeded];
     [self applyTouchAppearance];
+}
+
+// A25.3 — apply the effective custom layout (positions in normalized view
+// coordinates, per-control scale and visibility). With no stored override
+// (_layoutCustom == NO) this is a no-op and the historical presets stay
+// bit-for-bit identical.
+- (void)applyCustomLayoutIfNeeded {
+    [_appliedFrames removeAllObjects];
+    _layoutStickScale = 1.0;
+    if (!_layoutCustom || _layout == nil) {
+        return;
+    }
+    CGSize bounds = _view.bounds.size;
+    if (bounds.width <= 0.0 || bounds.height <= 0.0) return;
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+
+    void (^applyLayer)(NSString*, CALayer*, NSString*) = ^(NSString* controlID, CALayer* layer, NSString* imageName) {
+        if (layer.superlayer == nil) return;
+        MoonArcOSCLayoutControl* control = [self->_layout controlForID:controlID];
+        if (control == nil) return;
+        if (!control.visible) {
+            [layer removeFromSuperlayer];
+            return;
+        }
+        UIImage* image = [UIImage imageNamed:imageName];
+        CGSize base = image != nil ? image.size : CGSizeZero;
+        if (base.width <= 0.0 || base.height <= 0.0) return;
+        CGFloat scale = MAX(MoonArcOSCLayoutMinScale, MIN(MoonArcOSCLayoutMaxScale, control.scale));
+        CGFloat w = base.width * scale;
+        CGFloat h = base.height * scale;
+        CGPoint center = CGPointMake(control.x * bounds.width, control.y * bounds.height);
+        CGRect frame = CGRectMake(center.x - w / 2.0, center.y - h / 2.0, w, h);
+        layer.transform = CATransform3DIdentity;
+        layer.frame = frame;
+        self->_appliedFrames[controlID] = [NSValue valueWithCGRect:frame];
+    };
+
+    applyLayer(@"a", _aButton, @"AButton");
+    applyLayer(@"b", _bButton, @"BButton");
+    applyLayer(@"x", _xButton, @"XButton");
+    applyLayer(@"y", _yButton, @"YButton");
+    applyLayer(@"up", _upButton, @"UpButton");
+    applyLayer(@"down", _downButton, @"DownButton");
+    applyLayer(@"left", _leftButton, @"LeftButton");
+    applyLayer(@"right", _rightButton, @"RightButton");
+    applyLayer(@"l1", _l1Button, @"L1");
+    applyLayer(@"r1", _r1Button, @"R1");
+    applyLayer(@"l2", _l2Button, @"L2");
+    applyLayer(@"r2", _r2Button, @"R2");
+    applyLayer(@"start", _startButton, @"StartButton");
+    applyLayer(@"select", _selectButton, @"SelectButton");
+
+    void (^applyStick)(NSString*, CALayer*, CALayer*, NSString*, NSString*, CGFloat*, CGFloat*) =
+        ^(NSString* controlID, CALayer* background, CALayer* inner, NSString* outerImageName,
+          NSString* innerImageName, CGFloat* centerX, CGFloat* centerY) {
+        if (background.superlayer == nil) return;
+        MoonArcOSCLayoutControl* control = [self->_layout controlForID:controlID];
+        if (control == nil) return;
+        if (!control.visible) {
+            [background removeFromSuperlayer];
+            [inner removeFromSuperlayer];
+            return;
+        }
+        UIImage* outerImage = [UIImage imageNamed:outerImageName];
+        UIImage* innerImage = [UIImage imageNamed:innerImageName];
+        CGSize outerBase = outerImage != nil ? outerImage.size : CGSizeZero;
+        CGSize innerBase = innerImage != nil ? innerImage.size : CGSizeZero;
+        if (outerBase.width <= 0.0 || outerBase.height <= 0.0) return;
+        CGFloat scale = MAX(MoonArcOSCLayoutMinScale, MIN(MoonArcOSCLayoutMaxScale, control.scale));
+        CGPoint center = CGPointMake(control.x * bounds.width, control.y * bounds.height);
+        *centerX = center.x;
+        *centerY = center.y;
+        self->_layoutStickScale = MAX(self->_layoutStickScale, scale);
+        CGFloat ow = outerBase.width * scale;
+        CGFloat oh = outerBase.height * scale;
+        CGRect outerFrame = CGRectMake(center.x - ow / 2.0, center.y - oh / 2.0, ow, oh);
+        background.transform = CATransform3DIdentity;
+        background.frame = outerFrame;
+        if (inner.superlayer != nil) {
+            CGFloat iw = innerBase.width * scale;
+            CGFloat ih = innerBase.height * scale;
+            inner.transform = CATransform3DIdentity;
+            inner.frame = CGRectMake(center.x - iw / 2.0, center.y - ih / 2.0, iw, ih);
+        }
+        self->_appliedFrames[controlID] = [NSValue valueWithCGRect:outerFrame];
+    };
+
+    applyStick(@"leftStick", _leftStickBackground, _leftStick, @"StickOuter", @"StickInner", &LS_CENTER_X, &LS_CENTER_Y);
+    applyStick(@"rightStick", _rightStickBackground, _rightStick, @"StickOuter", @"StickInner", &RS_CENTER_X, &RS_CENTER_Y);
+
+    [CATransaction commit];
 }
 
 // For GCExtendedGamepad controls we move start, select, L3, and R3 to the button
@@ -773,7 +957,7 @@ static float L3_Y;
 - (BOOL) handleTouchMovedEvent:touches {
     BOOL updated = false;
     BOOL buttonTouch = false;
-    float outerSize = STICK_OUTER_SIZE * (float)MoonArcTouchControlScale();
+    float outerSize = STICK_OUTER_SIZE * (float)_layoutStickScale * (float)MoonArcTouchControlScale();
     float rsMaxX = RS_CENTER_X + outerSize / 2;
     float rsMaxY = RS_CENTER_Y + outerSize / 2;
     float rsMinX = RS_CENTER_X - outerSize / 2;
@@ -1204,7 +1388,7 @@ static float L3_Y;
 }
 
 - (BOOL) isStickDeadZone:(UITouch*) touch {
-    CGFloat half = STICK_OUTER_SIZE * MoonArcTouchControlScale() / 2.0 + 15.0;
+    CGFloat half = STICK_OUTER_SIZE * _layoutStickScale * MoonArcTouchControlScale() / 2.0 + 15.0;
     return [self isDeadZone:touch
                      startX:LS_CENTER_X - half
                      startY:LS_CENTER_Y - half

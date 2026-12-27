@@ -55,4 +55,15 @@
 // Whether GCMouse has delivered mouse button events since a mouse was last disconnected
 -(BOOL) hasReceivedMouseButtonEvents;
 
+#if !TARGET_OS_TV
+// A25.6 — when absolute mouse mode is enabled, GCMouse relative deltas are
+// forwarded to StreamView instead of LiSendMouseMoveEvent so the pointer can
+// be mapped to an absolute position on the stream surface.
+@property (nonatomic, copy, nullable) void (^absoluteMouseMoveHandler)(float deltaX, float deltaY);
+#endif
+
+// A26.3 — optional quick menu action when Options/Select is held ~0.8 s.
+// Short presses still go to the host immediately and are never blocked.
+@property (nonatomic, copy, nullable) void (^quickMenuHoldHandler)(void);
+
 @end

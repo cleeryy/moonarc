@@ -134,7 +134,7 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
             if (sheet != nil) {
                 sheet.detents = @[[UISheetPresentationControllerDetent largeDetent]];
                 sheet.prefersGrabberVisible = YES;
-                sheet.preferredCornerRadius = MoonArcRadiusLarge;
+                sheet.preferredCornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
             }
         }
     }
@@ -294,13 +294,14 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
 - (UIView*)heroBadgeWithSymbol:(NSString*)symbol {
     UIView* badge = [[UIView alloc] init];
     badge.translatesAutoresizingMaskIntoConstraints = NO;
-    badge.backgroundColor = moSurface();
-    badge.layer.cornerRadius = 30.0;
+    badge.backgroundColor = MoonArcCoquetteThemeEnabled() ? moSurfaceElevated() : moSurface();
+    badge.layer.cornerRadius = MoonArcCoquetteThemeEnabled() ? 52.0 : 30.0;
     badge.layer.cornerCurve = kCACornerCurveContinuous;
     badge.layer.borderWidth = 1.0;
     badge.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
     badge.isAccessibilityElement = NO;
-    UIImageView* icon = [self iconViewWithSymbol:symbol pointSize:44.0 color:moLabel()];
+    UIColor* iconColor = MoonArcCoquetteThemeEnabled() ? MoonArcColorForToken(MoonArcColorTokenAccent) : moLabel();
+    UIImageView* icon = [self iconViewWithSymbol:symbol pointSize:44.0 color:iconColor];
     [badge addSubview:icon];
     [NSLayoutConstraint activateConstraints:@[
         [badge.widthAnchor constraintEqualToConstant:104.0],
@@ -332,7 +333,7 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
     UIView* container = [[UIView alloc] init];
     container.translatesAutoresizingMaskIntoConstraints = NO;
     container.backgroundColor = moSurfaceElevated();
-    container.layer.cornerRadius = 10.0;
+    container.layer.cornerRadius = MoonArcThemeCornerRadius(10.0);
     container.layer.cornerCurve = kCACornerCurveContinuous;
     UIImageView* icon = [self iconViewWithSymbol:symbol pointSize:18.0 color:moLabel()];
     [container addSubview:icon];
@@ -352,7 +353,7 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
     UIView* card = [[UIView alloc] init];
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = moSurface();
-    card.layer.cornerRadius = MoonArcRadiusMedium;
+    card.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusMedium);
     card.layer.cornerCurve = kCACornerCurveContinuous;
     card.layer.borderWidth = 1.0;
     card.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
@@ -400,7 +401,8 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
 - (UIScrollView*)buildWelcomePage {
     UIStackView* stack = [self pageStack];
 
-    UIView* hero = [self heroRowWithBadge:[self heroBadgeWithSymbol:@"moon.stars"]];
+    NSString* welcomeSymbol = MoonArcCoquetteThemeEnabled() ? @"heart.fill" : @"moon.stars";
+    UIView* hero = [self heroRowWithBadge:[self heroBadgeWithSymbol:welcomeSymbol]];
     [stack addArrangedSubview:hero];
 
     UILabel* title = [self titleLabelAtIndex:0];
@@ -477,7 +479,8 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
 - (UIScrollView*)buildSunshinePage {
     UIStackView* stack = [self pageStack];
 
-    UIView* hero = [self heroRowWithBadge:[self heroBadgeWithSymbol:@"sun.max"]];
+    NSString* sunshineSymbol = MoonArcCoquetteThemeEnabled() ? @"sun.max.fill" : @"sun.max";
+    UIView* hero = [self heroRowWithBadge:[self heroBadgeWithSymbol:sunshineSymbol]];
     [stack addArrangedSubview:hero];
 
     UILabel* title = [self titleLabelAtIndex:1];
@@ -509,7 +512,7 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
         UIView* numberBadge = [[UIView alloc] init];
         numberBadge.translatesAutoresizingMaskIntoConstraints = NO;
         numberBadge.backgroundColor = moSurfaceElevated();
-        numberBadge.layer.cornerRadius = 13.0;
+        numberBadge.layer.cornerRadius = MoonArcThemeCornerRadius(13.0);
         numberBadge.layer.cornerCurve = kCACornerCurveContinuous;
         [_surfaceViewsM addObject:numberBadge];
         UILabel* numberLabel = [[UILabel alloc] init];
@@ -596,7 +599,8 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
 - (UIScrollView*)buildAddPCPage {
     UIStackView* stack = [self pageStack];
 
-    UIView* hero = [self heroRowWithBadge:[self heroBadgeWithSymbol:@"plus.circle"]];
+    NSString* addPCSymbol = MoonArcCoquetteThemeEnabled() ? @"sparkles" : @"plus.circle";
+    UIView* hero = [self heroRowWithBadge:[self heroBadgeWithSymbol:addPCSymbol]];
     [stack addArrangedSubview:hero];
 
     UILabel* title = [self titleLabelAtIndex:2];
@@ -751,7 +755,9 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
     UIFontWeight weight = UIFontWeightSemibold;
     if (style == 0) {
         config = [UIButtonConfiguration filledButtonConfiguration];
-        config.baseBackgroundColor = moLabel();
+        config.baseBackgroundColor = MoonArcCoquetteThemeEnabled()
+            ? MoonArcColorForToken(MoonArcColorTokenAccent)
+            : moLabel();
         config.baseForegroundColor = MoonArcColorForToken(MoonArcColorTokenOnAccent);
     } else if (style == 1) {
         config = [UIButtonConfiguration filledButtonConfiguration];
@@ -786,7 +792,9 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
     self.pageControl.numberOfPages = kMoonArcOnboardingPageCount;
     self.pageControl.currentPage = 0;
     self.pageControl.hidesForSinglePage = NO;
-    self.pageControl.currentPageIndicatorTintColor = moLabel();
+    self.pageControl.currentPageIndicatorTintColor = MoonArcCoquetteThemeEnabled()
+        ? MoonArcColorForToken(MoonArcColorTokenAccent)
+        : moLabel();
     self.pageControl.pageIndicatorTintColor = moTertiary();
     if (@available(iOS 16.0, *)) {
         self.pageControl.backgroundStyle = UIPageControlBackgroundStyleMinimal;

@@ -14,7 +14,13 @@
 #import "DataManager.h"
 #include <Limelight.h>
 #import <QuartzCore/QuartzCore.h>
+#include <math.h>
+#import <CoreText/CoreText.h>
 @import GameController;
+#if !TARGET_OS_TV
+@import AVKit;
+@import MediaPlayer;
+#endif
 
 #if !TARGET_OS_TV
 @interface MoonArcBackdrop : UIView
@@ -29,7 +35,10 @@ static NSMutableDictionary<NSString*, NSDictionary<NSString*, NSString*>*>* gMoo
 static BOOL MoonArcSelftestForcesEnglish(void) {
     NSString* mode = NSProcessInfo.processInfo.environment[@"SHADOW_SELFTEST"];
     return mode.length > 0 && ![mode isEqualToString:@"i18n"] &&
-        ![mode isEqualToString:@"navigation"];
+        ![mode isEqualToString:@"navigation"] &&
+        ![mode isEqualToString:@"poststream"] &&
+        ![mode isEqualToString:@"pairing"] &&
+        ![mode isEqualToString:@"remoteinput"];
 }
 
 static NSString* MoonArcNormalizeLanguage(NSString* language) {
@@ -328,12 +337,202 @@ UIScreen* MoonArcConnectedExternalScreen(void) {
     return nil;
 }
 
+static BOOL gMoonArcExternalDisplayTestOverrideActive = NO;
+static MoonArcExternalDisplayGeometry gMoonArcExternalDisplayTestOverrideGeometry = {0, 0, 0, 0};
+static NSString* gMoonArcExternalDisplayTestOverrideName = nil;
+
+MoonArcExternalDisplayGeometry MoonArcExternalDisplayGeometryMake(CGFloat width,
+                                                                   CGFloat height,
+                                                                   CGFloat scale,
+                                                                   NSInteger maximumFramesPerSecond) {
+    MoonArcExternalDisplayGeometry geometry;
+    geometry.width = width;
+    geometry.height = height;
+    geometry.scale = scale;
+    geometry.maximumFramesPerSecond = maximumFramesPerSecond;
+    return geometry;
+}
+
+MoonArcExternalDisplayGeometry MoonArcDisplayGeometryForScreen(UIScreen* screen) {
+    if (screen == nil) {
+        return MoonArcExternalDisplayGeometryMake(0, 0, 0, 0);
+    }
+    CGFloat scale = screen.nativeScale > 0 ? screen.nativeScale : screen.scale;
+    return MoonArcExternalDisplayGeometryMake(screen.bounds.size.width,
+                                              screen.bounds.size.height,
+                                              scale,
+                                              screen.maximumFramesPerSecond);
+}
+
+MoonArcExternalDisplayGeometry MoonArcMainDisplayGeometryForWindow(UIWindow* window) {
+    UIScreen* screen = window.windowScene.screen ?: window.screen ?: [UIScreen mainScreen];
+    CGRect bounds = window != nil ? window.bounds : screen.bounds;
+    CGFloat scale = screen.nativeScale > 0 ? screen.nativeScale : screen.scale;
+    return MoonArcExternalDisplayGeometryMake(bounds.size.width,
+                                              bounds.size.height,
+                                              scale,
+                                              screen.maximumFramesPerSecond);
+}
+
+void MoonArcSetExternalDisplayTestOverride(CGFloat width,
+                                            CGFloat height,
+                                            CGFloat scale,
+                                            NSInteger maximumFramesPerSecond,
+                                            NSString* name) {
+    gMoonArcExternalDisplayTestOverrideActive = YES;
+    gMoonArcExternalDisplayTestOverrideGeometry =
+        MoonArcExternalDisplayGeometryMake(width, height, scale > 0 ? scale : 1.0, maximumFramesPerSecond);
+    gMoonArcExternalDisplayTestOverrideName = [name copy];
+}
+
+void MoonArcClearExternalDisplayTestOverride(void) {
+    gMoonArcExternalDisplayTestOverrideActive = NO;
+    gMoonArcExternalDisplayTestOverrideGeometry = MoonArcExternalDisplayGeometryMake(0, 0, 0, 0);
+    gMoonArcExternalDisplayTestOverrideName = nil;
+}
+
+BOOL MoonArcExternalDisplayTestOverrideActive(void) {
+    return gMoonArcExternalDisplayTestOverrideActive;
+}
+
+MoonArcExternalDisplayGeometry MoonArcCurrentExternalDisplayGeometry(void) {
+    if (gMoonArcExternalDisplayTestOverrideActive) {
+        return gMoonArcExternalDisplayTestOverrideGeometry;
+    }
+    UIScreen* screen = MoonArcConnectedExternalScreen();
+    return screen != nil ? MoonArcDisplayGeometryForScreen(screen) : MoonArcExternalDisplayGeometryMake(0, 0, 0, 0);
+}
+
+NSString* MoonArcExternalDisplayName(void) {
+    if (gMoonArcExternalDisplayTestOverrideActive && gMoonArcExternalDisplayTestOverrideName.length > 0) {
+        return gMoonArcExternalDisplayTestOverrideName;
+    }
+    return MoonArcLocalized(@"External Display");
+}
+
 BOOL MoonArcExternalDisplayConnected(void) {
-    return MoonArcConnectedExternalScreen() != nil;
+    return gMoonArcExternalDisplayTestOverrideActive || MoonArcConnectedExternalScreen() != nil;
+}
+
+static CGSize MoonArcClampVideoResolutionToBounds(double width, double height) {
+    if (!isfinite(width) || !isfinite(height) || width <= 0.0 || height <= 0.0) {
+        return CGSizeMake(1280, 720);
+    }
+    // 4K cap: preserve the aspect ratio when the computed pixels exceed 3840x2160.
+    double factor = 1.0;
+    if (width > 3840.0) factor = MIN(factor, 3840.0 / width);
+    if (height > 2160.0) factor = MIN(factor, 2160.0 / height);
+    width *= factor;
+    height *= factor;
+    NSInteger w = lround(width) & ~1L;
+    NSInteger h = lround(height) & ~1L;
+    if (w < 256) w = 256;
+    if (h < 256) h = 256;
+    if (w > 3840) w = 3840;
+    if (h > 2160) h = 2160;
+    return CGSizeMake((CGFloat)w, (CGFloat)h);
+}
+
+CGSize MoonArcAutoResolutionForExternalGeometry(MoonArcExternalDisplayGeometry geometry) {
+    if (!isfinite(geometry.width) || !isfinite(geometry.height) ||
+        geometry.width <= 0.0 || geometry.height <= 0.0) {
+        return CGSizeZero;
+    }
+    double scale = geometry.scale > 0.0 ? geometry.scale : 1.0;
+    return MoonArcClampVideoResolutionToBounds(geometry.width * scale, geometry.height * scale);
+}
+
+int MoonArcAutoFrameRateForExternalDisplay(int requestedFPS,
+                                            BOOL fractional,
+                                            NSInteger maximumFramesPerSecond,
+                                            BOOL* outFractional) {
+    if (requestedFPS <= 0) {
+        requestedFPS = 60;
+    }
+    NSInteger maxFPS = maximumFramesPerSecond > 0 ? maximumFramesPerSecond : 60;
+    if (fractional && requestedFPS == 60 && maxFPS >= 60) {
+        if (outFractional != NULL) *outFractional = YES;
+        return 60;
+    }
+    static const int supported[] = { 30, 60, 90, 100, 120 };
+    int wanted = MIN(requestedFPS, 120);
+    int selected = 30;
+    for (NSInteger i = 0; i < (NSInteger)(sizeof(supported) / sizeof(supported[0])); i++) {
+        if (supported[i] <= wanted && supported[i] <= maxFPS) {
+            selected = supported[i];
+        }
+    }
+    if (outFractional != NULL) *outFractional = NO;
+    return selected;
+}
+
+MoonArcResolvedVideoSettings MoonArcResolveStreamVideoSettings(MoonArcExternalDisplayGeometry externalGeometry,
+                                                                  BOOL externalAvailable,
+                                                                  MoonArcExternalDisplayGeometry mainGeometry,
+                                                                  BOOL preferExternal,
+                                                                  BOOL inputOnly,
+                                                                  int resolutionMode,
+                                                                  int requestedWidth,
+                                                                  int requestedHeight,
+                                                                  int requestedFPS,
+                                                                  BOOL requestedFractional) {
+    MoonArcResolvedVideoSettings result = { 0, 0, 60, NO, NO };
+    BOOL externalValid = externalAvailable &&
+        isfinite(externalGeometry.width) && isfinite(externalGeometry.height) &&
+        externalGeometry.width > 0.0 && externalGeometry.height > 0.0 && externalGeometry.scale > 0.0;
+    BOOL useExternal = !inputOnly && preferExternal && externalValid;
+    result.usedExternal = useExternal;
+
+    MoonArcExternalDisplayGeometry display = useExternal ? externalGeometry : mainGeometry;
+    BOOL displayValid = isfinite(display.width) && isfinite(display.height) &&
+        display.width > 0.0 && display.height > 0.0 && display.scale > 0.0;
+    if (!displayValid) {
+        display = MoonArcExternalDisplayGeometryMake(1280, 720, 1.0, 60);
+    }
+
+    int reqFPS = requestedFPS > 0 ? requestedFPS : 60;
+    BOOL reqFractional = requestedFractional && reqFPS == 60;
+    BOOL fractionalOut = NO;
+    int fpsOut;
+    if (useExternal) {
+        fpsOut = MoonArcAutoFrameRateForExternalDisplay(reqFPS, reqFractional,
+                                                        display.maximumFramesPerSecond, &fractionalOut);
+    } else {
+        fpsOut = MoonArcClampFrameRateForDisplay(reqFPS, reqFractional,
+                                                 display.maximumFramesPerSecond, &fractionalOut);
+    }
+    result.fps = fpsOut;
+    result.fractional = fractionalOut;
+
+    if (resolutionMode == RESOLUTION_MODE_FIXED) {
+        double requestedW = requestedWidth > 0 ? requestedWidth : 1280;
+        double requestedH = requestedHeight > 0 ? requestedHeight : 720;
+        CGSize clamped = MoonArcClampVideoResolutionToBounds(requestedW, requestedH);
+        result.width = (int)clamped.width;
+        result.height = (int)clamped.height;
+    } else {
+        CGSize autoResolution = MoonArcAutoResolutionForExternalGeometry(display);
+        if (autoResolution.width <= 0.0 || autoResolution.height <= 0.0) {
+            autoResolution = CGSizeMake(1280, 720);
+        }
+        result.width = (int)autoResolution.width;
+        result.height = (int)autoResolution.height;
+    }
+    return result;
 }
 
 NSString* MoonArcExternalDisplayStatusText(void) {
-    return MoonArcExternalDisplayConnected() ? MoonArcLocalized(@"Connected") : MoonArcLocalized(@"Not connected");
+    if (!MoonArcExternalDisplayConnected()) {
+        return MoonArcLocalized(@"Not connected");
+    }
+    MoonArcExternalDisplayGeometry geometry = MoonArcCurrentExternalDisplayGeometry();
+    CGSize resolution = MoonArcAutoResolutionForExternalGeometry(geometry);
+    if (resolution.width > 0.0 && resolution.height > 0.0) {
+        NSInteger hz = geometry.maximumFramesPerSecond > 0 ? geometry.maximumFramesPerSecond : 60;
+        NSString* resolutionText = [NSString stringWithFormat:@"%ld×%ld", (long)resolution.width, (long)resolution.height];
+        return MoonArcLocalizedFormat(@"Connected · %@ · %ld Hz", resolutionText, (long)hz);
+    }
+    return MoonArcLocalized(@"Connected");
 }
 
 BOOL MoonArcShouldUseExternalDisplay(BOOL preferExternal, BOOL externalConnected) {
@@ -395,6 +594,94 @@ void MoonArcSetResolutionScale(NSInteger scale) {
 NSString* MoonArcResolutionScaleLabel(NSInteger scale) {
     return [NSString stringWithFormat:@"%ld%%", (long)MoonArcNormalizeResolutionScale(scale)];
 }
+
+#pragma mark - A24.1 custom and fractional refresh rates
+
+NSString* const MoonArcFractionalRefreshKey = @"MoonArcFractionalRefresh";
+
+BOOL MoonArcFractionalRefreshEnabled(void) {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:MoonArcFractionalRefreshKey];
+}
+
+void MoonArcSetFractionalRefreshEnabled(BOOL enabled) {
+    NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
+    if (enabled) {
+        [defaults setBool:YES forKey:MoonArcFractionalRefreshKey];
+    } else {
+        [defaults removeObjectForKey:MoonArcFractionalRefreshKey];
+    }
+    [defaults synchronize];
+}
+
+NSString* MoonArcRefreshRateLabel(NSInteger fps, BOOL fractional) {
+    if (fractional && fps == 60) {
+        return MoonArcLocalized(@"59.94 Hz");
+    }
+    return MoonArcLocalizedFormat(@"%ld FPS", (long)fps);
+}
+
+int MoonArcEffectiveMilliFPS(NSInteger fps, BOOL fractional) {
+    if (fractional && fps == 60) {
+        return 59940;
+    }
+    return (int)(fps * 1000);
+}
+
+int MoonArcClampFrameRateForDisplay(int requestedFPS, BOOL fractional,
+                                    NSInteger maxRefreshRate, BOOL* outFractional) {
+    if (requestedFPS <= 0) {
+        requestedFPS = 60;
+    }
+    NSInteger maxFPS = maxRefreshRate > 0 ? maxRefreshRate : 60;
+    if (fractional && requestedFPS == 60) {
+        // Keep the NTSC fractional rate when the display can show 60 Hz;
+        // only drop the fractional flag if the display is slower than 60 Hz.
+        if (maxFPS >= 60) {
+            if (outFractional != NULL) *outFractional = YES;
+            return 60;
+        }
+        if (outFractional != NULL) *outFractional = NO;
+        return (int)maxFPS;
+    }
+    int clamped = (int)MIN((NSInteger)requestedFPS, maxFPS);
+    if (outFractional != NULL) *outFractional = NO;
+    return clamped;
+}
+
+#if !TARGET_OS_TV
+static NSInteger gMoonArcPictureInPictureSupportOverride = -1;
+
+BOOL MoonArcPictureInPictureSupported(void) {
+    if (gMoonArcPictureInPictureSupportOverride >= 0) {
+        return gMoonArcPictureInPictureSupportOverride == 1;
+    }
+    if (@available(iOS 15.0, *)) {
+        return [AVPictureInPictureController isPictureInPictureSupported];
+    }
+    return NO;
+}
+
+void MoonArcSetPictureInPictureSupportOverride(NSInteger overrideValue) {
+    if (overrideValue < 0) {
+        gMoonArcPictureInPictureSupportOverride = -1;
+    } else {
+        gMoonArcPictureInPictureSupportOverride = overrideValue ? 1 : 0;
+    }
+}
+
+BOOL MoonArcShouldOfferPictureInPicture(BOOL hasVideoLayer, BOOL supported) {
+    return hasVideoLayer && supported;
+}
+
+NSDictionary* MoonArcPictureInPictureNowPlayingInfo(NSString* appName, NSString* hostName) {
+    return @{
+        MPMediaItemPropertyTitle: appName.length > 0 ? appName : MoonArcLocalized(@"Stream"),
+        MPMediaItemPropertyArtist: hostName ?: @"",
+        MPNowPlayingInfoPropertyIsLiveStream: @YES,
+        MPNowPlayingInfoPropertyPlaybackRate: @1.0,
+    };
+}
+#endif
 
 BOOL MoonArcEffectiveVirtualDisplayForHost(TemporaryHost* host, NSDictionary* prefs) {
     if (host == nil || !host.virtualDisplayCapable) {
@@ -495,6 +782,77 @@ BOOL MoonArcAnimationsEnabled(void) {
     return !MoonArcReduceMotionEnabled();
 }
 
+#pragma mark - A30 theme preference
+
+NSString* const MoonArcThemeDidChangeNotification = @"MoonArcThemeDidChangeNotification";
+NSString* const MoonArcThemeModeKey = @"MoonArcThemeMode";
+
+BOOL MoonArcThemeForcedMonochromeForSelftest(void) {
+    static BOOL forced = NO;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSDictionary* env = NSProcessInfo.processInfo.environment;
+        if ([env[@"SHADOW_PREVIEW_COQUETTE"] isEqualToString:@"1"]) {
+            forced = NO;
+            return;
+        }
+        NSString* mode = env[@"SHADOW_SELFTEST"];
+        if (mode.length == 0) {
+            forced = NO;
+            return;
+        }
+        NSString* lowerMode = mode.lowercaseString;
+        forced = !([lowerMode isEqualToString:@"coquette"] || [lowerMode isEqualToString:@"pairing"]);
+    });
+    return forced;
+}
+
+MoonArcThemeMode MoonArcThemeModeValue(void) {
+    if (MoonArcThemeForcedMonochromeForSelftest()) {
+        return MoonArcThemeModeMonochrome;
+    }
+    NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
+    id value = [defaults objectForKey:MoonArcThemeModeKey];
+    if (value == nil) {
+        return MoonArcThemeModeCoquette;
+    }
+    return [defaults integerForKey:MoonArcThemeModeKey] == MoonArcThemeModeMonochrome
+        ? MoonArcThemeModeMonochrome
+        : MoonArcThemeModeCoquette;
+}
+
+BOOL MoonArcCoquetteThemeEnabled(void) {
+    return MoonArcThemeModeValue() == MoonArcThemeModeCoquette;
+}
+
+void MoonArcSetThemeMode(MoonArcThemeMode mode) {
+    MoonArcThemeMode normalized = (mode == MoonArcThemeModeMonochrome)
+        ? MoonArcThemeModeMonochrome
+        : MoonArcThemeModeCoquette;
+    NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setInteger:(NSInteger)normalized forKey:MoonArcThemeModeKey];
+    [defaults synchronize];
+    void (^post)(void) = ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcThemeDidChangeNotification object:nil];
+    };
+    if ([NSThread isMainThread]) {
+        post();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), post);
+    }
+}
+
+CGFloat MoonArcThemeRadiusScale(void) {
+    return MoonArcCoquetteThemeEnabled() ? 1.4f : 1.0f;
+}
+
+CGFloat MoonArcThemeCornerRadius(CGFloat baseRadius) {
+    if (!MoonArcCoquetteThemeEnabled()) {
+        return baseRadius;
+    }
+    return round(baseRadius * MoonArcThemeRadiusScale());
+}
+
 #pragma mark - A11 design tokens
 
 static const CGFloat kMoonArcBaseFontSizes[MoonArcTextStyleCount] = {
@@ -583,6 +941,103 @@ static const CGFloat kMoonArcLightHighContrastAlphas[MoonArcColorTokenCount] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.60f, 1, 0.92f, 1
 };
 
+// A30 Coquette palette: powdered rose, blush, lavender, cream, raspberry accents
+// and deep plum text. AA contrast (text >= 4.5:1, UI >= 3:1) in light, dark and
+// high-contrast variants; high contrast strengthens text/separators further.
+typedef struct {
+    CGFloat r, g, b, a;
+} MoonArcThemeRGBA;
+
+#define MA_COQUETTE_RGBA(r, g, b, a) { ((r) / 255.0f), ((g) / 255.0f), ((b) / 255.0f), (a) }
+
+static const MoonArcThemeRGBA kMoonArcCoquetteLightPalette[MoonArcColorTokenCount] = {
+    MA_COQUETTE_RGBA(251, 234, 242, 1.0f), // background #FBEAF2 blush
+    MA_COQUETTE_RGBA(255, 250, 252, 1.0f), // surface #FFFAFC cream pink
+    MA_COQUETTE_RGBA(247, 220, 233, 1.0f), // surfaceElevated #F7DCE9 powdered rose
+    MA_COQUETTE_RGBA(243, 198, 218, 1.0f), // surfaceFocused #F3C6DA
+    MA_COQUETTE_RGBA(184, 116, 144, 1.0f), // separator #B87490 (3.54:1 on surface)
+    MA_COQUETTE_RGBA(59, 28, 50, 1.0f),    // label #3B1C32 deep plum
+    MA_COQUETTE_RGBA(109, 63, 94, 1.0f),   // secondaryLabel #6D3F5E
+    MA_COQUETTE_RGBA(125, 78, 107, 1.0f),  // tertiaryLabel #7D4E6B
+    MA_COQUETTE_RGBA(194, 24, 91, 1.0f),   // accent #C2185B raspberry
+    MA_COQUETTE_RGBA(255, 247, 250, 1.0f), // onAccent #FFF7FA
+    MA_COQUETTE_RGBA(247, 212, 226, 1.0f), // controlFill #F7D4E2
+    MA_COQUETTE_RGBA(59, 28, 50, 0.45f),   // scrim
+    MA_COQUETTE_RGBA(194, 24, 91, 1.0f),   // switchOn #C2185B bonbon
+    MA_COQUETTE_RGBA(59, 28, 50, 0.82f),   // overlayBackground
+    MA_COQUETTE_RGBA(255, 247, 250, 1.0f)  // overlayLabel
+};
+static const MoonArcThemeRGBA kMoonArcCoquetteLightHighContrastPalette[MoonArcColorTokenCount] = {
+    MA_COQUETTE_RGBA(253, 240, 246, 1.0f),
+    MA_COQUETTE_RGBA(255, 251, 253, 1.0f),
+    MA_COQUETTE_RGBA(244, 211, 225, 1.0f),
+    MA_COQUETTE_RGBA(239, 184, 208, 1.0f),
+    MA_COQUETTE_RGBA(122, 61, 92, 1.0f),
+    MA_COQUETTE_RGBA(42, 15, 34, 1.0f),
+    MA_COQUETTE_RGBA(78, 36, 64, 1.0f),
+    MA_COQUETTE_RGBA(95, 51, 80, 1.0f),
+    MA_COQUETTE_RGBA(160, 16, 72, 1.0f),
+    MA_COQUETTE_RGBA(255, 247, 250, 1.0f),
+    MA_COQUETTE_RGBA(237, 191, 213, 1.0f),
+    MA_COQUETTE_RGBA(42, 15, 34, 0.60f),
+    MA_COQUETTE_RGBA(160, 16, 72, 1.0f),
+    MA_COQUETTE_RGBA(42, 15, 34, 0.92f),
+    MA_COQUETTE_RGBA(255, 247, 250, 1.0f)
+};
+static const MoonArcThemeRGBA kMoonArcCoquetteDarkPalette[MoonArcColorTokenCount] = {
+    MA_COQUETTE_RGBA(27, 19, 32, 1.0f),    // background #1B1320 deep plum
+    MA_COQUETTE_RGBA(42, 29, 49, 1.0f),    // surface #2A1D31 soft aubergine
+    MA_COQUETTE_RGBA(54, 38, 62, 1.0f),    // surfaceElevated #36263E
+    MA_COQUETTE_RGBA(74, 47, 82, 1.0f),    // surfaceFocused #4A2F52
+    MA_COQUETTE_RGBA(138, 96, 136, 1.0f),  // separator #8A6088 (3.12:1)
+    MA_COQUETTE_RGBA(255, 241, 247, 1.0f), // label #FFF1F7 blush white
+    MA_COQUETTE_RGBA(230, 191, 213, 1.0f), // secondaryLabel #E6BFD5
+    MA_COQUETTE_RGBA(201, 157, 184, 1.0f), // tertiaryLabel #C99DB8
+    MA_COQUETTE_RGBA(255, 143, 186, 1.0f), // accent #FF8FBA pastel rose
+    MA_COQUETTE_RGBA(43, 15, 32, 1.0f),    // onAccent #2B0F20
+    MA_COQUETTE_RGBA(62, 43, 71, 1.0f),    // controlFill #3E2B47
+    MA_COQUETTE_RGBA(10, 5, 16, 0.62f),    // scrim
+    MA_COQUETTE_RGBA(224, 82, 142, 1.0f),  // switchOn #E0528E
+    MA_COQUETTE_RGBA(18, 11, 23, 0.82f),   // overlayBackground
+    MA_COQUETTE_RGBA(255, 241, 247, 1.0f)  // overlayLabel
+};
+static const MoonArcThemeRGBA kMoonArcCoquetteDarkHighContrastPalette[MoonArcColorTokenCount] = {
+    MA_COQUETTE_RGBA(18, 11, 23, 1.0f),
+    MA_COQUETTE_RGBA(34, 22, 40, 1.0f),
+    MA_COQUETTE_RGBA(46, 30, 54, 1.0f),
+    MA_COQUETTE_RGBA(67, 44, 76, 1.0f),
+    MA_COQUETTE_RGBA(183, 139, 176, 1.0f),
+    MA_COQUETTE_RGBA(255, 247, 251, 1.0f),
+    MA_COQUETTE_RGBA(245, 217, 232, 1.0f),
+    MA_COQUETTE_RGBA(221, 184, 207, 1.0f),
+    MA_COQUETTE_RGBA(255, 179, 209, 1.0f),
+    MA_COQUETTE_RGBA(26, 11, 22, 1.0f),
+    MA_COQUETTE_RGBA(58, 38, 66, 1.0f),
+    MA_COQUETTE_RGBA(8, 4, 12, 0.80f),
+    MA_COQUETTE_RGBA(255, 179, 209, 1.0f),
+    MA_COQUETTE_RGBA(8, 4, 12, 0.92f),
+    MA_COQUETTE_RGBA(255, 247, 251, 1.0f)
+};
+#undef MA_COQUETTE_RGBA
+
+static MoonArcThemeRGBA maResolveCoquetteColor(MoonArcColorToken token, UITraitCollection* traits) {
+    BOOL dark = NO;
+    if (@available(iOS 13.0, *)) {
+        dark = traits != nil && traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+    }
+    BOOL high = MoonArcHighContrastForTraitCollection(traits);
+    if (dark && high) {
+        return kMoonArcCoquetteDarkHighContrastPalette[token];
+    }
+    if (dark) {
+        return kMoonArcCoquetteDarkPalette[token];
+    }
+    if (high) {
+        return kMoonArcCoquetteLightHighContrastPalette[token];
+    }
+    return kMoonArcCoquetteLightPalette[token];
+}
+
 CGFloat const MoonArcLayoutMarginCompact = 16.0;
 CGFloat const MoonArcLayoutMarginRegular = 20.0;
 CGFloat const MoonArcRadiusSmall = 12.0;
@@ -647,9 +1102,47 @@ NSString* MoonArcTextStyleName(MoonArcTextStyle style) {
     }
 }
 
+static UIFont* maThemeBaseFont(CGFloat size, UIFontWeight weight) {
+    UIFont* base = [UIFont systemFontOfSize:size weight:weight];
+    if (!MoonArcCoquetteThemeEnabled()) {
+        return base;
+    }
+    if (@available(iOS 13.0, *)) {
+        UIFontDescriptor* rounded = [base.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
+        if (rounded != nil) {
+            UIFont* themed = [UIFont fontWithDescriptor:rounded size:size];
+            if (themed != nil) {
+                return themed;
+            }
+        }
+    }
+    return base;
+}
+
+static UIFont* maThemeMonospacedDigitFont(CGFloat size, UIFontWeight weight) {
+    if (!MoonArcCoquetteThemeEnabled()) {
+        return [UIFont monospacedDigitSystemFontOfSize:size weight:weight];
+    }
+    UIFont* base = maThemeBaseFont(size, weight);
+    if (@available(iOS 13.0, *)) {
+        NSArray* features = @[@{
+            UIFontFeatureTypeIdentifierKey: @(kNumberSpacingType),
+            UIFontFeatureSelectorIdentifierKey: @(kMonospacedNumbersSelector)
+        }];
+        UIFontDescriptor* desc = [base.fontDescriptor fontDescriptorByAddingAttributes:@{
+            UIFontDescriptorFeatureSettingsAttribute: features
+        }];
+        UIFont* themed = desc != nil ? [UIFont fontWithDescriptor:desc size:size] : nil;
+        if (themed != nil) {
+            return themed;
+        }
+    }
+    return base;
+}
+
 UIFont* MoonArcFontForStyleWithWeightMaxSize(MoonArcTextStyle style, UIFontWeight weight, CGFloat maxSize) {
     MoonArcTextStyle resolved = maClampTextStyle(style);
-    UIFont* base = [UIFont systemFontOfSize:MoonArcBaseFontSizeForStyle(resolved) weight:weight];
+    UIFont* base = maThemeBaseFont(MoonArcBaseFontSizeForStyle(resolved), weight);
     UIFontMetrics* metrics = [UIFontMetrics metricsForTextStyle:MoonArcUIFontTextStyleForStyle(resolved)];
     if (maxSize > 0.0) {
         return [metrics scaledFontForFont:base maximumPointSize:maxSize];
@@ -668,7 +1161,7 @@ UIFont* MoonArcFontForStyle(MoonArcTextStyle style) {
 
 UIFont* MoonArcFontForStyleWithWeightInCategory(MoonArcTextStyle style, UIFontWeight weight, UIContentSizeCategory category) {
     MoonArcTextStyle resolved = maClampTextStyle(style);
-    UIFont* base = [UIFont systemFontOfSize:MoonArcBaseFontSizeForStyle(resolved) weight:weight];
+    UIFont* base = maThemeBaseFont(MoonArcBaseFontSizeForStyle(resolved), weight);
     UIContentSizeCategory cat = category.length > 0 ? category : UIContentSizeCategoryLarge;
     UITraitCollection* trait = [UITraitCollection traitCollectionWithPreferredContentSizeCategory:cat];
     return [[UIFontMetrics metricsForTextStyle:MoonArcUIFontTextStyleForStyle(resolved)] scaledFontForFont:base compatibleWithTraitCollection:trait];
@@ -692,7 +1185,7 @@ UIFont* MoonArcBodyFont(void) {
 }
 
 UIFont* MoonArcMonospacedDigitFontForStyleWithWeight(MoonArcTextStyle style, UIFontWeight weight) {
-    return [UIFont monospacedDigitSystemFontOfSize:MoonArcBaseFontSizeForStyle(style) weight:weight];
+    return maThemeMonospacedDigitFont(MoonArcBaseFontSizeForStyle(style), weight);
 }
 
 UIFont* MoonArcMonospacedDigitFontForStyle(MoonArcTextStyle style) {
@@ -755,6 +1248,10 @@ UIColor* MoonArcColorForToken(MoonArcColorToken token) {
         for (NSInteger i = 0; i < MoonArcColorTokenCount; i++) {
             MoonArcColorToken current = (MoonArcColorToken)i;
             cached[i] = [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
+                if (MoonArcCoquetteThemeEnabled()) {
+                    MoonArcThemeRGBA coquette = maResolveCoquetteColor(current, traits);
+                    return [UIColor colorWithRed:coquette.r green:coquette.g blue:coquette.b alpha:coquette.a];
+                }
                 CGFloat gray = 0.0;
                 CGFloat alpha = 1.0;
                 maResolveMoonArcColor(current, traits, &gray, &alpha);
@@ -834,8 +1331,31 @@ CGFloat MoonArcHostAccentGray(TemporaryHost* host) {
     return MoonArcHostAccentGrayForIndex(MoonArcHostAccentIndex(host));
 }
 
+static const uint32_t kMoonArcCoquetteHostLightHex[8] = {0xC2185B, 0xD6336C, 0x8E5BD9, 0xA61E56, 0xD96B8A, 0x9B6AD6, 0xD14D80, 0x7B3F6E};
+static const uint32_t kMoonArcCoquetteHostDarkHex[8] = {0xFF8FBA, 0xFFA3C7, 0xC6A4FF, 0xFF9EC4, 0xF4A6BE, 0xD0B2FF, 0xFF8FB0, 0xD8A6C8};
+
+static UIColor* maCoquetteHostAccentColor(NSInteger index, BOOL dark) {
+    NSInteger count = 8;
+    NSInteger clamped = ((index % count) + count) % count;
+    uint32_t hex = dark ? kMoonArcCoquetteHostDarkHex[clamped] : kMoonArcCoquetteHostLightHex[clamped];
+    return [UIColor colorWithRed:((hex >> 16) & 0xFF) / 255.0f
+                           green:((hex >> 8) & 0xFF) / 255.0f
+                            blue:(hex & 0xFF) / 255.0f
+                           alpha:1.0f];
+}
+
 UIColor* MoonArcHostAccentColor(TemporaryHost* host) {
-    return [UIColor colorWithWhite:MoonArcHostAccentGray(host) alpha:1.0f];
+    NSInteger index = MoonArcHostAccentIndex(host);
+    if (MoonArcCoquetteThemeEnabled()) {
+        return [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
+            BOOL dark = NO;
+            if (@available(iOS 13.0, *)) {
+                dark = traits != nil && traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+            }
+            return maCoquetteHostAccentColor(index, dark);
+        }];
+    }
+    return [UIColor colorWithWhite:MoonArcHostAccentGrayForIndex(index) alpha:1.0f];
 }
 
 NSTimeInterval MoonArcTransitionDuration(void) {
@@ -1062,6 +1582,11 @@ BOOL MoonArcControllerInvertYEnabled(void) {
 
 #pragma mark - Pause menu
 
+@interface MoonArcPauseMenuView ()
+- (void)updatePictureInPictureButtonAppearance;
+- (void)updateServerCommandsButtonAppearance;
+@end
+
 @implementation MoonArcPauseMenuView {
     UIView* _dimView;
     UIView* _card;
@@ -1077,6 +1602,11 @@ BOOL MoonArcControllerInvertYEnabled(void) {
     UIButton* _statsButton;
     UIButton* _sendClipboardButton;
     UIButton* _fetchClipboardButton;
+    UIButton* _pipButton;
+    UIButton* _serverCommandsButton;
+    BOOL _pipAvailable;
+    BOOL _pipActive;
+    BOOL _serverCommandsAvailable;
     BOOL _clipboardBusy;
     NSString* _menuTitle;
     BOOL _visible;
@@ -1106,7 +1636,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
 
         _blurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
         _blurView.translatesAutoresizingMaskIntoConstraints = NO;
-        _blurView.layer.cornerRadius = MoonArcRadiusLarge;
+        _blurView.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
         _blurView.layer.cornerCurve = kCACornerCurveContinuous;
         _blurView.layer.masksToBounds = YES;
         _blurView.layer.borderWidth = 1.0f;
@@ -1119,7 +1649,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
         _scrollView.showsVerticalScrollIndicator = NO;
         _scrollView.alwaysBounceVertical = NO;
         _scrollView.clipsToBounds = YES;
-        _scrollView.layer.cornerRadius = MoonArcRadiusLarge;
+        _scrollView.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
         _scrollView.layer.cornerCurve = kCACornerCurveContinuous;
         [_card addSubview:_scrollView];
 
@@ -1157,10 +1687,24 @@ BOOL MoonArcControllerInvertYEnabled(void) {
                                               symbol:@"square.and.arrow.down"
                                                style:2
                                             selector:@selector(fetchClipboardTapped)];
+        _pipButton = [self buttonWithTitle:MoonArcLocalized(@"Picture in Picture")
+                                    symbol:@"pip.enter"
+                                     style:2
+                                  selector:@selector(pipTapped)];
+        _pipButton.enabled = NO;
+        _pipButton.accessibilityIdentifier = @"pausePictureInPictureButton";
         _sendClipboardButton.accessibilityIdentifier = @"pauseSendClipboardButton";
         _fetchClipboardButton.accessibilityIdentifier = @"pauseFetchClipboardButton";
+        // A23.6 — Apollo Server Commands (hidden unless authorized commands exist).
+        _serverCommandsButton = [self buttonWithTitle:MoonArcLocalized(@"Server Commands")
+                                               symbol:@"terminal"
+                                                style:2
+                                             selector:@selector(serverCommandsTapped)];
+        _serverCommandsButton.accessibilityIdentifier = @"pauseServerCommandsButton";
+        _serverCommandsButton.hidden = YES;
+        _serverCommandsButton.enabled = NO;
 
-        _contentStack = [[UIStackView alloc] initWithArrangedSubviews:@[_iconView, _titleLabel, _subtitleLabel, _resumeButton, _disconnectButton, _copyButton, _statsButton, _sendClipboardButton, _fetchClipboardButton]];
+        _contentStack = [[UIStackView alloc] initWithArrangedSubviews:@[_iconView, _titleLabel, _subtitleLabel, _resumeButton, _disconnectButton, _copyButton, _statsButton, _sendClipboardButton, _fetchClipboardButton, _pipButton, _serverCommandsButton]];
         _contentStack.translatesAutoresizingMaskIntoConstraints = NO;
         _contentStack.axis = UILayoutConstraintAxisVertical;
         _contentStack.alignment = UIStackViewAlignmentFill;
@@ -1207,6 +1751,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
                                                      name:MoonArcLanguageDidChangeNotification
                                                    object:nil];
         [self maUpdateDynamicAppearance];
+        [self updatePictureInPictureButtonAppearance];
         if (@available(iOS 17.0, *)) {
             [self registerTraitChangesForDynamicAppearance];
         }
@@ -1230,10 +1775,18 @@ BOOL MoonArcControllerInvertYEnabled(void) {
 - (void)maUpdateDynamicAppearance {
     if (_blurView != nil) {
         _blurView.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
+        _blurView.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
         _blurView.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
+    }
+    if (_scrollView != nil) {
+        _scrollView.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
     }
     if (_dimView != nil) {
         _dimView.backgroundColor = MoonArcColorForToken(MoonArcColorTokenScrim);
+    }
+    if (_titleLabel != nil) {
+        _titleLabel.font = MoonArcFontForStyle(MoonArcTextStyleTitle2);
+        _subtitleLabel.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleFootnote, UIFontWeightMedium);
     }
 }
 - (void)dealloc {
@@ -1249,8 +1802,8 @@ BOOL MoonArcControllerInvertYEnabled(void) {
     _subtitleLabel.text = _menuTitle.length > 0
         ? MoonArcLocalizedFormat(@"%@ · Controller menu", _menuTitle)
         : MoonArcLocalized(@"Controller menu");
-    NSArray<UIButton*>* buttons = @[_resumeButton, _disconnectButton, _copyButton, _statsButton, _sendClipboardButton, _fetchClipboardButton];
-    NSArray<NSString*>* keys = @[@"Resume", @"Disconnect", @"Copy diagnostics", @"Toggle Stats", @"Send Clipboard", @"Fetch Clipboard"];
+    NSArray<UIButton*>* buttons = @[_resumeButton, _disconnectButton, _copyButton, _statsButton, _sendClipboardButton, _fetchClipboardButton, _serverCommandsButton];
+    NSArray<NSString*>* keys = @[@"Resume", @"Disconnect", @"Copy diagnostics", @"Toggle Stats", @"Send Clipboard", @"Fetch Clipboard", @"Server Commands"];
     for (NSUInteger i = 0; i < buttons.count && i < keys.count; i++) {
         UIButton* button = buttons[i];
         UIButtonConfiguration* config = button.configuration;
@@ -1259,7 +1812,57 @@ BOOL MoonArcControllerInvertYEnabled(void) {
     }
     _sendClipboardButton.accessibilityHint = MoonArcLocalized(@"Sends this iPhone's clipboard to the PC");
     _fetchClipboardButton.accessibilityHint = MoonArcLocalized(@"Copies the PC clipboard to this iPhone");
+    [self updatePictureInPictureButtonAppearance];
+    [self updateServerCommandsButtonAppearance];
     [self setNeedsLayout];
+}
+
+- (void)updateServerCommandsButtonAppearance {
+    if (_serverCommandsButton == nil) return;
+    UIImageSymbolConfiguration* symbolConfig =
+        [UIImageSymbolConfiguration configurationWithPointSize:15.0 weight:UIImageSymbolWeightSemibold];
+    UIImage* image = [UIImage systemImageNamed:@"terminal" withConfiguration:symbolConfig];
+    if (image == nil) {
+        image = [UIImage systemImageNamed:@"chevron.left.forwardslash.chevron.right" withConfiguration:symbolConfig];
+    }
+    if (image == nil) {
+        image = [UIImage systemImageNamed:@"exclamationmark.triangle" withConfiguration:symbolConfig];
+    }
+    UIButtonConfiguration* config = _serverCommandsButton.configuration;
+    config.title = MoonArcLocalized(@"Server Commands");
+    config.image = image;
+    config.imagePadding = 8.0;
+    config.imagePlacement = NSDirectionalRectEdgeLeading;
+    _serverCommandsButton.configuration = config;
+    _serverCommandsButton.hidden = !_serverCommandsAvailable;
+    _serverCommandsButton.enabled = _serverCommandsAvailable;
+    _serverCommandsButton.accessibilityLabel = MoonArcLocalized(@"Server Commands");
+    _serverCommandsButton.accessibilityHint = MoonArcLocalized(@"Runs commands configured on the PC (Apollo)");
+    _serverCommandsButton.accessibilityElementsHidden = !_serverCommandsAvailable;
+}
+- (void)updatePictureInPictureButtonAppearance {
+    if (_pipButton == nil) return;
+    NSString* titleKey = _pipActive ? @"Exit Picture in Picture" : @"Picture in Picture";
+    NSString* symbol = _pipActive ? @"pip.exit" : @"pip.enter";
+    UIImageSymbolConfiguration* symbolConfig =
+        [UIImageSymbolConfiguration configurationWithPointSize:15.0 weight:UIImageSymbolWeightSemibold];
+    UIImage* image = [UIImage systemImageNamed:symbol withConfiguration:symbolConfig];
+    if (image == nil) {
+        image = [UIImage systemImageNamed:@"rectangle.on.rectangle" withConfiguration:symbolConfig];
+    }
+    UIButtonConfiguration* config = _pipButton.configuration;
+    config.title = MoonArcLocalized(titleKey);
+    config.image = image;
+    config.imagePadding = 8.0;
+    config.imagePlacement = NSDirectionalRectEdgeLeading;
+    _pipButton.configuration = config;
+    _pipButton.enabled = _pipAvailable;
+    _pipButton.accessibilityLabel = config.title;
+    _pipButton.accessibilityHint = _pipAvailable
+        ? MoonArcLocalized(@"Keeps the stream visible in a floating window")
+        : MoonArcLocalized(@"Picture in Picture is not available on this device");
+    _pipButton.accessibilityTraits = UIAccessibilityTraitButton |
+        (_pipActive ? UIAccessibilityTraitSelected : 0);
 }
 - (UIButton*)buttonWithTitle:(NSString*)title style:(NSInteger)style selector:(SEL)selector {
     return [self buttonWithTitle:title symbol:nil style:style selector:selector];
@@ -1310,8 +1913,30 @@ BOOL MoonArcControllerInvertYEnabled(void) {
 - (BOOL)isVisible { return _visible; }
 - (BOOL)isClipboardBusy { return _clipboardBusy; }
 - (NSString*)titleText { return _titleLabel.text; }
-- (NSArray<UIButton*>*)actionButtons { return @[_resumeButton, _disconnectButton, _copyButton, _statsButton, _sendClipboardButton, _fetchClipboardButton]; }
+- (NSArray<UIButton*>*)actionButtons {
+    NSArray<UIButton*>* base = @[_resumeButton, _disconnectButton, _copyButton, _statsButton, _sendClipboardButton, _fetchClipboardButton, _pipButton];
+    if (_serverCommandsAvailable && _serverCommandsButton != nil) {
+        return [base arrayByAddingObject:_serverCommandsButton];
+    }
+    return base;
+}
 - (NSArray<UIButton*>*)clipboardButtons { return @[_sendClipboardButton, _fetchClipboardButton]; }
+- (UIButton*)pictureInPictureButton { return _pipButton; }
+- (UIButton*)serverCommandsButton { return _serverCommandsButton; }
+- (BOOL)serverCommandsAvailable { return _serverCommandsAvailable; }
+- (void)setServerCommandsAvailable:(BOOL)available {
+    _serverCommandsAvailable = available;
+    [self updateServerCommandsButtonAppearance];
+    [self setNeedsLayout];
+}
+- (BOOL)pictureInPictureAvailable { return _pipAvailable; }
+- (BOOL)pictureInPictureActive { return _pipActive; }
+- (void)setPictureInPictureAvailable:(BOOL)available active:(BOOL)active {
+    _pipAvailable = available;
+    _pipActive = available && active;
+    [self updatePictureInPictureButtonAppearance];
+    [self setNeedsLayout];
+}
 - (void)setClipboardBusy:(BOOL)busy {
     _clipboardBusy = busy;
     _sendClipboardButton.enabled = !busy;
@@ -1321,7 +1946,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
     [super layoutSubviews];
     _dimView.frame = self.bounds;
     if (_card.bounds.size.width > 0 && _card.bounds.size.height > 0) {
-        _card.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_card.bounds cornerRadius:MoonArcRadiusLarge].CGPath;
+        _card.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_card.bounds cornerRadius:MoonArcThemeCornerRadius(MoonArcRadiusLarge)].CGPath;
     }
 }
 - (void)showInView:(UIView*)view title:(NSString*)title {
@@ -1391,6 +2016,14 @@ BOOL MoonArcControllerInvertYEnabled(void) {
 - (void)fetchClipboardTapped {
     [[MoonArcDiagnostics shared] log:@"Pause menu: Fetch Clipboard"];
     if (self.onFetchClipboard != nil) self.onFetchClipboard();
+}
+- (void)pipTapped {
+    [[MoonArcDiagnostics shared] log:@"Pause menu: Picture in Picture"];
+    if (self.onPictureInPicture != nil) self.onPictureInPicture();
+}
+- (void)serverCommandsTapped {
+    [[MoonArcDiagnostics shared] log:@"Pause menu: Server Commands"];
+    if (self.onServerCommands != nil) self.onServerCommands();
 }
 @end
 
@@ -1546,10 +2179,24 @@ BOOL MoonArcControllerInvertYEnabled(void) {
 - (void)maUpdateDynamicAppearance {
     if (_cardView != nil) {
         _cardView.backgroundColor = mcCardSurface();
+        _cardView.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
         _cardView.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) colorWithAlphaComponent:0.75f].CGColor;
     }
     if (_headerIconBadge != nil) {
         _headerIconBadge.backgroundColor = [mcAccent() colorWithAlphaComponent:0.16f];
+        _headerIconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusMedium);
+    }
+    if (_headerIconView != nil && !self.showingError) {
+        NSString* symbol = MoonArcCoquetteThemeEnabled() ? @"sparkles" : @"desktopcomputer";
+        _headerIconView.image = [UIImage systemImageNamed:symbol
+                                          withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIImageSymbolWeightMedium]];
+        _headerIconView.tintColor = mcAccent();
+    }
+    if (_titleLabel != nil) {
+        _titleLabel.font = MoonArcFontForStyle(MoonArcTextStyleTitle2);
+        _subtitleLabel.font = MoonArcFontForStyle(MoonArcTextStyleSubheadline);
+        _currentStepLabel.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleSubheadline, UIFontWeightSemibold);
+        _progressView.layer.cornerRadius = MoonArcThemeCornerRadius(2.0f);
     }
 }
 - (void)dealloc {
@@ -1612,7 +2259,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
     _cardView = [[UIView alloc] init];
     _cardView.translatesAutoresizingMaskIntoConstraints = NO;
     _cardView.backgroundColor = mcCardSurface();
-    _cardView.layer.cornerRadius = MoonArcRadiusLarge;
+    _cardView.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
     _cardView.layer.cornerCurve = kCACornerCurveContinuous;
     _cardView.layer.borderWidth = 1.0f;
     _cardView.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) colorWithAlphaComponent:0.75f].CGColor;
@@ -1633,9 +2280,10 @@ BOOL MoonArcControllerInvertYEnabled(void) {
     _headerIconBadge = [[UIView alloc] init];
     _headerIconBadge.translatesAutoresizingMaskIntoConstraints = NO;
     _headerIconBadge.backgroundColor = [mcAccent() colorWithAlphaComponent:0.16f];
-    _headerIconBadge.layer.cornerRadius = MoonArcRadiusMedium;
+    _headerIconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusMedium);
     _headerIconBadge.layer.cornerCurve = kCACornerCurveContinuous;
-    _headerIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"desktopcomputer"
+    NSString* connectSymbol = MoonArcCoquetteThemeEnabled() ? @"sparkles" : @"desktopcomputer";
+    _headerIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:connectSymbol
                                                                     withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIImageSymbolWeightMedium]]];
     _headerIconView.translatesAutoresizingMaskIntoConstraints = NO;
     _headerIconView.tintColor = mcAccent();
@@ -1883,7 +2531,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     if (_cardView != nil && _cardView.bounds.size.width > 0.0 && _cardView.bounds.size.height > 0.0) {
-        _cardView.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_cardView.bounds cornerRadius:MoonArcRadiusLarge].CGPath;
+        _cardView.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_cardView.bounds cornerRadius:MoonArcThemeCornerRadius(MoonArcRadiusLarge)].CGPath;
     }
 }
 
@@ -1925,7 +2573,8 @@ BOOL MoonArcControllerInvertYEnabled(void) {
         _headerIconView.tintColor = mcError();
     } else {
         _headerIconBadge.backgroundColor = [mcAccent() colorWithAlphaComponent:0.16f];
-        _headerIconView.image = [UIImage systemImageNamed:@"desktopcomputer"
+        NSString* connectSymbol = MoonArcCoquetteThemeEnabled() ? @"sparkles" : @"desktopcomputer";
+        _headerIconView.image = [UIImage systemImageNamed:connectSymbol
                                           withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIImageSymbolWeightMedium]];
         _headerIconView.tintColor = mcAccent();
     }

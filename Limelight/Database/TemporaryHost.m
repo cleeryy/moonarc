@@ -32,6 +32,7 @@ NSString* const MoonArcHostPreferencesDidChangeNotification = @"MoonArcHostPrefe
     self.currentGame = @"0";
     self.state = StateUnknown;
     self.isNvidiaServerSoftware = YES;
+    self.apolloServerCommands = @[];
     
     return self;
 }
@@ -102,6 +103,8 @@ static NSString* const kMoonArcHostPrefsPrefix = @"MoonArcHostPrefs.";
     self.virtualDisplayDriverReady = NO;
     self.apolloPermissionKnown = NO;
     self.apolloPermissionMask = 0;
+    // A23.6 — never restore a stale command list from persisted prefs.
+    self.apolloServerCommands = @[];
 
     NSString* key = [self moonarcKey];
     if (key.length == 0) {
@@ -309,6 +312,12 @@ static NSString* const kMoonArcHostPrefsPrefix = @"MoonArcHostPrefs.";
 - (BOOL)apolloAllowsLaunchAttempt {
     if (!self.apolloPermissionKnown) return YES;
     return (self.apolloPermissionMask & (MoonArcApolloPermissionView | MoonArcApolloPermissionLaunch)) != 0;
+}
+
+- (BOOL)apolloServerCommandsAvailable {
+    if (!self.apolloPermissionKnown) return NO;
+    if ((self.apolloPermissionMask & MoonArcApolloPermissionServerCommand) == 0) return NO;
+    return self.apolloServerCommands.count > 0;
 }
 
 - (NSString*)permissionSummary {

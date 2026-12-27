@@ -19,9 +19,29 @@
 #import "MoonArcHaptics.h"
 #import "MoonArcStickSettings.h"
 #import "MoonArcAdaptiveBitrate.h"
+#import "MoonArcOSCLayout.h"
+#import "MoonArcTouchSettings.h"
+#import "MoonArcOSCLayoutEditorViewController.h"
+#import "MoonArcKeyboardShortcuts.h"
+#import "MoonArcPointerSettings.h"
+#import "MoonArcShortcutsEditorViewController.h"
+#import "MoonArcControllerDiagnosticsViewController.h"
+#import "MoonArcSettingsProfiles.h"
+#import "MoonArcSettingsProfilesViewController.h"
+#import "MoonArcStreamPresets.h"
+#import "MoonArcStreamPresetsViewController.h"
+#import "MoonArcQuickMenu.h"
+#import "MoonArcPerfLogStore.h"
+#import "MoonArcPerfLogsViewController.h"
+#import "MoonArcShortcutsInfoViewController.h"
+#import "MoonArcPairLink.h"
+#import "MoonArcPairingUI.h"
+#import "MainFrameViewController.h"
 // A19/A21: high-contrast monochrome switch. Active track is white (dark mode)
 // or black (light mode) with an inverted thumb; inactive keeps the system
 // track with a label-coloured thumb so on/off are clearly distinguishable.
+// A30: in Coquette the switch is pastel — raspberry/bonbon ON track with a
+// white-blush thumb, and a rose thumb on the OFF track.
 @interface MoonArcSwitch : UISwitch
 @end
 @implementation MoonArcSwitch
@@ -29,12 +49,30 @@
     self = [super initWithFrame:frame];
     if (self != nil) {
         [self maApplyMonochromeAppearance];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(maThemeDidChange:)
+                                                     name:MoonArcThemeDidChangeNotification
+                                                   object:nil];
         if (@available(iOS 17.0, *)) {
             [self registerForTraitChanges:@[[UITraitUserInterfaceStyle class], [UITraitAccessibilityContrast class]]
                                withTarget:self action:@selector(maApplyMonochromeAppearance)];
         }
     }
     return self;
+}
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (MoonArcCoquetteThemeEnabled() && self.bounds.size.height > 0.0f) {
+        self.layer.cornerRadius = self.bounds.size.height / 2.0f;
+    }
+}
+- (void)maThemeDidChange:(NSNotification*)notification {
+    void (^apply)(void) = ^{ [self maApplyMonochromeAppearance]; };
+    if ([NSThread isMainThread]) apply();
+    else dispatch_async(dispatch_get_main_queue(), apply);
 }
 - (void)traitCollectionDidChange:(UITraitCollection*)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
@@ -51,6 +89,20 @@
 }
 - (void)maApplyMonochromeAppearance {
     self.onTintColor = MoonArcColorForToken(MoonArcColorTokenSwitchOn);
+    if (MoonArcCoquetteThemeEnabled()) {
+        self.thumbTintColor = self.isOn
+            ? MoonArcColorForToken(MoonArcColorTokenOverlayLabel)
+            : MoonArcColorForToken(MoonArcColorTokenAccent);
+        // Blush capsule behind the translucent OFF track.
+        self.backgroundColor = MoonArcColorForToken(MoonArcColorTokenControlFill);
+        self.layer.cornerRadius = MAX(8.0f, self.bounds.size.height / 2.0f);
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+        self.clipsToBounds = YES;
+        return;
+    }
+    self.backgroundColor = [UIColor clearColor];
+    self.clipsToBounds = NO;
+    self.layer.cornerRadius = 0.0f;
     self.thumbTintColor = self.isOn
         ? MoonArcColorForToken(MoonArcColorTokenOnAccent)
         : MoonArcColorForToken(MoonArcColorTokenLabel);
@@ -195,6 +247,53 @@ static NSString* maTouchSummary(void) {
             maTouchScaleLabel(MoonArcTouchControlScale()),
             maTouchPositionLabel(MoonArcTouchControlPosition()));
 }
+// A25.4 — touch sensitivity choices (0.5x .. 2.0x, default 1.0x).
+static NSArray<NSNumber*>* maTouchSensitivityValues(void) {
+    return @[@0.5, @0.75, @1.0, @1.25, @1.5, @2.0];
+}
+static NSArray<NSString*>* maTouchSensitivityLabels(void) {
+    return @[@"0.5×", @"0.75×", @"1.0×", @"1.25×", @"1.5×", @"2.0×"];
+}
+static NSString* maTouchSensitivityLabel(double value) {
+    NSArray<NSNumber*>* values = maTouchSensitivityValues();
+    NSArray<NSString*>* labels = maTouchSensitivityLabels();
+    double clamped = MoonArcClampTouchSensitivity(value);
+    NSInteger best = 0;
+    double bestDelta = 9999.0;
+    for (NSInteger i = 0; i < (NSInteger)values.count; i++) {
+        double delta = fabs(values[(NSUInteger)i].doubleValue - clamped);
+        if (delta < bestDelta) { bestDelta = delta; best = i; }
+    }
+    return labels[(NSUInteger)best];
+}
+static NSInteger maTouchSensitivityIndex(double value) {
+    NSArray<NSNumber*>* values = maTouchSensitivityValues();
+    double clamped = MoonArcClampTouchSensitivity(value);
+    NSInteger best = 0;
+    double bestDelta = 9999.0;
+    for (NSInteger i = 0; i < (NSInteger)values.count; i++) {
+        double delta = fabs(values[(NSUInteger)i].doubleValue - clamped);
+        if (delta < bestDelta) { bestDelta = delta; best = i; }
+    }
+    return best;
+}
+// A25.3 — global on-screen layout summary for the Controls row.
+static NSString* maOSCLayoutSummary(void) {
+    BOOL custom = NO;
+    MoonArcOSCLayout* layout = MoonArcOSCEffectiveOSCLayout(nil, nil, &custom);
+    if (!custom) {
+        return MoonArcLocalized(@"Default");
+    }
+    return MoonArcLocalizedFormat(@"Custom · %ld controls", (long)[layout visibleControlCount]);
+}
+// A25.5 — custom keyboard shortcuts summary for the Controls row.
+static NSString* maKeyboardShortcutsSummary(void) {
+    MoonArcKeyboardShortcuts* list = MoonArcLoadedKeyboardShortcuts();
+    if (list.shortcuts.count == 0) {
+        return MoonArcLocalized(@"Built-in keys only");
+    }
+    return MoonArcLocalizedFormat(@"%ld shortcuts", (long)list.shortcuts.count);
+}
 static NSString* maLanguageDisplayName(NSString* preference) {
     if ([preference isEqualToString:@"fr"]) return MoonArcLocalized(@"French");
     if ([preference isEqualToString:@"en"]) return MoonArcLocalized(@"English");
@@ -240,6 +339,7 @@ static int maSliderValueForBitrate(NSInteger bitrate) {
 @property (nonatomic, strong) TemporarySettings* settings;
 @property (nonatomic, assign) NSInteger bitrate;
 @property (nonatomic, assign) NSInteger framerate;
+@property (nonatomic, assign) BOOL fractionalRefresh;
 @property (nonatomic, assign) NSInteger resolutionIndex;
 @property (nonatomic, assign, readonly) BOOL hevcSupported;
 @property (nonatomic, assign, readonly) BOOL av1Supported;
@@ -252,6 +352,7 @@ static int maSliderValueForBitrate(NSInteger bitrate) {
 - (BOOL)hasCustomResolution;
 - (void)recomputeDefaultBitrate;
 - (void)saveSettings;
+- (void)reloadFromPersistedSettings;
 - (void)resetToDefaults;
 - (NSInteger)applyRecommendedBitrateForStatus:(MoonArcNetworkStatus*)status;
 @end
@@ -295,50 +396,56 @@ static int maSliderValueForBitrate(NSInteger bitrate) {
         }
         _resolutions[6] = CGSizeZero;
 
-        CGSize saved = CGSizeMake([_settings.width integerValue], [_settings.height integerValue]);
-        int framerateValue = [_settings.framerate intValue];
-        if (framerateValue != 30 && framerateValue != 120) {
-            framerateValue = 60;
-        }
-        if (!_highRefreshSupported && framerateValue >= 120) {
-            framerateValue = 60;
-        }
-        _framerate = framerateValue;
+        [self reloadFromPersistedSettings];
+    }
+    return self;
+}
 
-        BOOL savedMatchesPreset = NO;
+- (void)reloadFromPersistedSettings {
+    DataManager* dm = [[DataManager alloc] init];
+    _settings = [dm getSettings];
+    CGSize saved = CGSizeMake([_settings.width integerValue], [_settings.height integerValue]);
+    int framerateValue = [_settings.framerate intValue];
+    if (framerateValue != 30 && framerateValue != 60 && framerateValue != 90 &&
+        framerateValue != 100 && framerateValue != 120) {
+        framerateValue = 60;
+    }
+    BOOL fractional = (framerateValue == 60) && MoonArcFractionalRefreshEnabled();
+    if (!_highRefreshSupported && framerateValue >= 90) {
+        framerateValue = 60;
+    }
+    _framerate = framerateValue;
+    _fractionalRefresh = fractional && framerateValue == 60;
+
+    BOOL savedMatchesPreset = NO;
+    for (int i = 0; i < 6; i++) {
+        if (_resolutions[i].width == saved.width && _resolutions[i].height == saved.height) {
+            savedMatchesPreset = YES;
+            break;
+        }
+    }
+
+    if (_settings.resolutionMode == RESOLUTION_MODE_SAFE_AREA) {
+        _resolutionIndex = 4;
+    } else if (_settings.resolutionMode == RESOLUTION_MODE_FULL) {
+        _resolutionIndex = 5;
+    } else if (saved.width > 0 && saved.height > 0 && !savedMatchesPreset) {
+        _resolutions[6] = saved;
+        _resolutionIndex = 6;
+    } else {
+        _resolutionIndex = 1;
         for (int i = 0; i < 6; i++) {
             if (_resolutions[i].width == saved.width && _resolutions[i].height == saved.height) {
-                savedMatchesPreset = YES;
+                _resolutionIndex = i;
                 break;
             }
         }
-        BOOL savedIsFull = savedMatchesPreset && saved.height == _resolutions[5].height && saved.width == _resolutions[5].width;
-        BOOL savedIsSafe = savedMatchesPreset && saved.height == _resolutions[4].height && saved.width == _resolutions[4].width;
-        (void)savedIsFull; (void)savedIsSafe;
-
-        if (_settings.resolutionMode == RESOLUTION_MODE_SAFE_AREA) {
-            _resolutionIndex = 4;
-        } else if (_settings.resolutionMode == RESOLUTION_MODE_FULL) {
-            _resolutionIndex = 5;
-        } else if (saved.width > 0 && saved.height > 0 && !savedMatchesPreset) {
-            _resolutions[6] = saved;
-            _resolutionIndex = 6;
-        } else {
-            _resolutionIndex = 1;
-            for (int i = 0; i < 6; i++) {
-                if (_resolutions[i].width == saved.width && _resolutions[i].height == saved.height) {
-                    _resolutionIndex = i;
-                    break;
-                }
-            }
-        }
-        if (_resolutionIndex == 3 && !_hevcSupported) {
-            _resolutionIndex = 2;
-        }
-        int bitrateIndex = maSliderValueForBitrate([_settings.bitrate integerValue]);
-        _bitrate = maBitrateTable[bitrateIndex];
     }
-    return self;
+    if (_resolutionIndex == 3 && !_hevcSupported) {
+        _resolutionIndex = 2;
+    }
+    int bitrateIndex = maSliderValueForBitrate([_settings.bitrate integerValue]);
+    _bitrate = maBitrateTable[bitrateIndex];
 }
 
 - (CGSize)resolutionSizeForIndex:(NSInteger)index {
@@ -434,6 +541,7 @@ static int maSliderValueForBitrate(NSInteger bitrate) {
                  absoluteTouchMode:s.absoluteTouchMode
                       statsOverlay:s.statsOverlay
                   videoScalingMode:(uint32_t)s.videoScalingMode];
+    MoonArcSetFractionalRefreshEnabled(self.fractionalRefresh && self.framerate == 60);
     [[MoonArcCloudSync sharedSync] scheduleSync];
 }
 
@@ -447,6 +555,7 @@ static int maSliderValueForBitrate(NSInteger bitrate) {
 - (void)resetToDefaults {
     _resolutionIndex = 1; // 720p
     _framerate = 60;
+    _fractionalRefresh = NO;
     [self recomputeDefaultBitrate];
 
     TemporarySettings* s = _settings;
@@ -468,6 +577,7 @@ static int maSliderValueForBitrate(NSInteger bitrate) {
     self.settings = fresh;
 
     NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
+    MoonArcThemeMode themeBefore = MoonArcThemeModeValue();
     NSArray<NSString*>* keys = @[
         @"MoonArcControllerSwapAB",
         @"MoonArcControllerInvertX", @"MoonArcControllerInvertY",
@@ -481,13 +591,31 @@ static int maSliderValueForBitrate(NSInteger bitrate) {
         MoonArcCloudSyncEnabledKey,
         MoonArcControllerRumbleKey, MoonArcIPhoneHapticsKey, MoonArcButtonHapticsKey, MoonArcHapticStrengthKey,
         MoonArcStickDeadzonePercentKey, MoonArcStickAntiDeadzonePercentKey, MoonArcIPhoneGyroFallbackKey,
-        MoonArcUseVirtualDisplayKey, MoonArcResolutionScaleKey
+        MoonArcUseVirtualDisplayKey, MoonArcResolutionScaleKey,
+        MoonArcFractionalRefreshKey,
+        MoonArcOSCLayoutStoreKey,
+        MoonArcTouchSensitivityXKey, MoonArcTouchSensitivityYKey,
+        MoonArcTouchAutoCenterKey,
+        MoonArcGesture3FingerKeyboardKey, MoonArcGesture4FingerFullKeyboardKey,
+        MoonArcGesture5FingerMenuKey,
+        MoonArcAbsoluteMouseModeKey, MoonArcControllerMouseModeKey,
+        MoonArcSendTextCommitEnabledKey, MoonArcKeyboardShortcutsStoreKey,
+        MoonArcQuickMenuFloatingButtonKey, MoonArcQuickMenuFiveFingerKey,
+        MoonArcQuickMenuControllerHoldKey, MoonArcQuickMenuFloatingPositionKey,
+        MoonArcThemeModeKey
     ];
     for (NSString* key in keys) {
         [defaults removeObjectForKey:key];
     }
+    // A26.1: saved profiles and stream presets are intentionally kept on reset;
+    // only the active profile marker is cleared.
+    [defaults removeObjectForKey:MoonArcActiveProfileIDKey];
     [defaults synchronize];
     maPostAppsPreferencesChanged();
+    if (themeBefore != MoonArcThemeModeValue()) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcThemeDidChangeNotification object:nil];
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcSettingsProfilesDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcCloudSyncDidChangeNotification object:[MoonArcCloudSync sharedSync]];
     [[MoonArcCloudSync sharedSync] scheduleSync];
     [[MoonArcDiagnostics shared] log:@"Reset all settings to defaults"];
@@ -548,6 +676,7 @@ static void maStyleCell(UITableViewCell* cell) {
 @interface MoonArcChoiceViewController : UITableViewController
 @property (nonatomic, copy) NSString* footerText;
 @property (nonatomic, copy) NSArray<NSDictionary*>* options;
+@property (nonatomic, copy) NSArray<NSString*>* optionIdentifiers;
 @property (nonatomic, assign) NSInteger selectedIndex;
 @property (nonatomic, copy) void (^onSelect)(NSInteger index);
 @property (nonatomic, copy) void (^rebuildBlock)(void);
@@ -564,6 +693,10 @@ static void maStyleCell(UITableViewCell* cell) {
                                              selector:@selector(languageDidChange:)
                                                  name:MoonArcLanguageDidChangeNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(themeDidChange:)
+                                                 name:MoonArcThemeDidChangeNotification
+                                               object:nil];
 }
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
@@ -574,6 +707,21 @@ static void maStyleCell(UITableViewCell* cell) {
             self.rebuildBlock();
         }
         [self.tableView reloadData];
+    });
+}
+- (void)themeDidChange:(NSNotification*)notification {
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        MoonArcChoiceViewController* s = weakSelf;
+        if (s == nil) return;
+        if (s.rebuildBlock != nil) {
+            s.rebuildBlock();
+        }
+        maStyleTable(s);
+        if (s.navigationController != nil) {
+            maStyleNav(s.navigationController);
+        }
+        [s.tableView reloadData];
     });
 }
 - (void)viewWillAppear:(BOOL)animated {
@@ -607,7 +755,11 @@ static void maStyleCell(UITableViewCell* cell) {
     content.secondaryTextProperties.numberOfLines = 0;
     content.textToSecondaryTextVerticalPadding = 2.0;
     cell.contentConfiguration = content;
-    cell.accessibilityIdentifier = [NSString stringWithFormat:@"choiceRow_%ld", (long)indexPath.row];
+    if (indexPath.row >= 0 && indexPath.row < (NSInteger)self.optionIdentifiers.count) {
+        cell.accessibilityIdentifier = self.optionIdentifiers[(NSUInteger)indexPath.row];
+    } else {
+        cell.accessibilityIdentifier = [NSString stringWithFormat:@"choiceRow_%ld", (long)indexPath.row];
+    }
     cell.accessoryType = (indexPath.row == self.selectedIndex) ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
     cell.selectionStyle = enabled ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
     maStyleCell(cell);
@@ -815,7 +967,7 @@ static void maStyleCell(UITableViewCell* cell) {
     _card = card;
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = maCellFill();
-    card.layer.cornerRadius = MoonArcRadiusMedium;
+    card.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusMedium);
     card.layer.cornerCurve = kCACornerCurveContinuous;
     card.layer.borderWidth = 1.0f;
     card.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
@@ -1252,9 +1404,11 @@ static void sSelfLog(NSString* fmt, ...) {
     va_start(args, fmt);
     NSString* line = [[NSString alloc] initWithFormat:fmt arguments:args];
     va_end(args);
+    NSString* mode = NSProcessInfo.processInfo.environment[@"SHADOW_SELFTEST"];
+    NSString* fileName = [mode isEqualToString:@"profiles"] ? @"profiles_results.txt" : @"settings_results.txt";
     NSLog(@"[SELFTEST-SETTINGS] %@", line);
     [sSelfLogBuffer() appendFormat:@"%@\n", line];
-    NSString* path = [sSelfDir() stringByAppendingPathComponent:@"settings_results.txt"];
+    NSString* path = [sSelfDir() stringByAppendingPathComponent:fileName];
     [sSelfLogBuffer() writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 static void sSelfShot(NSString* name) {
@@ -1271,6 +1425,7 @@ static void sSelfShot(NSString* name) {
 }
 @implementation MoonArcSettingsRootViewController {
     BOOL _previewed;
+    BOOL _profilesSelfTestStarted;
     UISearchController* _searchController;
     NSString* _searchQuery;
     NSArray<NSDictionary*>* _filteredSections;
@@ -1334,6 +1489,12 @@ static void sSelfShot(NSString* name) {
                                              selector:@selector(externalScreenChanged:)
                                                  name:UIScreenDidDisconnectNotification
                                                object:nil];
+#if !TARGET_OS_TV
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(externalScreenChanged:)
+                                                 name:UIScreenModeDidChangeNotification
+                                               object:nil];
+#endif
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(languageDidChange:)
                                                  name:MoonArcLanguageDidChangeNotification
@@ -1341,6 +1502,14 @@ static void sSelfShot(NSString* name) {
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(cloudSyncStatusChanged:)
                                                  name:MoonArcCloudSyncDidChangeNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(settingsProfileDidApply:)
+                                                 name:MoonArcSettingsProfilesDidApplyNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(themeDidChange:)
+                                                 name:MoonArcThemeDidChangeNotification
                                                object:nil];
     if (@available(iOS 17.0, *)) {
         [self registerForTraitChanges:@[[UITraitUserInterfaceStyle class], [UITraitAccessibilityContrast class]]
@@ -1370,9 +1539,23 @@ static void sSelfShot(NSString* name) {
     if (self.navigationController != nil) {
         maStyleNav(self.navigationController);
     }
+    self.tableView.separatorColor = maSeparator();
     [self applyTableAppearance];
     [self maApplySearchFieldAppearance];
+    [self.tableView.backgroundView setNeedsDisplay];
     [self.tableView reloadData];
+}
+- (void)themeDidChange:(NSNotification*)notification {
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        MoonArcSettingsRootViewController* s = weakSelf;
+        if (s == nil) return;
+        [s maUpdateDynamicAppearance];
+        [s updateSearchEmptyState];
+        if (s.navigationController.topViewController == s && s.navigationController != nil) {
+            maStyleNav(s.navigationController);
+        }
+    });
 }
 - (void)applyTableAppearance {
     self.tableView.backgroundColor = maBackground();
@@ -1387,6 +1570,16 @@ static void sSelfShot(NSString* name) {
     dispatch_async(dispatch_get_main_queue(), ^{
         [self.tableView reloadData];
     });
+}
+- (void)settingsProfileDidApply:(NSNotification*)notification {
+    void (^reload)(void) = ^{
+        [self.store reloadFromPersistedSettings];
+        [self recomputeFilteredSections];
+        if (self.isViewLoaded) [self.tableView reloadData];
+        [self updateSearchEmptyState];
+    };
+    if ([NSThread isMainThread]) reload();
+    else dispatch_async(dispatch_get_main_queue(), reload);
 }
 - (void)externalScreenChanged:(NSNotification*)notification {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -1455,7 +1648,429 @@ static void sSelfShot(NSString* name) {
     if ([selftest isEqualToString:@"settings"] || [selftest isEqualToString:@"settingsplus"]) {
         [self runSettingsSelfTest];
     }
+    if ([selftest isEqualToString:@"profiles"]) {
+        [self runSettingsProfilesSelfTest];
+    }
 }
+- (void)runSettingsProfilesSelfTest {
+    if (_profilesSelfTestStarted) return;
+    _profilesSelfTestStarted = YES;
+    NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
+    DataManager* dm = [[DataManager alloc] init];
+    TemporarySettings* saved = [dm getSettings];
+    NSInteger savedBr = saved.bitrate != nil ? [saved.bitrate integerValue] : 15000;
+    NSInteger savedFps = saved.framerate != nil ? [saved.framerate integerValue] : 60;
+    NSInteger savedW = saved.width != nil ? [saved.width integerValue] : 1280;
+    NSInteger savedH = saved.height != nil ? [saved.height integerValue] : 720;
+    ResolutionMode savedMode = saved.resolutionMode;
+    NSInteger savedAudio = saved.audioConfig != nil ? [saved.audioConfig integerValue] : 2;
+    NSInteger savedOnscreen = saved.onscreenControls != nil ? [saved.onscreenControls integerValue] : OnScreenControlsLevelAuto;
+    BOOL savedOptimize = saved.optimizeGames;
+    BOOL savedMulti = saved.multiController;
+    BOOL savedSwap = saved.swapABXYButtons;
+    BOOL savedAudioPC = saved.playAudioOnPC;
+    uint32_t savedCodec = (uint32_t)saved.preferredCodec;
+    BOOL savedPacing = saved.useFramePacing;
+    BOOL savedHdr = saved.enableHdr;
+    BOOL savedAbs = saved.absoluteTouchMode;
+    BOOL savedStats = saved.statsOverlay;
+    uint32_t savedScaling = (uint32_t)saved.videoScalingMode;
+
+    NSArray<NSString*>* prefKeys = @[
+        @"MoonArcControllerSwapAB", @"MoonArcControllerInvertX", @"MoonArcControllerInvertY",
+        @"MoonArcTouchOpacity", @"MoonArcTouchScale", @"MoonArcTouchPosition",
+        @"MoonArcMuteInBackground", @"MoonArcConnectionTimeout", @"MoonArcHideOfflineHosts",
+        @"MoonArcAutoReconnect", @"MoonArcStreamingProfile", @"MoonArcPreferExternalDisplay",
+        MoonArcAdaptiveBitrateKey, @"MoonArcNetworkAwareBitrate", @"MoonArcCellularDataWarning",
+        @"MoonArcAppsSort", @"MoonArcAppsLayout", @"MoonArcAppsTileSize", @"MoonArcAppsShowRecents",
+        MoonArcCloudSyncEnabledKey,
+        MoonArcControllerRumbleKey, MoonArcIPhoneHapticsKey, MoonArcButtonHapticsKey, MoonArcHapticStrengthKey,
+        MoonArcStickDeadzonePercentKey, MoonArcStickAntiDeadzonePercentKey, MoonArcIPhoneGyroFallbackKey,
+        MoonArcUseVirtualDisplayKey, MoonArcResolutionScaleKey, MoonArcFractionalRefreshKey,
+        MoonArcOSCLayoutStoreKey, MoonArcTouchSensitivityXKey, MoonArcTouchSensitivityYKey,
+        MoonArcTouchAutoCenterKey, MoonArcGesture3FingerKeyboardKey, MoonArcGesture4FingerFullKeyboardKey,
+        MoonArcGesture5FingerMenuKey, MoonArcAbsoluteMouseModeKey, MoonArcControllerMouseModeKey,
+        MoonArcSendTextCommitEnabledKey, MoonArcKeyboardShortcutsStoreKey,
+        MoonArcSettingsProfilesStoreKey, MoonArcActiveProfileIDKey, MoonArcStreamPresetsStoreKey,
+        MoonArcQuickMenuFloatingButtonKey, MoonArcQuickMenuFiveFingerKey,
+        MoonArcQuickMenuControllerHoldKey, MoonArcQuickMenuFloatingPositionKey,
+        @"MoonArcLanguage",
+    ];
+    NSMutableDictionary* prevPrefs = [NSMutableDictionary dictionary];
+    for (NSString* key in prefKeys) {
+        id value = [defaults objectForKey:key];
+        prevPrefs[key] = value != nil ? value : [NSNull null];
+    }
+
+    __weak typeof(self) weakSelf = self;
+    MoonArcSettingsProfilesViewController* vc = [[MoonArcSettingsProfilesViewController alloc] init];
+    [vc loadViewIfNeeded];
+
+    void (^cleanup)(void) = ^{
+        [dm saveSettingsWithBitrate:savedBr framerate:savedFps height:savedH width:savedW resolutionMode:savedMode
+                         audioConfig:savedAudio onscreenControls:savedOnscreen optimizeGames:savedOptimize
+                     multiController:savedMulti swapABXYButtons:savedSwap audioOnPC:savedAudioPC
+                      preferredCodec:savedCodec useFramePacing:savedPacing enableHdr:savedHdr
+                  absoluteTouchMode:savedAbs statsOverlay:savedStats videoScalingMode:savedScaling];
+        for (NSString* key in prefKeys) {
+            id value = prevPrefs[key];
+            if (value == nil || value == [NSNull null]) [defaults removeObjectForKey:key];
+            else [defaults setObject:value forKey:key];
+        }
+        [defaults synchronize];
+        MoonArcSettingsRootViewController* strong = weakSelf;
+        if (strong != nil) {
+            if (strong.navigationController.topViewController == vc) {
+                [strong.navigationController popViewControllerAnimated:NO];
+            }
+            strong.navigationController.navigationBar.prefersLargeTitles = YES;
+            strong.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
+            [strong.store reloadFromPersistedSettings];
+            strong->_searchQuery = @"";
+            strong->_filteredSections = nil;
+            [strong recomputeFilteredSections];
+            [strong.tableView reloadData];
+            [strong updateSearchEmptyState];
+            UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, strong.view);
+        }
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"MoonArcAppPreferencesDidChange" object:nil];
+        [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcCloudSyncDidChangeNotification object:[MoonArcCloudSync sharedSync]];
+        [[MoonArcCloudSync sharedSync] scheduleSync];
+    };
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        MoonArcSettingsRootViewController* s = weakSelf;
+        if (s == nil) { cleanup(); sSelfLog(@"profiles window=nil FAIL"); sSelfLog(@"PROFILES_SELFTEST_DONE"); return; }
+        [defaults removeObjectForKey:MoonArcSettingsProfilesStoreKey];
+        [defaults removeObjectForKey:MoonArcActiveProfileIDKey];
+        [defaults synchronize];
+        [vc reloadProfiles];
+
+        // 1. Settings A: distinct video/audio/codec/touch/controller/timeout values.
+        s.store.resolutionIndex = 2; // 1080p
+        s.store.framerate = 30;
+        s.store.fractionalRefresh = NO;
+        s.store.bitrate = 20000;
+        TemporarySettings* a = s.store.settings;
+        a.audioConfig = @6;
+        a.preferredCodec = CODEC_PREF_HEVC;
+        a.enableHdr = YES;
+        a.useFramePacing = YES;
+        a.optimizeGames = NO;
+        a.multiController = NO;
+        a.swapABXYButtons = YES;
+        a.playAudioOnPC = YES;
+        a.absoluteTouchMode = YES;
+        a.statsOverlay = YES;
+        a.videoScalingMode = VIDEO_SCALING_FILL;
+        a.onscreenControls = @2;
+        [s.store saveSettings];
+        MoonArcSetStreamingProfile(MoonArcStreamingProfileLowLatency);
+        MoonArcSetConnectionTimeout(20);
+        MoonArcSetAutoReconnectEnabled(NO);
+        MoonArcSetPreferExternalDisplayEnabled(YES);
+        MoonArcSetAdaptiveBitrateEnabled(NO);
+        MoonArcSetUseVirtualDisplayEnabled(YES);
+        MoonArcSetResolutionScale(125);
+        MoonArcSetMuteInBackgroundEnabled(NO);
+        [defaults setBool:NO forKey:@"MoonArcNetworkAwareBitrate"];
+        [defaults setBool:NO forKey:@"MoonArcCellularDataWarning"];
+        MoonArcSetTouchControlOpacity(0.6);
+        MoonArcSetTouchControlScale(1.15);
+        MoonArcSetTouchControlPosition(2);
+        MoonArcSetTouchSensitivityX(1.5);
+        MoonArcSetTouchSensitivityY(0.75);
+        MoonArcSetTouchAutoCenterEnabled(YES);
+        MoonArcSetGesture3FingerKeyboardEnabled(NO);
+        MoonArcSetGesture4FingerFullKeyboardEnabled(YES);
+        MoonArcSetGesture5FingerMenuEnabled(NO);
+        [defaults setBool:YES forKey:@"MoonArcControllerSwapAB"];
+        [defaults setBool:YES forKey:@"MoonArcControllerInvertX"];
+        [defaults setBool:NO forKey:@"MoonArcControllerInvertY"];
+        MoonArcSetControllerRumbleEnabled(NO);
+        MoonArcSetIPhoneHapticsEnabled(NO);
+        MoonArcSetButtonHapticsEnabled(NO);
+        MoonArcSetHapticStrength(MoonArcHapticStrengthHigh);
+        MoonArcSetStickDeadzonePercent(15);
+        MoonArcSetStickAntiDeadzonePercent(10);
+        MoonArcSetIPhoneGyroFallbackEnabled(YES);
+        MoonArcSetAbsoluteMouseModeEnabled(YES);
+        MoonArcSetControllerMouseModeEnabled(YES);
+        MoonArcSetSendTextCommitEnabled(NO);
+        [defaults synchronize];
+
+        MoonArcSettingsProfile* profileA = [vc createProfileFromCurrentSettingsWithName:@"Profile A"];
+        BOOL createAOK = profileA != nil && [profileA.name isEqualToString:@"Profile A"] && vc.profiles.count == 1;
+
+        // 2. Settings B: different values -> second profile.
+        s.store.resolutionIndex = 1; // 720p
+        s.store.framerate = 60;
+        s.store.fractionalRefresh = YES;
+        s.store.bitrate = 40000;
+        TemporarySettings* b = s.store.settings;
+        b.audioConfig = @2;
+        b.preferredCodec = CODEC_PREF_AUTO;
+        b.enableHdr = NO;
+        b.useFramePacing = NO;
+        b.optimizeGames = YES;
+        b.multiController = YES;
+        b.swapABXYButtons = NO;
+        b.playAudioOnPC = NO;
+        b.absoluteTouchMode = NO;
+        b.statsOverlay = NO;
+        b.videoScalingMode = VIDEO_SCALING_FIT;
+        b.onscreenControls = @(OnScreenControlsLevelAuto);
+        [s.store saveSettings];
+        MoonArcSetStreamingProfile(MoonArcStreamingProfileQuality);
+        MoonArcSetConnectionTimeout(60);
+        MoonArcSetAutoReconnectEnabled(YES);
+        MoonArcSetPreferExternalDisplayEnabled(NO);
+        MoonArcSetAdaptiveBitrateEnabled(YES);
+        MoonArcSetUseVirtualDisplayEnabled(NO);
+        MoonArcSetResolutionScale(150);
+        MoonArcSetMuteInBackgroundEnabled(YES);
+        [defaults setBool:YES forKey:@"MoonArcNetworkAwareBitrate"];
+        [defaults setBool:YES forKey:@"MoonArcCellularDataWarning"];
+        MoonArcSetTouchControlOpacity(1.0);
+        MoonArcSetTouchControlScale(1.0);
+        MoonArcSetTouchControlPosition(1);
+        MoonArcSetTouchSensitivityX(1.0);
+        MoonArcSetTouchSensitivityY(1.0);
+        MoonArcSetTouchAutoCenterEnabled(NO);
+        MoonArcSetGesture3FingerKeyboardEnabled(YES);
+        MoonArcSetGesture4FingerFullKeyboardEnabled(NO);
+        MoonArcSetGesture5FingerMenuEnabled(YES);
+        [defaults setBool:NO forKey:@"MoonArcControllerSwapAB"];
+        [defaults setBool:NO forKey:@"MoonArcControllerInvertX"];
+        [defaults setBool:NO forKey:@"MoonArcControllerInvertY"];
+        MoonArcSetControllerRumbleEnabled(YES);
+        MoonArcSetIPhoneHapticsEnabled(YES);
+        MoonArcSetButtonHapticsEnabled(YES);
+        MoonArcSetHapticStrength(MoonArcHapticStrengthLow);
+        MoonArcSetStickDeadzonePercent(0);
+        MoonArcSetStickAntiDeadzonePercent(0);
+        MoonArcSetIPhoneGyroFallbackEnabled(NO);
+        MoonArcSetAbsoluteMouseModeEnabled(NO);
+        MoonArcSetControllerMouseModeEnabled(NO);
+        MoonArcSetSendTextCommitEnabled(YES);
+        [defaults synchronize];
+
+        MoonArcSettingsProfile* profileB = [vc createProfileFromCurrentSettingsWithName:@"Profile B"];
+        BOOL createBOK = profileB != nil && vc.profiles.count == 2;
+        BOOL persistedJSON = ([defaults stringForKey:MoonArcSettingsProfilesStoreKey].length > 0) &&
+            [[MoonArcSettingsProfiles loadProfiles] count] == 2;
+        BOOL syncKeysOK = [MoonArcCloudSync syncsPreferenceKey:MoonArcSettingsProfilesStoreKey] &&
+            [MoonArcCloudSync syncsPreferenceKey:MoonArcActiveProfileIDKey] &&
+            [MoonArcCloudSync syncsPreferenceKey:MoonArcStreamPresetsStoreKey];
+
+        // 3. Apply A -> verify persisted DataManager settings, prefs and Settings UI.
+        BOOL appliedA = [vc applyProfileWithID:profileA.identifier];
+        TemporarySettings* afterA = [dm getSettings];
+        BOOL dataOK = [afterA.width intValue] == 1920 && [afterA.height intValue] == 1080 &&
+            [afterA.framerate intValue] == 30 && [afterA.bitrate intValue] == 20000 &&
+            [afterA.audioConfig intValue] == 6 && (int)afterA.preferredCodec == CODEC_PREF_HEVC &&
+            afterA.enableHdr && afterA.useFramePacing && !afterA.optimizeGames && !afterA.multiController &&
+            afterA.swapABXYButtons && afterA.playAudioOnPC && afterA.absoluteTouchMode && afterA.statsOverlay &&
+            (int)afterA.videoScalingMode == VIDEO_SCALING_FILL && [afterA.onscreenControls intValue] == 2 &&
+            afterA.resolutionMode == RESOLUTION_MODE_FIXED && !afterA.fractionalRefresh;
+        BOOL prefsOK = MoonArcStreamingProfileValue() == MoonArcStreamingProfileLowLatency &&
+            lround(MoonArcConfiguredConnectionTimeout()) == 20 &&
+            !MoonArcAutoReconnectEnabled() && MoonArcPreferExternalDisplayEnabled() &&
+            !MoonArcAdaptiveBitrateEnabled() && MoonArcUseVirtualDisplayEnabled() &&
+            MoonArcResolutionScaleValue() == 125 && !MoonArcMuteInBackgroundEnabled() &&
+            ![defaults boolForKey:@"MoonArcNetworkAwareBitrate"] &&
+            ![defaults boolForKey:@"MoonArcCellularDataWarning"] &&
+            fabs(MoonArcTouchControlOpacity() - 0.6) < 0.01 &&
+            fabs(MoonArcTouchControlScale() - 1.15) < 0.01 && MoonArcTouchControlPosition() == 2 &&
+            fabs(MoonArcTouchSensitivityX() - 1.5) < 0.001 && fabs(MoonArcTouchSensitivityY() - 0.75) < 0.001 &&
+            MoonArcTouchAutoCenterEnabled() && !MoonArcGesture3FingerKeyboardEnabled() &&
+            MoonArcGesture4FingerFullKeyboardEnabled() && !MoonArcGesture5FingerMenuEnabled() &&
+            [defaults boolForKey:@"MoonArcControllerSwapAB"] && [defaults boolForKey:@"MoonArcControllerInvertX"] &&
+            !MoonArcControllerRumbleEnabled() && !MoonArcIPhoneHapticsEnabled() && !MoonArcButtonHapticsEnabled() &&
+            MoonArcHapticStrengthValue() == MoonArcHapticStrengthHigh &&
+            MoonArcStickDeadzonePercent() == 15 && MoonArcStickAntiDeadzonePercent() == 10 &&
+            MoonArcIPhoneGyroFallbackEnabled() && MoonArcAbsoluteMouseModeEnabled() &&
+            MoonArcControllerMouseModeEnabled() && !MoonArcSendTextCommitEnabled();
+        BOOL activeAOK = [[MoonArcSettingsProfiles activeProfileID] isEqualToString:profileA.identifier] &&
+            [vc.activeProfileID isEqualToString:profileA.identifier];
+        [s.tableView reloadData];
+        [s.tableView layoutIfNeeded];
+        UITableViewCell* resCell = [s tableView:s.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
+        UIListContentConfiguration* resCfg = (UIListContentConfiguration*)resCell.contentConfiguration;
+        UITableViewCell* fpsCell = [s tableView:s.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:0]];
+        UIListContentConfiguration* fpsCfg = (UIListContentConfiguration*)fpsCell.contentConfiguration;
+        UITableViewCell* brCell = [s tableView:s.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:2 inSection:0]];
+        UIListContentConfiguration* brCfg = (UIListContentConfiguration*)brCell.contentConfiguration;
+        UITableViewCell* profileRow = [s tableView:s.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:14 inSection:0]];
+        UIListContentConfiguration* profileCfg = (UIListContentConfiguration*)profileRow.contentConfiguration;
+        UITableViewCell* presetsRow = [s tableView:s.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:15 inSection:0]];
+        UIListContentConfiguration* presetsCfg = (UIListContentConfiguration*)presetsRow.contentConfiguration;
+        BOOL uiOK = [resCfg.secondaryText containsString:@"1080p"] && [resCfg.secondaryText containsString:@"1920"] &&
+            [fpsCfg.secondaryText containsString:@"30 FPS"] && [brCfg.secondaryText isEqualToString:@"20.0 Mbps"] &&
+            [profileCfg.text isEqualToString:MoonArcLocalized(@"Settings Profiles")] &&
+            [profileCfg.secondaryText containsString:@"Profile A"] &&
+            [profileRow.accessibilityIdentifier isEqualToString:@"settingsProfilesRow"] &&
+            profileRow.accessoryType == UITableViewCellAccessoryDisclosureIndicator &&
+            [presetsCfg.text isEqualToString:MoonArcLocalized(@"Stream Presets")] &&
+            [presetsRow.accessibilityIdentifier isEqualToString:@"streamPresetsRow"] &&
+            s.store.resolutionIndex == 2 && s.store.framerate == 30 && s.store.bitrate == 20000 &&
+            !s.store.fractionalRefresh;
+        sSelfLog(@"profiles apply A created=%s/%s applied=%s data=%s prefs=%s active=%s ui=%s(res=%@ fps=%@ br=%@ profiles=%@) %s",
+                 createAOK ? "YES" : "NO", createBOK ? "YES" : "NO", appliedA ? "YES" : "NO",
+                 dataOK ? "YES" : "NO", prefsOK ? "YES" : "NO", activeAOK ? "YES" : "NO",
+                 uiOK ? "YES" : "NO", resCfg.secondaryText ?: @"-", fpsCfg.secondaryText ?: @"-",
+                 brCfg.secondaryText ?: @"-", profileCfg.secondaryText ?: @"-",
+                 (createAOK && createBOK && appliedA && dataOK && prefsOK && activeAOK && uiOK && persistedJSON && syncKeysOK) ? "PASS" : "FAIL");
+
+        // 4. Rename, duplicate, delete, active profile.
+        BOOL renamed = [vc renameProfileWithID:profileA.identifier toName:@"Work"] &&
+            [[MoonArcSettingsProfiles profileWithID:profileA.identifier inProfiles:[MoonArcSettingsProfiles loadProfiles]].name isEqualToString:@"Work"];
+        NSUInteger beforeDup = vc.profiles.count;
+        BOOL duplicated = [vc duplicateProfileWithID:profileA.identifier] && vc.profiles.count == beforeDup + 1;
+        MoonArcSettingsProfile* duplicate = nil;
+        for (MoonArcSettingsProfile* p in vc.profiles) {
+            if (![p.identifier isEqualToString:profileA.identifier] && ![p.identifier isEqualToString:profileB.identifier]) {
+                duplicate = p;
+                break;
+            }
+        }
+        BOOL dupValuesOK = duplicate != nil && [duplicate.values[@"bitrate"] integerValue] == 20000 &&
+            [duplicate.values[@"framerate"] integerValue] == 30;
+        BOOL deleted = duplicate != nil && [vc deleteProfileWithID:duplicate.identifier] &&
+            vc.profiles.count == 2 && [[MoonArcSettingsProfiles activeProfileID] isEqualToString:profileA.identifier];
+        BOOL appliedB = [vc applyProfileWithID:profileB.identifier] &&
+            [[MoonArcSettingsProfiles activeProfileID] isEqualToString:profileB.identifier];
+        BOOL appliedBack = [vc applyProfileWithID:profileA.identifier] &&
+            [[MoonArcSettingsProfiles activeProfileID] isEqualToString:profileA.identifier] &&
+            [[[[DataManager alloc] init] getSettings].bitrate integerValue] == 20000;
+        BOOL editOK = renamed && duplicated && dupValuesOK && deleted && appliedB && appliedBack;
+        sSelfLog(@"profiles rename=%s duplicate=%s dupValues=%s delete=%s activeB=%s activeBack=%s %s",
+                 renamed ? "YES" : "NO", duplicated ? "YES" : "NO", dupValuesOK ? "YES" : "NO",
+                 deleted ? "YES" : "NO", appliedB ? "YES" : "NO", appliedBack ? "YES" : "NO",
+                 editOK ? "PASS" : "FAIL");
+
+        // 5. Corrupted JSON tolerance, bounds/validation, export/import.
+        NSString* savedProfilesJSON = [defaults stringForKey:MoonArcSettingsProfilesStoreKey];
+        [defaults setObject:@"{not valid json" forKey:MoonArcSettingsProfilesStoreKey];
+        [defaults synchronize];
+        BOOL corruptOK = [MoonArcSettingsProfiles loadProfiles].count == 0 &&
+            [MoonArcSettingsProfiles profilesFromJSONString:@"42"].count == 0 &&
+            [MoonArcSettingsProfiles profilesFromJSONString:@"[{\"id\":\"x\",\"name\":\"\"}]"].count == 0;
+        if (savedProfilesJSON != nil) [defaults setObject:savedProfilesJSON forKey:MoonArcSettingsProfilesStoreKey];
+        [defaults synchronize];
+        [vc reloadProfiles];
+        BOOL importInvalidRejected = ![vc importJSONString:@"not json"] &&
+            ![vc importJSONString:@""] && vc.profiles.count == 2;
+        NSDictionary* clamped = [MoonArcSettingsProfiles normalizedSnapshot:@{
+            @"bitrate": @999999, @"framerate": @999, @"width": @1, @"height": @99999,
+            @"resolutionMode": @42, @"audioConfig": @5, @"preferredCodec": @99,
+            @"videoScalingMode": @9, @"onscreenControls": @9,
+            @"MoonArcConnectionTimeout": @999, @"MoonArcHapticStrength": @99,
+            @"MoonArcStickDeadzonePercent": @90, @"MoonArcStickAntiDeadzonePercent": @-5,
+            @"MoonArcTouchSensitivityX": @99, @"MoonArcLanguage": @"xx",
+        }];
+        BOOL clampOK = [clamped[@"bitrate"] integerValue] == 150000 &&
+            [clamped[@"framerate"] integerValue] == 60 &&
+            [clamped[@"width"] integerValue] == 256 && [clamped[@"height"] integerValue] == 8192 &&
+            [clamped[@"resolutionMode"] integerValue] == RESOLUTION_MODE_FULL &&
+            [clamped[@"audioConfig"] integerValue] == 2 &&
+            [clamped[@"preferredCodec"] integerValue] == CODEC_PREF_AV1 &&
+            [clamped[@"videoScalingMode"] integerValue] == VIDEO_SCALING_STRETCH &&
+            [clamped[@"onscreenControls"] integerValue] == 3 &&
+            lround([clamped[@"MoonArcConnectionTimeout"] doubleValue]) == 60 &&
+            [clamped[@"MoonArcHapticStrength"] integerValue] == 2 &&
+            [clamped[@"MoonArcStickDeadzonePercent"] integerValue] == 30 &&
+            [clamped[@"MoonArcStickAntiDeadzonePercent"] integerValue] == 0 &&
+            fabs([clamped[@"MoonArcTouchSensitivityX"] doubleValue] - 2.0) < 0.001 &&
+            [clamped[@"MoonArcLanguage"] isEqualToString:@"system"];
+        NSString* exported = [vc exportJSONString];
+        BOOL exportOK = [exported containsString:@"\"version\""] && [exported containsString:@"\"profiles\""] &&
+            [exported containsString:@"Profile B"];
+        BOOL importedOK = [vc importJSONString:exported] && vc.profiles.count == 2;
+        sSelfLog(@"profiles tolerant corrupt=%s invalidImport=%s clamp=%s export=%s import=%s %s",
+                 corruptOK ? "YES" : "NO", importInvalidRejected ? "YES" : "NO", clampOK ? "YES" : "NO",
+                 exportOK ? "YES" : "NO", importedOK ? "YES" : "NO",
+                 (corruptOK && importInvalidRejected && clampOK && exportOK && importedOK) ? "PASS" : "FAIL");
+
+        // 6. Reset preserves profiles (only active profile marker is cleared).
+        [s.store resetToDefaults];
+        [s.tableView reloadData];
+        NSArray<MoonArcSettingsProfile*>* afterReset = [MoonArcSettingsProfiles loadProfiles];
+        BOOL resetOK = afterReset.count == 2 && [defaults stringForKey:MoonArcSettingsProfilesStoreKey].length > 0 &&
+            [MoonArcSettingsProfiles activeProfileID] == nil &&
+            [[afterReset valueForKey:@"name"] containsObject:@"Work"];
+        [s.tableView reloadData];
+        UITableViewCell* resetProfileRow = [s tableView:s.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:14 inSection:0]];
+        UIListContentConfiguration* resetCfg = (UIListContentConfiguration*)resetProfileRow.contentConfiguration;
+        BOOL resetUIOK = [resetCfg.secondaryText isEqualToString:MoonArcLocalizedFormat(@"%ld saved", (long)2)];
+        sSelfLog(@"profiles reset preserve=%s activeCleared=%s ui=%@ %s",
+                 resetOK ? "YES" : "NO", ([MoonArcSettingsProfiles activeProfileID] == nil) ? "YES" : "NO",
+                 resetCfg.secondaryText ?: @"-", (resetOK && resetUIOK) ? "PASS" : "FAIL");
+
+        // 7. Search matches profiles/presets rows; apply Work again for the snapshot.
+        [vc applyProfileWithID:profileA.identifier];
+        UISearchController* search = s->_searchController;
+        search.searchBar.text = @"profiles";
+        [s updateSearchResultsForSearchController:search];
+        [s.view layoutIfNeeded];
+        BOOL searchFoundProfiles = NO;
+        if (s->_filteredSections != nil) {
+            for (NSDictionary* entry in s->_filteredSections) {
+                for (NSNumber* row in entry[@"rows"]) {
+                    if ([row integerValue] == 14) searchFoundProfiles = YES;
+                }
+            }
+        }
+        search.searchBar.text = @"override";
+        [s updateSearchResultsForSearchController:search];
+        [s.view layoutIfNeeded];
+        BOOL searchFoundPresets = NO;
+        if (s->_filteredSections != nil) {
+            for (NSDictionary* entry in s->_filteredSections) {
+                for (NSNumber* row in entry[@"rows"]) {
+                    if ([row integerValue] == 15) searchFoundPresets = YES;
+                }
+            }
+        }
+        search.searchBar.text = @"";
+        [s updateSearchResultsForSearchController:search];
+        [s.view layoutIfNeeded];
+        BOOL searchOK = searchFoundProfiles && searchFoundPresets &&
+            s->_filteredSections == nil && [s.tableView numberOfSections] == 8 &&
+            [s.tableView numberOfRowsInSection:0] == 16;
+        sSelfLog(@"profiles search profiles=%s presets=%s cleared=%s %s",
+                 searchFoundProfiles ? "YES" : "NO", searchFoundPresets ? "YES" : "NO",
+                 (s->_filteredSections == nil) ? "YES" : "NO", searchOK ? "PASS" : "FAIL");
+
+        // 8. Management screen capture (139_settings_profiles.png).
+        [vc reloadProfiles];
+        [vc.tableView reloadData];
+        [s.navigationController pushViewController:vc animated:NO];
+        [s.view layoutIfNeeded];
+        [vc.view layoutIfNeeded];
+        [vc.tableView layoutIfNeeded];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            MoonArcSettingsRootViewController* s3 = weakSelf;
+            if (s3 == nil) { cleanup(); sSelfLog(@"PROFILES_SELFTEST_DONE"); return; }
+            UIViewController* top = s3.navigationController.topViewController;
+            BOOL topOK = top == vc && vc.profiles.count == 2 &&
+                [vc tableView:vc.tableView numberOfRowsInSection:0] == 2 &&
+                [vc tableView:vc.tableView numberOfRowsInSection:1] == 3;
+            UITableViewCell* row0 = [vc tableView:vc.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
+            UIListContentConfiguration* row0Cfg = (UIListContentConfiguration*)row0.contentConfiguration;
+            BOOL rowsOK = topOK && [row0Cfg.secondaryText containsString:MoonArcLocalized(@"Active")];
+            sSelfShot(@"139_settings_profiles.png");
+            sSelfLog(@"profiles screen top=%s rows=%ld/%ld activeRow=%s %s",
+                     topOK ? "YES" : "NO",
+                     (long)[vc tableView:vc.tableView numberOfRowsInSection:0],
+                     (long)[vc tableView:vc.tableView numberOfRowsInSection:1],
+                     rowsOK ? "YES" : "NO", rowsOK ? "PASS" : "FAIL");
+            cleanup();
+            sSelfLog(@"PROFILES_SELFTEST_DONE");
+        });
+    });
+}
+
 - (void)runSettingsPlusChecksWithCompletion:(void (^)(void))completion {
     MoonArcSettingsRootViewController* s = self;
     NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
@@ -1729,7 +2344,7 @@ static void sSelfShot(NSString* name) {
                                 [resolutionScaleContent.secondaryText isEqualToString:MoonArcResolutionScaleLabel(MoonArcResolutionScaleValue())] &&
                                 resolutionScaleCell.accessoryType == UITableViewCellAccessoryDisclosureIndicator &&
                                 [resolutionScaleCell.accessibilityIdentifier isEqualToString:@"resolutionScaleRow"];
-                            BOOL streamingRowsOK = [s.tableView numberOfRowsInSection:0] == 14 && networkRowOK && virtualDisplayRowOK && adaptiveRowOK &&
+                            BOOL streamingRowsOK = [s.tableView numberOfRowsInSection:0] == 16 && networkRowOK && virtualDisplayRowOK && adaptiveRowOK &&
                                 [profileContent.text isEqualToString:@"Streaming Profile"] &&
                                 [profileContent.secondaryText isEqualToString:MoonArcStreamingProfileLabel(MoonArcStreamingProfileValue())] &&
                                 [reconnectContent.text isEqualToString:@"Auto-Reconnect"] &&
@@ -1749,8 +2364,19 @@ static void sSelfShot(NSString* name) {
                                      adaptiveContent.text ?: @"-",
                                      streamingRowsOK ? "PASS" : "FAIL");
 
+                            UITableViewCell* fpsCell = [s tableView:s.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:0]];
+                            UIListContentConfiguration* fpsCfg = [fpsCell.contentConfiguration isKindOfClass:[UIListContentConfiguration class]]
+                                ? (UIListContentConfiguration*)fpsCell.contentConfiguration : nil;
+                            NSString* fpsExpected = MoonArcRefreshRateLabel(s.store.framerate, s.store.fractionalRefresh);
+                            BOOL fpsRowOK = fpsCfg != nil &&
+                                [fpsCfg.text isEqualToString:@"Frame Rate"] &&
+                                [fpsCfg.secondaryText isEqualToString:fpsExpected];
+                            sSelfLog(@"frame rate row secondary=%@ expected=%@ %s",
+                                     fpsCfg.secondaryText ?: @"-", fpsExpected, fpsRowOK ? "PASS" : "FAIL");
+
                             // A8.3 — Reset All Settings restores defaults and keeps hosts/apps/favorites.
                             NSInteger rOldIdx = s.store.resolutionIndex, rOldFps = s.store.framerate, rOldBr = s.store.bitrate;
+                            BOOL rOldFractional = s.store.fractionalRefresh;
                             TemporarySettings* rOld = s.store.settings;
                             NSNumber* rOldAudio = rOld.audioConfig;
                             int rOldCodec = (int)rOld.preferredCodec;
@@ -1774,7 +2400,18 @@ static void sSelfShot(NSString* name) {
                                 MoonArcCloudSyncEnabledKey,
                                 MoonArcControllerRumbleKey, MoonArcIPhoneHapticsKey, MoonArcButtonHapticsKey, MoonArcHapticStrengthKey,
                                 MoonArcStickDeadzonePercentKey, MoonArcStickAntiDeadzonePercentKey, MoonArcIPhoneGyroFallbackKey,
-                                MoonArcUseVirtualDisplayKey, MoonArcResolutionScaleKey
+                                MoonArcUseVirtualDisplayKey, MoonArcResolutionScaleKey,
+                                MoonArcFractionalRefreshKey,
+                                MoonArcOSCLayoutStoreKey,
+                                MoonArcTouchSensitivityXKey, MoonArcTouchSensitivityYKey,
+                                MoonArcTouchAutoCenterKey,
+                                MoonArcGesture3FingerKeyboardKey, MoonArcGesture4FingerFullKeyboardKey,
+                                MoonArcGesture5FingerMenuKey,
+                                MoonArcAbsoluteMouseModeKey, MoonArcControllerMouseModeKey,
+                                MoonArcSendTextCommitEnabledKey, MoonArcKeyboardShortcutsStoreKey,
+                                MoonArcQuickMenuFloatingButtonKey, MoonArcQuickMenuFiveFingerKey,
+                                MoonArcQuickMenuControllerHoldKey, MoonArcQuickMenuFloatingPositionKey,
+                                MoonArcThemeModeKey
                             ];
                             NSMutableDictionary<NSString*, id>* savedDefaults = [NSMutableDictionary dictionary];
                             for (NSString* key in resetKeys) {
@@ -1790,6 +2427,7 @@ static void sSelfShot(NSString* name) {
 
                             s.store.resolutionIndex = 3;
                             s.store.framerate = 30;
+                            s.store.fractionalRefresh = NO;
                             s.store.bitrate = 20000;
                             rOld.audioConfig = @8;
                             rOld.preferredCodec = CODEC_PREF_HEVC;
@@ -1827,8 +2465,28 @@ static void sSelfShot(NSString* name) {
                             [defaults setBool:YES forKey:MoonArcIPhoneGyroFallbackKey];
                             [defaults setBool:YES forKey:MoonArcUseVirtualDisplayKey];
                             [defaults setInteger:125 forKey:MoonArcResolutionScaleKey];
+                            [defaults setBool:YES forKey:MoonArcFractionalRefreshKey];
+                            [defaults setObject:@"{\"version\":1}" forKey:MoonArcOSCLayoutStoreKey];
+                            [defaults setDouble:2.0 forKey:MoonArcTouchSensitivityXKey];
+                            [defaults setDouble:0.5 forKey:MoonArcTouchSensitivityYKey];
+                            [defaults setBool:YES forKey:MoonArcTouchAutoCenterKey];
+                            [defaults setBool:NO forKey:MoonArcGesture3FingerKeyboardKey];
+                            [defaults setBool:YES forKey:MoonArcGesture4FingerFullKeyboardKey];
+                            [defaults setBool:NO forKey:MoonArcGesture5FingerMenuKey];
+                            [defaults setBool:YES forKey:MoonArcAbsoluteMouseModeKey];
+                            [defaults setBool:YES forKey:MoonArcControllerMouseModeKey];
+                            [defaults setBool:NO forKey:MoonArcSendTextCommitEnabledKey];
+                            [defaults setObject:@"{\"version\":1,\"shortcuts\":[]}" forKey:MoonArcKeyboardShortcutsStoreKey];
+                            [defaults setBool:NO forKey:MoonArcQuickMenuFloatingButtonKey];
+                            [defaults setBool:NO forKey:MoonArcQuickMenuFiveFingerKey];
+                            [defaults setBool:YES forKey:MoonArcQuickMenuControllerHoldKey];
+                            [defaults setObject:@{@"x": @0.5, @"y": @0.5} forKey:MoonArcQuickMenuFloatingPositionKey];
                             [defaults synchronize];
 
+                            NSURL* logDir = [MoonArcPerfLogStore sharedStore].directoryURL;
+                            [[NSFileManager defaultManager] createDirectoryAtURL:logDir withIntermediateDirectories:YES attributes:nil error:nil];
+                            NSString* keepLogPath = [logDir.path stringByAppendingPathComponent:@"session-reset-keep.jsonl"];
+                            [@"{\"type\":\"session\",\"id\":\"reset-keep\"}\n" writeToFile:keepLogPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
                             [s resetAllSettingsNow];
                             TemporarySettings* resetT = [[[DataManager alloc] init] getSettings];
                             BOOL resetStoreOK = [resetT.width intValue] == 1280 && [resetT.height intValue] == 720 &&
@@ -1859,7 +2517,22 @@ static void sSelfShot(NSString* name) {
                                 MoonArcStickAntiDeadzonePercent() == 0 &&
                                 !MoonArcIPhoneGyroFallbackEnabled() &&
                                 !MoonArcUseVirtualDisplayEnabled() &&
-                                MoonArcResolutionScaleValue() == 100;
+                                MoonArcResolutionScaleValue() == 100 &&
+                                !MoonArcFractionalRefreshEnabled() &&
+                                MoonArcOSCStoredOSCLayoutForScope(nil, nil) == nil &&
+                                fabs(MoonArcTouchSensitivityX() - 1.0) < 0.001 &&
+                                fabs(MoonArcTouchSensitivityY() - 1.0) < 0.001 &&
+                                !MoonArcTouchAutoCenterEnabled() &&
+                                MoonArcGesture3FingerKeyboardEnabled() &&
+                                !MoonArcGesture4FingerFullKeyboardEnabled() &&
+                                MoonArcGesture5FingerMenuEnabled() &&
+                                !MoonArcAbsoluteMouseModeEnabled() &&
+                                !MoonArcControllerMouseModeEnabled() &&
+                                MoonArcSendTextCommitEnabled() &&
+                                [defaults objectForKey:MoonArcKeyboardShortcutsStoreKey] == nil &&
+                                MoonArcQuickMenuFloatingButtonEnabled() &&
+                                MoonArcQuickMenuFiveFingerEnabled() &&
+                                !MoonArcQuickMenuControllerHoldEnabled();
                             BOOL resetKeysOK = YES;
                             for (NSString* key in resetKeys) {
                                 if ([defaults objectForKey:key] != nil) resetKeysOK = NO;
@@ -1875,15 +2548,18 @@ static void sSelfShot(NSString* name) {
                                                   [savedRec isEqual:[defaults objectForKey:@"MoonArcAppRecents"]]) &&
                                                  ((savedDefaultHost == nil && [defaults objectForKey:@"MoonArcDefaultHostKey"] == nil) ||
                                                   [savedDefaultHost isEqual:[defaults objectForKey:@"MoonArcDefaultHostKey"]]);
-                            BOOL resetOK = resetStoreOK && resetDefaultsOK && resetKeysOK && resetKeptData;
-                            sSelfLog(@"reset settings store=%s defaults=%s keys=%s keptData=%s %s",
+                            BOOL resetKeptLog = [[NSFileManager defaultManager] fileExistsAtPath:keepLogPath];
+                            [[NSFileManager defaultManager] removeItemAtPath:keepLogPath error:nil];
+                            BOOL resetOK = resetStoreOK && resetDefaultsOK && resetKeysOK && resetKeptData && resetKeptLog;
+                            sSelfLog(@"reset settings store=%s defaults=%s keys=%s keptData=%s keptLog=%s %s",
                                      resetStoreOK ? "YES" : "NO", resetDefaultsOK ? "YES" : "NO",
                                      resetKeysOK ? "YES" : "NO", resetKeptData ? "YES" : "NO",
-                                     resetOK ? "PASS" : "FAIL");
+                                     resetKeptLog ? "YES" : "NO", resetOK ? "PASS" : "FAIL");
 
                             // Restore test state for the remaining settings checks.
                             s.store.resolutionIndex = rOldIdx;
                             s.store.framerate = rOldFps;
+                            s.store.fractionalRefresh = rOldFractional;
                             s.store.bitrate = rOldBr;
                             TemporarySettings* restored = s.store.settings;
                             restored.audioConfig = rOldAudio;
@@ -1926,7 +2602,8 @@ static void sSelfShot(NSString* name) {
         sSelfLog(@"root nav width=%.1f viewWidth=%.1f %s", s.navigationController.view.frame.size.width, s.view.bounds.size.width, s.navigationController.view.frame.size.width <= s.view.bounds.size.width + 1.0f ? "PASS" : "FAIL");
         sSelfLog(@"root rows=%ld %s", (long)[s.tableView numberOfRowsInSection:0], [s.tableView numberOfRowsInSection:0] >= 5 ? "PASS" : "FAIL");
         // A17.1 — About gains a fourth row (Show Welcome Guide) without moving
-        // Version / Language / Reset All Settings.
+        // Version / Language / Reset All Settings. A30: App Theme is appended
+        // as the seventh row so existing row indices stay stable.
         NSInteger aboutRows = [s.tableView numberOfRowsInSection:7];
         UITableViewCell* verCell = [s tableView:s.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:7]];
         UIListContentConfiguration* verContent = (UIListContentConfiguration*)verCell.contentConfiguration;
@@ -1936,16 +2613,37 @@ static void sSelfShot(NSString* name) {
         UIListContentConfiguration* resetContent = (UIListContentConfiguration*)resetCell.contentConfiguration;
         UITableViewCell* welcomeCell = [s tableView:s.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:3 inSection:7]];
         UIListContentConfiguration* welcomeContent = (UIListContentConfiguration*)welcomeCell.contentConfiguration;
-        BOOL aboutRowsOK = aboutRows == 4 &&
+        UITableViewCell* perfCell = [s tableView:s.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:4 inSection:7]];
+        UIListContentConfiguration* perfContent = (UIListContentConfiguration*)perfCell.contentConfiguration;
+        UITableViewCell* linksCell = [s tableView:s.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:5 inSection:7]];
+        UIListContentConfiguration* linksContent = (UIListContentConfiguration*)linksCell.contentConfiguration;
+        UITableViewCell* themeCell = [s tableView:s.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:6 inSection:7]];
+        UIListContentConfiguration* themeContent = (UIListContentConfiguration*)themeCell.contentConfiguration;
+        UITableViewCell* pairingCell = [s tableView:s.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:7 inSection:7]];
+        UIListContentConfiguration* pairingContent = (UIListContentConfiguration*)pairingCell.contentConfiguration;
+        BOOL aboutRowsOK = aboutRows == 8 &&
             [verContent.text isEqualToString:@"Version"] &&
             [langContent.text isEqualToString:@"Language"] && [langCell.accessibilityIdentifier isEqualToString:@"languageRow"] &&
             [resetContent.text isEqualToString:@"Reset All Settings"] &&
             [welcomeContent.text isEqualToString:@"Show Welcome Guide"] &&
-            [welcomeCell.accessibilityIdentifier isEqualToString:@"welcomeGuideRow"];
-        sSelfLog(@"about rows count=%ld version=%@ language=%@ reset=%@ welcome=%@ id=%@ %s",
+            [welcomeCell.accessibilityIdentifier isEqualToString:@"welcomeGuideRow"] &&
+            [perfContent.text isEqualToString:@"Performance Logs"] &&
+            [perfCell.accessibilityIdentifier isEqualToString:@"performanceLogsRow"] &&
+            [linksContent.text isEqualToString:@"Shortcuts & Deep Links"] &&
+            [linksCell.accessibilityIdentifier isEqualToString:@"shortcutsDeepLinksRow"] &&
+            [themeContent.text isEqualToString:@"App Theme"] &&
+            [themeCell.accessibilityIdentifier isEqualToString:@"appThemeRow"] &&
+            themeCell.accessoryType == UITableViewCellAccessoryDisclosureIndicator &&
+            ([themeContent.secondaryText isEqualToString:@"Coquette"] || [themeContent.secondaryText isEqualToString:@"Monochrome"]) &&
+            [pairingContent.text isEqualToString:@"Pairing QR & OTP"] &&
+            pairingContent.secondaryText.length > 0 &&
+            [pairingCell.accessibilityIdentifier isEqualToString:@"pairingLinkRow"] &&
+            pairingCell.accessoryType == UITableViewCellAccessoryDisclosureIndicator;
+        sSelfLog(@"about rows count=%ld version=%@ language=%@ reset=%@ welcome=%@ perf=%@ theme=%@/%@ id=%@ %s",
                  (long)aboutRows, verContent.text ?: @"-", langContent.text ?: @"-",
                  resetContent.text ?: @"-", welcomeContent.text ?: @"-",
-                 welcomeCell.accessibilityIdentifier ?: @"-", aboutRowsOK ? "PASS" : "FAIL");
+                 perfContent.text ?: @"-", themeContent.text ?: @"-", themeContent.secondaryText ?: @"-",
+                 themeCell.accessibilityIdentifier ?: @"-", aboutRowsOK ? "PASS" : "FAIL");
         NSString* appsHeader = [s tableView:s.tableView titleForHeaderInSection:5];
         NSString* hostsHeader = [s tableView:s.tableView titleForHeaderInSection:4];
         NSInteger appsRows = [s.tableView numberOfRowsInSection:5];
@@ -2002,7 +2700,7 @@ static void sSelfShot(NSString* name) {
             [appRowSummary addObject:[NSString stringWithFormat:@"%@=%@", text, secondary]];
         }
         sSelfLog(@"apps rows %@ %s", [appRowSummary componentsJoinedByString:@", "], appRowTitlesOK ? "PASS" : "FAIL");
-        NSArray<NSString*>* controllerRowTitles = @[@"Swap A/B in Menus", @"Invert Horizontal Navigation", @"Invert Vertical Navigation", @"Controller Rumble", @"iPhone Haptics", @"Button Haptics", @"Haptic Strength", @"Stick Deadzone", @"Anti-Deadzone", @"iPhone Gyro Fallback"];
+        NSArray<NSString*>* controllerRowTitles = @[@"Swap A/B in Menus", @"Invert Horizontal Navigation", @"Invert Vertical Navigation", @"Controller Rumble", @"iPhone Haptics", @"Button Haptics", @"Haptic Strength", @"Stick Deadzone", @"Anti-Deadzone", @"iPhone Gyro Fallback", @"Controller Mouse", @"Controller Diagnostics"];
         NSInteger controllerRows = [s.tableView numberOfRowsInSection:3];
         BOOL controllerRowsOK = controllerRows == (NSInteger)controllerRowTitles.count;
         NSMutableArray<NSString*>* controllerRowSummary = [NSMutableArray array];
@@ -2011,7 +2709,7 @@ static void sSelfShot(NSString* name) {
             UIListContentConfiguration* controllerContent = (UIListContentConfiguration*)controllerCell.contentConfiguration;
             NSString* text = controllerContent.text ?: @"";
             BOOL rowOK = r < (NSInteger)controllerRowTitles.count && [text isEqualToString:controllerRowTitles[(NSUInteger)r]];
-            if (r <= 5 || r == 9) {
+            if (r <= 5 || r == 9 || r == 10) {
                 rowOK = rowOK && [controllerCell.accessoryView isKindOfClass:[UISwitch class]];
             } else {
                 rowOK = rowOK && controllerCell.accessoryType == UITableViewCellAccessoryDisclosureIndicator;
@@ -2052,8 +2750,10 @@ static void sSelfShot(NSString* name) {
                     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                         [s runSettingsPlusChecksWithCompletion:^{
                         NSInteger oldIdx = s.store.resolutionIndex, oldFps = s.store.framerate, oldBr = s.store.bitrate;
+                        BOOL oldFractional = s.store.fractionalRefresh;
                         s.store.resolutionIndex = 2;
                         s.store.framerate = 30;
+                        s.store.fractionalRefresh = NO;
                         s.store.bitrate = 20000;
                         [s.store saveSettings];
                         TemporarySettings* t = [[[DataManager alloc] init] getSettings];
@@ -2061,6 +2761,7 @@ static void sSelfShot(NSString* name) {
                         sSelfLog(@"persistence save/reload %dx%d %dfps %dkbps %s", [t.width intValue], [t.height intValue], [t.framerate intValue], [t.bitrate intValue] / 1000, saved ? "PASS" : "FAIL");
                         s.store.resolutionIndex = oldIdx;
                         s.store.framerate = oldFps;
+                        s.store.fractionalRefresh = oldFractional;
                         s.store.bitrate = oldBr;
                         [s.store saveSettings];
                         // Large-title scroll behavior: large at top, compact when scrolled, large again at top.
@@ -2111,14 +2812,14 @@ static void sSelfShot(NSString* name) {
 
 - (NSInteger)rowCountForOriginalSection:(NSInteger)section {
     switch (section) {
-        case 0: return 14;
-        case 1: return 7;
+        case 0: return 16;
+        case 1: return 20;
         case 2: return 5;
-        case 3: return 10;
+        case 3: return 12;
         case 4: return 3;
         case 5: return 5;
         case 6: return 3;
-        default: return 4;
+        default: return 8;
     }
 }
 
@@ -2131,19 +2832,21 @@ static void sSelfShot(NSString* name) {
             [parts addObjectsFromArray:@[@"streaming", @"video", @"display"]];
             switch (row) {
                 case 0: [parts addObjectsFromArray:@[@"resolution", @"size", @"720p", @"1080p", @"4k", @"custom", @"safe area", @"full"]]; break;
-                case 1: [parts addObjectsFromArray:@[@"frame rate", @"fps", @"30", @"60", @"120"]]; break;
+                case 1: [parts addObjectsFromArray:@[@"frame rate", @"fps", @"hz", @"30", @"59.94", @"60", @"90", @"100", @"120", @"ntsc", @"fractional"]]; break;
                 case 2: [parts addObjectsFromArray:@[@"bitrate", @"mbps", @"quality", @"bandwidth"]]; break;
                 case 3: [parts addObjectsFromArray:@[@"video scaling", @"fit", @"fill", @"stretch"]]; break;
                 case 4: [parts addObjectsFromArray:@[@"hdr", @"high dynamic range", @"hevc", @"av1", @"main10", @"hdr10"]]; break;
                 case 5: [parts addObjectsFromArray:@[@"connection timeout", @"seconds", @"network"]]; break;
                 case 6: [parts addObjectsFromArray:@[@"streaming profile", @"profile", @"latency", @"balanced", @"low latency", @"quality", @"performance"]]; break;
                 case 7: [parts addObjectsFromArray:@[@"auto-reconnect", @"auto reconnect", @"reconnect", @"retry", @"disconnect"]]; break;
-                case 8: [parts addObjectsFromArray:@[@"external display", @"external screen", @"monitor", @"connected", @"not connected", @"status"]]; break;
-                case 9: [parts addObjectsFromArray:@[@"prefer external display", @"external display", @"external screen", @"monitor", @"switch"]]; break;
+                case 8: [parts addObjectsFromArray:@[@"external display", @"external screen", @"monitor", @"connected", @"not connected", @"status", @"resolution", @"refresh", @"hz", @"fps"]]; break;
+                case 9: [parts addObjectsFromArray:@[@"prefer external display", @"external display", @"external screen", @"monitor", @"switch", @"controls", @"video"]]; break;
                 case 10: [parts addObjectsFromArray:@[@"network", @"advisor", @"wi-fi", @"wifi", @"wired", @"cellular", @"5g", @"lte", @"netbird", @"vpn", @"low data", @"low power", @"battery", @"data", @"bitrate"]]; break;
                 case 11: [parts addObjectsFromArray:@[@"virtual display", @"virtualdisplay", @"apollo", @"sudo", @"sudovda", @"driver", @"monitor", @"display", @"windows", @"sunshine"]]; break;
                 case 12: [parts addObjectsFromArray:@[@"resolution scale", @"scale factor", @"scale", @"apollo", @"render", @"rendering", @"supersampling", @"percent", @"%"]]; break;
                 case 13: [parts addObjectsFromArray:@[@"adaptive bitrate", @"adaptive", @"bitrate", @"reconnect", @"auto-reconnect", @"weak", @"network", @"bandwidth", @"quality"]]; break;
+                case 14: [parts addObjectsFromArray:@[@"settings profiles", @"profiles", @"profile", @"preset", @"named", @"snapshot", @"backup", @"import", @"export", @"json"]]; break;
+                case 15: [parts addObjectsFromArray:@[@"stream presets", @"presets", @"preset", @"host", @"app", @"override", @"json", @"clear"]]; break;
                 default: break;
             }
             break;
@@ -2157,6 +2860,19 @@ static void sSelfShot(NSString* name) {
                 case 4: [parts addObjectsFromArray:@[@"swap a/b", @"x/y", @"buttons"]]; break;
                 case 5: [parts addObjectsFromArray:@[@"show performance stats", @"stats", @"overlay"]]; break;
                 case 6: [parts addObjectsFromArray:@[@"touch controls", @"opacity", @"transparency", @"size", @"scale", @"position", @"left", @"center", @"right"]]; break;
+                case 7: [parts addObjectsFromArray:@[@"on-screen layout", @"onscreen layout", @"layout", @"customize", @"editor", @"controls", @"import", @"export", @"json", @"osc"]]; break;
+                case 8: [parts addObjectsFromArray:@[@"touch speed x", @"touch sensitivity", @"sensitivity", @"speed", @"horizontal", @"multiplier", @"sensitivity x"]]; break;
+                case 9: [parts addObjectsFromArray:@[@"touch speed y", @"touch sensitivity", @"sensitivity", @"speed", @"vertical", @"multiplier", @"sensitivity y"]]; break;
+                case 10: [parts addObjectsFromArray:@[@"auto-center", @"auto center", @"autocenter", @"center", @"recenter", @"touchpad", @"idle", @"edge"]]; break;
+                case 11: [parts addObjectsFromArray:@[@"3-finger", @"3 finger", @"three finger", @"gesture", @"keyboard", @"tap"]]; break;
+                case 12: [parts addObjectsFromArray:@[@"4-finger", @"4 finger", @"four finger", @"gesture", @"keyboard", @"full", @"tap"]]; break;
+                case 13: [parts addObjectsFromArray:@[@"5-finger", @"5 finger", @"five finger", @"gesture", @"menu", @"stream menu", @"pause", @"tap"]]; break;
+                case 14: [parts addObjectsFromArray:@[@"absolute mouse", @"remote desktop", @"pointer", @"cursor", @"mouse", @"desktop"]]; break;
+                case 15: [parts addObjectsFromArray:@[@"keyboard shortcuts", @"shortcuts", @"macros", @"keyboard", @"keys", @"json", @"import", @"export"]]; break;
+                case 16: [parts addObjectsFromArray:@[@"send multi-character text", @"send text", @"text", @"commit", @"dictation", @"multi-character", @"keyboard"]]; break;
+                case 17: [parts addObjectsFromArray:@[@"quick menu", @"quick menu button", @"floating", @"floating button", @"overlay", @"stream", @"draggable"]]; break;
+                case 18: [parts addObjectsFromArray:@[@"quick menu", @"5-finger", @"five finger", @"gesture", @"quick menu five finger", @"tap"]]; break;
+                case 19: [parts addObjectsFromArray:@[@"quick menu", @"hold", @"options", @"select", @"controller", @"0.8", @"0.8 s"]]; break;
                 default: break;
             }
             break;
@@ -2184,6 +2900,8 @@ static void sSelfShot(NSString* name) {
                 case 7: [parts addObjectsFromArray:@[@"stick deadzone", @"deadzone", @"stick", @"sticks", @"radial", @"drift", @"worn", @"gamepad"]]; break;
                 case 8: [parts addObjectsFromArray:@[@"anti-deadzone", @"anti deadzone", @"antideadzone", @"deadzone", @"stick", @"sticks", @"floor", @"minimum", @"drift", @"worn", @"gamepad"]]; break;
                 case 9: [parts addObjectsFromArray:@[@"iphone gyro fallback", @"gyro", @"gyroscope", @"motion", @"iphone", @"fallback", @"sensors", @"gamepad"]]; break;
+                case 10: [parts addObjectsFromArray:@[@"controller mouse", @"mouse", @"pointer", @"cursor", @"right stick", @"r3", @"l3", @"controller"]]; break;
+                case 11: [parts addObjectsFromArray:@[@"controller diagnostics", @"diagnostics", @"controllers", @"battery", @"rumble test", @"debug", @"sticks", @"buttons"]]; break;
                 default: break;
             }
             break;
@@ -2216,7 +2934,11 @@ static void sSelfShot(NSString* name) {
             if (row == 0) [parts addObject:@"version"];
             else if (row == 1) [parts addObjectsFromArray:@[@"language", @"langue", @"english", @"french", @"system"]];
             else if (row == 2) [parts addObjectsFromArray:@[@"reset all settings", @"reset", @"restore", @"defaults"]];
-            else [parts addObjectsFromArray:@[@"show welcome guide", @"welcome", @"guide", @"onboarding", @"sunshine", @"setup", @"replay"]];
+            else if (row == 3) [parts addObjectsFromArray:@[@"show welcome guide", @"welcome", @"guide", @"onboarding", @"sunshine", @"setup", @"replay"]];
+            else if (row == 4) [parts addObjectsFromArray:@[@"performance logs", @"performance", @"logs", @"diagnostics", @"session", @"fps", @"rtt", @"latency", @"loss", @"bitrate", @"charts", @"csv", @"json", @"export", @"share"]];
+            else if (row == 5) [parts addObjectsFromArray:@[@"shortcuts", @"deep links", @"links", @"url", @"siri", @"quick actions", @"spotlight", @"shortcuts & deep links", @"moonarc://"]];
+            else if (row == 6) [parts addObjectsFromArray:@[@"app theme", @"theme", @"coquette", @"cute", @"mimi", @"monochrome", @"appearance", @"pastel", @"look", @"thème", @"apparence"]];
+            else [parts addObjectsFromArray:@[@"pairing", @"pair", @"qr", @"otp", @"one-time", @"code", @"link", @"scan", @"appairage", @"lien", @"scanner", @"art://"]];
             break;
     }
     return [[parts componentsJoinedByString:@" "] lowercaseString];
@@ -2314,7 +3036,8 @@ static void sSelfShot(NSString* name) {
     stack.alignment = UIStackViewAlignmentCenter;
     stack.spacing = MoonArcSpacingMedium;
 
-    UIImage* symbol = [UIImage systemImageNamed:@"magnifyingglass"
+    NSString* searchEmptySymbol = MoonArcCoquetteThemeEnabled() ? @"sparkles" : @"magnifyingglass";
+    UIImage* symbol = [UIImage systemImageNamed:searchEmptySymbol
                               withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:28 weight:UIImageSymbolWeightMedium]];
     UIImageView* icon = [[UIImageView alloc] initWithImage:symbol];
     icon.tintColor = maSecondaryText();
@@ -2396,19 +3119,26 @@ static void sSelfShot(NSString* name) {
         case 0: {
             NSString* baseFooter = MoonArcLocalized(@"Applied the next time you start a stream. HDR requires HEVC/AV1 and a compatible display; 4K needs HEVC/AV1 (not available with H.264). Streaming Profile overrides bitrate and game optimization; external display shows a status window on a connected screen when enabled. Virtual Display requires Apollo on Windows with the SudoVDA driver and falls back to the physical display when the driver is not ready; Resolution Scale renders the host display above stream resolution (Apollo). Standard Sunshine hosts ignore both.");
             NSString* adaptiveFooter = MoonArcLocalized(@"Lower the stream bitrate step by step after a weak connection (reconnect required). Your saved bitrate is not changed.");
-            return [NSString stringWithFormat:@"%@ %@", baseFooter, adaptiveFooter];
+            NSString* presetsFooter = MoonArcLocalized(@"Settings Profiles save or restore all settings. Stream Presets override video and audio settings per host or app for the next stream.");
+            return [NSString stringWithFormat:@"%@ %@ %@", baseFooter, adaptiveFooter, presetsFooter];
         }
-        case 1: return MoonArcLocalized(@"Multi-controller mode and button swapping apply in-game. Touch Controls adjust the on-screen control overlay.");
+        case 1: {
+            NSString* base = MoonArcLocalized(@"Multi-controller mode and button swapping apply in-game. Touch Controls adjust the on-screen control overlay. Touch Speed X and Y scale relative touchpad movement (0.5× to 2.0×). Auto-Center re-centers the touchpad near screen edges or after inactivity. 3, 4 and 5-finger taps toggle the keyboard, open the full keyboard bar or open the stream menu. On-Screen Layout lets you move, resize and hide controls and import or export the layout as JSON.");
+            NSString* pointer = MoonArcLocalized(@"Absolute Mouse maps the physical pointer to an absolute position on the stream surface for remote desktop use and shows a local cursor. Keyboard Shortcuts edits extra keys and macros in the keyboard bar. Send Multi-Character Text shows Send Text in the keyboard bar.");
+            NSString* quick = MoonArcLocalized(@"Quick Menu adds a discreet floating button, a 5-finger quick menu and an optional controller Options/Select hold. Short button presses still reach the game.");
+            return [NSString stringWithFormat:@"%@ %@ %@", base, pointer, quick];
+        }
         case 2: return MoonArcLocalized(@"Auto picks the best codec supported by your device and host. Audio channels are capped to your device output.");
         case 3: {
             NSString* base = MoonArcLocalized(@"Menu navigation mapping. In-game button swapping is configured above. Controller Rumble is the master switch: when off, neither the controller nor the iPhone vibrates. iPhone Haptics mirrors rumble to the iPhone only when no rumble-capable controller is connected.");
             NSString* sticks = MoonArcLocalized(@"Stick Deadzone ignores small stick movements around the center and rescales the remaining range. Anti-Deadzone raises the output past the deadzone to a minimum floor for worn sticks. iPhone Gyro Fallback uses the iPhone motion sensor when the connected controller has no motion sensor and is off by default to save battery.");
-            return [NSString stringWithFormat:@"%@ %@", base, sticks];
+            NSString* pointer = MoonArcLocalized(@"Controller Mouse uses the shaped right stick to move the pointer and the stick clicks to click (R3 left click, L3 right click). Controller Diagnostics shows connected controllers, battery, rumble, live input and motion support.");
+            return [NSString stringWithFormat:@"%@ %@ %@", base, sticks, pointer];
         }
         case 4: return MoonArcLocalized(@"Offline PCs can be hidden from the list. Restore brings back hosts hidden individually. Paired Devices manages names, hiding and pairing certificates.");
         case 5: return MoonArcLocalized(@"Layout, tile size, sorting and the Recents section. Changes apply immediately when you return to the PC.");
         case 6: return MoonArcLocalized(@"Uses iCloud key-value storage when available. Without iCloud, a local snapshot is kept on this device. Hosts, favorites, settings and continuity are synced; pairing certificates stay on this device.");
-        default: return MoonArcLocalized(@"MoonArc is a GPL-3.0 fork of Moonlight for iOS with a redesigned interface. Reset All Settings restores preferences but keeps hosts, apps, favorites and recent history.");
+        default: return MoonArcLocalized(@"MoonArc is a GPL-3.0 fork of Moonlight for iOS with a redesigned interface. Reset All Settings restores preferences but keeps hosts, apps, favorites, recent history and performance logs. Performance Logs are stored only on this device. Shortcuts & Deep Links lists Home Screen quick actions and copyable moonarc:// URLs.");
     }
 }
 - (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
@@ -2458,7 +3188,7 @@ static void sSelfShot(NSString* name) {
             }
             case 1:
                 content.text = MoonArcLocalized(@"Frame Rate");
-                content.secondaryText = MoonArcLocalizedFormat(@"%ld FPS", (long)self.store.framerate);
+                content.secondaryText = MoonArcRefreshRateLabel(self.store.framerate, self.store.fractionalRefresh);
                 cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
                 break;
             case 2:
@@ -2546,6 +3276,34 @@ static void sSelfShot(NSString* name) {
                 isSwitchRow = YES;
                 switchValue = MoonArcAdaptiveBitrateEnabled();
                 break;
+            case 14: {
+                content.text = MoonArcLocalized(@"Settings Profiles");
+                NSArray<MoonArcSettingsProfile*>* profiles = [MoonArcSettingsProfiles loadProfiles];
+                NSString* activeID = [MoonArcSettingsProfiles activeProfileID];
+                MoonArcSettingsProfile* active = [MoonArcSettingsProfiles profileWithID:activeID ?: @"" inProfiles:profiles];
+                if (active != nil) {
+                    content.secondaryText = MoonArcLocalizedFormat(@"%@ · Active", active.name);
+                } else if (profiles.count > 0) {
+                    content.secondaryText = MoonArcLocalizedFormat(@"%ld saved", (long)profiles.count);
+                } else {
+                    content.secondaryText = MoonArcLocalized(@"Save and switch named presets");
+                }
+                content.image = [UIImage systemImageNamed:@"bookmark"];
+                content.imageProperties.tintColor = maAccent();
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                break;
+            }
+            case 15: {
+                content.text = MoonArcLocalized(@"Stream Presets");
+                NSInteger presetCount = [MoonArcStreamPresets presetCount];
+                content.secondaryText = presetCount > 0
+                    ? MoonArcLocalizedFormat(@"%ld saved", (long)presetCount)
+                    : MoonArcLocalized(@"Per-host and per-app overrides");
+                content.image = [UIImage systemImageNamed:@"slider.horizontal.3"];
+                content.imageProperties.tintColor = maAccent();
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                break;
+            }
         }
     } else if (indexPath.section == 1) {
         switch (indexPath.row) {
@@ -2572,6 +3330,80 @@ static void sSelfShot(NSString* name) {
                 content.text = MoonArcLocalized(@"Touch Controls");
                 content.secondaryText = maTouchSummary();
                 cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                break;
+            case 7:
+                content.text = MoonArcLocalized(@"On-Screen Layout");
+                content.secondaryText = maOSCLayoutSummary();
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                break;
+            case 8:
+                content.text = MoonArcLocalized(@"Touch Speed X");
+                content.secondaryText = maTouchSensitivityLabel(MoonArcTouchSensitivityX());
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                break;
+            case 9:
+                content.text = MoonArcLocalized(@"Touch Speed Y");
+                content.secondaryText = maTouchSensitivityLabel(MoonArcTouchSensitivityY());
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                break;
+            case 10:
+                content.text = MoonArcLocalized(@"Auto-Center Touchpad");
+                content.secondaryText = MoonArcLocalized(@"Re-centers the touchpad near edges or after idle");
+                isSwitchRow = YES;
+                switchValue = MoonArcTouchAutoCenterEnabled();
+                break;
+            case 11:
+                content.text = MoonArcLocalized(@"3-Finger Keyboard");
+                content.secondaryText = MoonArcLocalized(@"Three-finger tap toggles the keyboard");
+                isSwitchRow = YES;
+                switchValue = MoonArcGesture3FingerKeyboardEnabled();
+                break;
+            case 12:
+                content.text = MoonArcLocalized(@"4-Finger Full Keyboard");
+                content.secondaryText = MoonArcLocalized(@"Four-finger tap opens the full keyboard bar");
+                isSwitchRow = YES;
+                switchValue = MoonArcGesture4FingerFullKeyboardEnabled();
+                break;
+            case 13:
+                content.text = MoonArcLocalized(@"5-Finger Stream Menu");
+                content.secondaryText = MoonArcLocalized(@"Five-finger tap opens the stream menu");
+                isSwitchRow = YES;
+                switchValue = MoonArcGesture5FingerMenuEnabled();
+                break;
+            case 14:
+                content.text = MoonArcLocalized(@"Absolute Mouse");
+                content.secondaryText = MoonArcLocalized(@"Maps the physical pointer to a position on the stream surface");
+                isSwitchRow = YES;
+                switchValue = MoonArcAbsoluteMouseModeEnabled();
+                break;
+            case 15:
+                content.text = MoonArcLocalized(@"Keyboard Shortcuts");
+                content.secondaryText = maKeyboardShortcutsSummary();
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                break;
+            case 16:
+                content.text = MoonArcLocalized(@"Send Multi-Character Text");
+                content.secondaryText = MoonArcLocalized(@"Show Send Text in the keyboard bar");
+                isSwitchRow = YES;
+                switchValue = MoonArcSendTextCommitEnabled();
+                break;
+            case 17:
+                content.text = MoonArcLocalized(@"Quick Menu Button");
+                content.secondaryText = MoonArcLocalized(@"Draggable floating button in the stream");
+                isSwitchRow = YES;
+                switchValue = MoonArcQuickMenuFloatingButtonEnabled();
+                break;
+            case 18:
+                content.text = MoonArcLocalized(@"5-Finger Quick Menu");
+                content.secondaryText = MoonArcLocalized(@"Five-finger tap opens the quick menu");
+                isSwitchRow = YES;
+                switchValue = MoonArcQuickMenuFiveFingerEnabled();
+                break;
+            case 19:
+                content.text = MoonArcLocalized(@"Hold Options for Quick Menu");
+                content.secondaryText = MoonArcLocalized(@"Hold Options or Select for 0.8 s");
+                isSwitchRow = YES;
+                switchValue = MoonArcQuickMenuControllerHoldEnabled();
                 break;
         }
     } else if (indexPath.section == 2) {
@@ -2643,11 +3475,22 @@ static void sSelfShot(NSString* name) {
                                      maStickPercentLabel(MoonArcStickAntiDeadzonePercent()),
                                      MoonArcLocalized(@"Minimum output floor")];
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        } else {
+        } else if (indexPath.row == 9) {
             content.text = MoonArcLocalized(@"iPhone Gyro Fallback");
             content.secondaryText = MoonArcLocalized(@"Use iPhone motion when the controller has no gyroscope");
             isSwitchRow = YES;
             switchValue = MoonArcIPhoneGyroFallbackEnabled();
+        } else if (indexPath.row == 10) {
+            content.text = MoonArcLocalized(@"Controller Mouse");
+            content.secondaryText = MoonArcLocalized(@"Right stick moves the pointer; R3 left-click, L3 right-click");
+            isSwitchRow = YES;
+            switchValue = MoonArcControllerMouseModeEnabled();
+        } else {
+            content.text = MoonArcLocalized(@"Controller Diagnostics");
+            content.secondaryText = MoonArcLocalized(@"Connected controllers, rumble test and input state");
+            content.image = [UIImage systemImageNamed:@"gamecontroller"];
+            content.imageProperties.tintColor = maAccent();
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         }
     } else if (indexPath.section == 4) {
         if (indexPath.row == 0) {
@@ -2722,11 +3565,40 @@ static void sSelfShot(NSString* name) {
             content.secondaryText = MoonArcLocalized(@"Restore video, audio, codec, touch and controller defaults");
             content.image = [UIImage systemImageNamed:@"arrow.counterclockwise"];
             content.imageProperties.tintColor = maAccent();
-        } else {
+        } else if (indexPath.row == 3) {
             content.text = MoonArcLocalized(@"Show Welcome Guide");
             content.secondaryText = MoonArcLocalized(@"Replay the welcome guide and Sunshine setup steps");
             content.image = [UIImage systemImageNamed:@"sparkles"];
             content.imageProperties.tintColor = maAccent();
+        } else if (indexPath.row == 4) {
+            content.text = MoonArcLocalized(@"Performance Logs");
+            NSArray* sessions = [[MoonArcPerfLogStore sharedStore] loadSessions];
+            content.secondaryText = sessions.count > 0
+                ? MoonArcLocalizedFormat(@"%ld sessions saved", (long)sessions.count)
+                : MoonArcLocalized(@"Session logs, charts and exports");
+            content.image = [UIImage systemImageNamed:@"chart.xyaxis.line"];
+            content.imageProperties.tintColor = maAccent();
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        } else if (indexPath.row == 5) {
+            content.text = MoonArcLocalized(@"Shortcuts & Deep Links");
+            content.secondaryText = MoonArcLocalized(@"Quick actions, URLs and Siri");
+            content.image = [UIImage systemImageNamed:@"link"];
+            content.imageProperties.tintColor = maAccent();
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        } else if (indexPath.row == 6) {
+            content.text = MoonArcLocalized(@"App Theme");
+            content.secondaryText = (MoonArcThemeModeValue() == MoonArcThemeModeMonochrome)
+                ? MoonArcLocalized(@"Monochrome")
+                : MoonArcLocalized(@"Coquette");
+            content.image = [UIImage systemImageNamed:(MoonArcCoquetteThemeEnabled() ? @"heart.fill" : @"paintpalette")];
+            content.imageProperties.tintColor = maAccent();
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        } else {
+            content.text = MoonArcLocalized(@"Pairing QR & OTP");
+            content.secondaryText = MoonArcLocalized(@"Scan a QR code, paste a link or use a one-time code");
+            content.image = [UIImage systemImageNamed:@"qrcode.viewfinder"];
+            content.imageProperties.tintColor = maAccent();
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         }
     }
 
@@ -2753,6 +3625,36 @@ static void sSelfShot(NSString* name) {
         cell.accessibilityIdentifier = @"antiDeadzoneRow";
     } else if (indexPath.section == 3 && indexPath.row == 9) {
         cell.accessibilityIdentifier = @"gyroFallbackRow";
+    } else if (indexPath.section == 1 && indexPath.row == 7) {
+        cell.accessibilityIdentifier = @"oscLayoutRow";
+    } else if (indexPath.section == 1 && indexPath.row == 8) {
+        cell.accessibilityIdentifier = @"touchSpeedXRow";
+    } else if (indexPath.section == 1 && indexPath.row == 9) {
+        cell.accessibilityIdentifier = @"touchSpeedYRow";
+    } else if (indexPath.section == 1 && indexPath.row == 10) {
+        cell.accessibilityIdentifier = @"touchAutoCenterRow";
+    } else if (indexPath.section == 1 && indexPath.row == 11) {
+        cell.accessibilityIdentifier = @"gesture3FingerRow";
+    } else if (indexPath.section == 1 && indexPath.row == 12) {
+        cell.accessibilityIdentifier = @"gesture4FingerRow";
+    } else if (indexPath.section == 1 && indexPath.row == 13) {
+        cell.accessibilityIdentifier = @"gesture5FingerRow";
+    } else if (indexPath.section == 1 && indexPath.row == 14) {
+        cell.accessibilityIdentifier = @"absoluteMouseToggleRow";
+    } else if (indexPath.section == 1 && indexPath.row == 15) {
+        cell.accessibilityIdentifier = @"keyboardShortcutsRow";
+    } else if (indexPath.section == 1 && indexPath.row == 16) {
+        cell.accessibilityIdentifier = @"sendTextToggleRow";
+    } else if (indexPath.section == 1 && indexPath.row == 17) {
+        cell.accessibilityIdentifier = @"quickMenuButtonRow";
+    } else if (indexPath.section == 1 && indexPath.row == 18) {
+        cell.accessibilityIdentifier = @"quickMenuFiveFingerRow";
+    } else if (indexPath.section == 1 && indexPath.row == 19) {
+        cell.accessibilityIdentifier = @"quickMenuControllerHoldRow";
+    } else if (indexPath.section == 3 && indexPath.row == 10) {
+        cell.accessibilityIdentifier = @"controllerMouseToggleRow";
+    } else if (indexPath.section == 3 && indexPath.row == 11) {
+        cell.accessibilityIdentifier = @"controllerDiagnosticsRow";
     } else if (indexPath.section == 4 && indexPath.row == 2) {
         cell.accessibilityIdentifier = @"pairedDevicesRow";
     } else if (indexPath.section == 6 && indexPath.row == 0) {
@@ -2765,6 +3667,14 @@ static void sSelfShot(NSString* name) {
         cell.accessibilityIdentifier = @"languageRow";
     } else if (indexPath.section == 7 && indexPath.row == 3) {
         cell.accessibilityIdentifier = @"welcomeGuideRow";
+    } else if (indexPath.section == 7 && indexPath.row == 4) {
+        cell.accessibilityIdentifier = @"performanceLogsRow";
+    } else if (indexPath.section == 7 && indexPath.row == 5) {
+        cell.accessibilityIdentifier = @"shortcutsDeepLinksRow";
+    } else if (indexPath.section == 7 && indexPath.row == 6) {
+        cell.accessibilityIdentifier = @"appThemeRow";
+    } else if (indexPath.section == 7 && indexPath.row == 7) {
+        cell.accessibilityIdentifier = @"pairingLinkRow";
     } else if (indexPath.section == 0 && indexPath.row == 10) {
         cell.accessibilityIdentifier = @"networkAdvisorRow";
     } else if (indexPath.section == 0 && indexPath.row == 11) {
@@ -2773,6 +3683,10 @@ static void sSelfShot(NSString* name) {
         cell.accessibilityIdentifier = @"resolutionScaleRow";
     } else if (indexPath.section == 0 && indexPath.row == 13) {
         cell.accessibilityIdentifier = @"adaptiveBitrateToggleRow";
+    } else if (indexPath.section == 0 && indexPath.row == 14) {
+        cell.accessibilityIdentifier = @"settingsProfilesRow";
+    } else if (indexPath.section == 0 && indexPath.row == 15) {
+        cell.accessibilityIdentifier = @"streamPresetsRow";
     } else {
         cell.accessibilityIdentifier = nil;
     }
@@ -2805,6 +3719,36 @@ static void sSelfShot(NSString* name) {
         } else if (indexPath.section == 0 && indexPath.row == 13) {
             sw.accessibilityIdentifier = @"adaptiveBitrateToggle";
             sw.accessibilityHint = MoonArcLocalized(@"Applies on auto-reconnect");
+        } else if (indexPath.section == 1 && indexPath.row == 10) {
+            sw.accessibilityIdentifier = @"touchAutoCenterToggle";
+            sw.accessibilityHint = MoonArcLocalized(@"Re-centers the touchpad near edges or after idle");
+        } else if (indexPath.section == 1 && indexPath.row == 11) {
+            sw.accessibilityIdentifier = @"gesture3FingerToggle";
+            sw.accessibilityHint = MoonArcLocalized(@"Three-finger tap toggles the keyboard");
+        } else if (indexPath.section == 1 && indexPath.row == 12) {
+            sw.accessibilityIdentifier = @"gesture4FingerToggle";
+            sw.accessibilityHint = MoonArcLocalized(@"Four-finger tap opens the full keyboard bar");
+        } else if (indexPath.section == 1 && indexPath.row == 13) {
+            sw.accessibilityIdentifier = @"gesture5FingerToggle";
+            sw.accessibilityHint = MoonArcLocalized(@"Five-finger tap opens the stream menu");
+        } else if (indexPath.section == 1 && indexPath.row == 14) {
+            sw.accessibilityIdentifier = @"absoluteMouseToggle";
+            sw.accessibilityHint = MoonArcLocalized(@"Maps the physical pointer to a position on the stream surface");
+        } else if (indexPath.section == 1 && indexPath.row == 16) {
+            sw.accessibilityIdentifier = @"sendTextToggle";
+            sw.accessibilityHint = MoonArcLocalized(@"Show Send Text in the keyboard bar");
+        } else if (indexPath.section == 1 && indexPath.row == 17) {
+            sw.accessibilityIdentifier = @"quickMenuButtonToggle";
+            sw.accessibilityHint = MoonArcLocalized(@"Draggable floating button in the stream");
+        } else if (indexPath.section == 1 && indexPath.row == 18) {
+            sw.accessibilityIdentifier = @"quickMenuFiveFingerToggle";
+            sw.accessibilityHint = MoonArcLocalized(@"Five-finger tap opens the quick menu");
+        } else if (indexPath.section == 1 && indexPath.row == 19) {
+            sw.accessibilityIdentifier = @"quickMenuControllerHoldToggle";
+            sw.accessibilityHint = MoonArcLocalized(@"Hold Options or Select for 0.8 s");
+        } else if (indexPath.section == 3 && indexPath.row == 10) {
+            sw.accessibilityIdentifier = @"controllerMouseToggle";
+            sw.accessibilityHint = MoonArcLocalized(@"Right stick moves the pointer; R3 left-click, L3 right-click");
         }
         [sw addTarget:self action:@selector(switchChanged:) forControlEvents:UIControlEventValueChanged];
         cell.accessoryView = sw;
@@ -2845,6 +3789,51 @@ static void sSelfShot(NSString* name) {
             case 3: self.store.settings.multiController = sw.isOn; break;
             case 4: self.store.settings.swapABXYButtons = sw.isOn; break;
             case 5: self.store.settings.statsOverlay = sw.isOn; break;
+            case 10:
+                MoonArcSetTouchAutoCenterEnabled(sw.isOn);
+                [[MoonArcDiagnostics shared] log:@"Touch auto-center %@", sw.isOn ? @"enabled" : @"disabled"];
+                [[MoonArcCloudSync sharedSync] scheduleSync];
+                break;
+            case 11:
+                MoonArcSetGesture3FingerKeyboardEnabled(sw.isOn);
+                [[MoonArcDiagnostics shared] log:@"3-finger keyboard gesture %@", sw.isOn ? @"enabled" : @"disabled"];
+                [[MoonArcCloudSync sharedSync] scheduleSync];
+                break;
+            case 12:
+                MoonArcSetGesture4FingerFullKeyboardEnabled(sw.isOn);
+                [[MoonArcDiagnostics shared] log:@"4-finger full keyboard gesture %@", sw.isOn ? @"enabled" : @"disabled"];
+                [[MoonArcCloudSync sharedSync] scheduleSync];
+                break;
+            case 13:
+                MoonArcSetGesture5FingerMenuEnabled(sw.isOn);
+                [[MoonArcDiagnostics shared] log:@"5-finger stream menu gesture %@", sw.isOn ? @"enabled" : @"disabled"];
+                [[MoonArcCloudSync sharedSync] scheduleSync];
+                break;
+            case 14:
+                MoonArcSetAbsoluteMouseModeEnabled(sw.isOn);
+                [[MoonArcDiagnostics shared] log:@"Absolute mouse %@", sw.isOn ? @"enabled" : @"disabled"];
+                [[MoonArcCloudSync sharedSync] scheduleSync];
+                break;
+            case 16:
+                MoonArcSetSendTextCommitEnabled(sw.isOn);
+                [[MoonArcDiagnostics shared] log:@"Multi-character text %@", sw.isOn ? @"enabled" : @"disabled"];
+                [[MoonArcCloudSync sharedSync] scheduleSync];
+                break;
+            case 17:
+                MoonArcSetQuickMenuFloatingButtonEnabled(sw.isOn);
+                [[MoonArcDiagnostics shared] log:@"Quick menu floating button %@", sw.isOn ? @"enabled" : @"disabled"];
+                [[MoonArcCloudSync sharedSync] scheduleSync];
+                break;
+            case 18:
+                MoonArcSetQuickMenuFiveFingerEnabled(sw.isOn);
+                [[MoonArcDiagnostics shared] log:@"Quick menu 5-finger gesture %@", sw.isOn ? @"enabled" : @"disabled"];
+                [[MoonArcCloudSync sharedSync] scheduleSync];
+                break;
+            case 19:
+                MoonArcSetQuickMenuControllerHoldEnabled(sw.isOn);
+                [[MoonArcDiagnostics shared] log:@"Quick menu controller hold %@", sw.isOn ? @"enabled" : @"disabled"];
+                [[MoonArcCloudSync sharedSync] scheduleSync];
+                break;
         }
     } else if (sec == 2) {
         switch (r) {
@@ -2873,6 +3862,10 @@ static void sSelfShot(NSString* name) {
             MoonArcSetIPhoneGyroFallbackEnabled(sw.isOn);
             [[MoonArcDiagnostics shared] log:@"iPhone gyro fallback %@", sw.isOn ? @"enabled" : @"disabled"];
             [[MoonArcCloudSync sharedSync] scheduleSync];
+        } else if (r == 10) {
+            MoonArcSetControllerMouseModeEnabled(sw.isOn);
+            [[MoonArcDiagnostics shared] log:@"Controller mouse %@", sw.isOn ? @"enabled" : @"disabled"];
+            [[MoonArcCloudSync sharedSync] scheduleSync];
         }
     } else if (sec == 4 && r == 0) {
         [[NSUserDefaults standardUserDefaults] setBool:!sw.isOn forKey:@"MoonArcHideOfflineHosts"];
@@ -2900,6 +3893,8 @@ static void sSelfShot(NSString* name) {
             case 6: [self pushStreamingProfile]; break;
             case 10: [self pushNetworkAdvisor]; break;
             case 12: [self pushResolutionScale]; break;
+            case 14: [self pushSettingsProfiles]; break;
+            case 15: [self pushStreamPresets]; break;
             default: break;
         }
     } else if (indexPath.section == 1) {
@@ -2926,6 +3921,14 @@ static void sSelfShot(NSString* name) {
                           onSelect:^(NSInteger i) { self.store.settings.onscreenControls = @(i); [self.store saveSettings]; }];
         } else if (indexPath.row == 6) {
             [self pushTouchControls];
+        } else if (indexPath.row == 7) {
+            [self pushOSCLayoutEditor];
+        } else if (indexPath.row == 8) {
+            [self pushTouchSensitivityForAxis:@"x"];
+        } else if (indexPath.row == 9) {
+            [self pushTouchSensitivityForAxis:@"y"];
+        } else if (indexPath.row == 15) {
+            [self pushKeyboardShortcuts];
         }
     } else if (indexPath.section == 2 && indexPath.row == 0) {
         [self pushCodec];
@@ -2937,6 +3940,8 @@ static void sSelfShot(NSString* name) {
         [self pushStickDeadzone];
     } else if (indexPath.section == 3 && indexPath.row == 8) {
         [self pushAntiDeadzone];
+    } else if (indexPath.section == 3 && indexPath.row == 11) {
+        [self pushControllerDiagnostics];
     } else if (indexPath.section == 4 && indexPath.row == 1) {
         [TemporaryHost moonArcRestoreHiddenHosts];
         [tableView reloadData];
@@ -2964,6 +3969,14 @@ static void sSelfShot(NSString* name) {
         [self confirmResetAllSettings];
     } else if (indexPath.section == 7 && indexPath.row == 3) {
         [self showWelcomeGuide];
+    } else if (indexPath.section == 7 && indexPath.row == 4) {
+        [self pushPerformanceLogs];
+    } else if (indexPath.section == 7 && indexPath.row == 5) {
+        [self pushShortcutsInfo];
+    } else if (indexPath.section == 7 && indexPath.row == 6) {
+        [self pushAppTheme];
+    } else if (indexPath.section == 7 && indexPath.row == 7) {
+        [self pushPairingHub];
     }
 }
 
@@ -3014,6 +4027,121 @@ static void sSelfShot(NSString* name) {
     MoonArcTouchControlsViewController* vc = [[MoonArcTouchControlsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     vc.title = MoonArcLocalized(@"Touch Controls");
     [self.navigationController pushViewController:vc animated:YES];
+}
+
+- (void)pushKeyboardShortcuts {
+    MoonArcShortcutsEditorViewController* vc = [[MoonArcShortcutsEditorViewController alloc] init];
+    [self.navigationController pushViewController:vc animated:YES];
+}
+
+- (void)pushSettingsProfiles {
+    MoonArcSettingsProfilesViewController* vc = [[MoonArcSettingsProfilesViewController alloc] init];
+    [self.navigationController pushViewController:vc animated:MoonArcAnimationsEnabled()];
+}
+
+- (void)pushStreamPresets {
+    MoonArcStreamPresetsViewController* vc = [[MoonArcStreamPresetsViewController alloc] init];
+    [self.navigationController pushViewController:vc animated:MoonArcAnimationsEnabled()];
+}
+
+- (void)pushPerformanceLogs {
+    MoonArcPerfLogsViewController* vc = [[MoonArcPerfLogsViewController alloc] init];
+    [self.navigationController pushViewController:vc animated:MoonArcAnimationsEnabled()];
+}
+
+- (void)pushShortcutsInfo {
+    MoonArcShortcutsInfoViewController* vc = [[MoonArcShortcutsInfoViewController alloc] init];
+    [self.navigationController pushViewController:vc animated:MoonArcAnimationsEnabled()];
+}
+
+- (void)pushPairingHub {
+    MoonArcPairingHubViewController* vc = [[MoonArcPairingHubViewController alloc] init];
+    __weak MoonArcRootTabBarController* tabs = [self.tabBarController isKindOfClass:[MoonArcRootTabBarController class]]
+        ? (MoonArcRootTabBarController*)self.tabBarController : nil;
+    vc.onConfirmLink = ^(MoonArcPairLink* link) {
+        MainFrameViewController* main = tabs.mainFrameViewController;
+        [main confirmPairingWithLink:link];
+    };
+    [self.navigationController pushViewController:vc animated:MoonArcAnimationsEnabled()];
+}
+
+- (void)pushAppTheme {
+    MoonArcChoiceViewController* vc = [[MoonArcChoiceViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    __weak MoonArcChoiceViewController* weakVC = vc;
+    vc.rebuildBlock = ^{
+        MoonArcChoiceViewController* strongVC = weakVC;
+        if (strongVC == nil) return;
+        strongVC.title = MoonArcLocalized(@"App Theme");
+        strongVC.options = @[
+            @{@"title": MoonArcLocalized(@"Coquette"),
+              @"detail": MoonArcLocalized(@"Pastel pink, lavender and rounded shapes")},
+            @{@"title": MoonArcLocalized(@"Monochrome"),
+              @"detail": MoonArcLocalized(@"Classic high-contrast black and white")}
+        ];
+        strongVC.optionIdentifiers = @[@"appThemeChoiceCoquette", @"appThemeChoiceMonochrome"];
+        strongVC.footerText = MoonArcLocalized(@"Choose the look of MoonArc. Coquette is the default; Monochrome keeps the classic black and white style.");
+        strongVC.selectedIndex = (MoonArcThemeModeValue() == MoonArcThemeModeMonochrome) ? 1 : 0;
+    };
+    vc.rebuildBlock();
+    vc.onSelect = ^(NSInteger idx) {
+        MoonArcChoiceViewController* strongVC = weakVC;
+        MoonArcThemeMode mode = (idx == 1) ? MoonArcThemeModeMonochrome : MoonArcThemeModeCoquette;
+        MoonArcSetThemeMode(mode);
+        [[MoonArcDiagnostics shared] log:@"App theme set to %@", mode == MoonArcThemeModeMonochrome ? @"Monochrome" : @"Coquette"];
+        [[MoonArcCloudSync sharedSync] scheduleSync];
+        strongVC.selectedIndex = (idx == 1) ? 1 : 0;
+        [strongVC.tableView reloadData];
+    };
+    [self.navigationController pushViewController:vc animated:MoonArcAnimationsEnabled()];
+}
+
+- (void)pushControllerDiagnostics {
+    MoonArcControllerDiagnosticsViewController* vc = [[MoonArcControllerDiagnosticsViewController alloc] init];
+    [self.navigationController pushViewController:vc animated:YES];
+}
+
+- (void)pushOSCLayoutEditor {
+    MoonArcOSCLayoutEditorViewController* vc = [[MoonArcOSCLayoutEditorViewController alloc] initWithHostKey:nil appID:nil];
+    vc.title = MoonArcLocalized(@"Customize On-Screen Controls");
+    [self.navigationController pushViewController:vc animated:YES];
+}
+
+- (void)pushTouchSensitivityForAxis:(NSString*)axis {
+    BOOL isX = [axis isEqualToString:@"x"];
+    NSArray<NSNumber*>* values = maTouchSensitivityValues();
+    NSArray<NSString*>* labels = maTouchSensitivityLabels();
+    NSArray<NSString*>* details = @[
+        @"Slowest movement",
+        @"Slower movement",
+        @"Default speed",
+        @"Faster movement",
+        @"Even faster movement",
+        @"Fastest movement",
+    ];
+    NSMutableArray* opts = [NSMutableArray array];
+    for (NSUInteger i = 0; i < labels.count; i++) {
+        [opts addObject:@{@"title": labels[i], @"detail": details[i]}];
+    }
+    double current = isX ? MoonArcTouchSensitivityX() : MoonArcTouchSensitivityY();
+    __weak typeof(self) weakSelf = self;
+    [self pushChoiceWithTitle:(isX ? @"Touch Speed X" : @"Touch Speed Y")
+                      options:opts
+                     selected:maTouchSensitivityIndex(current)
+                       footer:(isX ? @"Scales horizontal touchpad movement before it is sent to the PC. Default is 1.0×." : @"Scales vertical touchpad movement before it is sent to the PC. Default is 1.0×.")
+                     onSelect:^(NSInteger i) {
+        MoonArcSettingsRootViewController* strongSelf = weakSelf;
+        if (strongSelf == nil) return;
+        if (i < 0 || i >= (NSInteger)values.count) return;
+        double value = values[(NSUInteger)i].doubleValue;
+        if (isX) {
+            MoonArcSetTouchSensitivityX(value);
+        } else {
+            MoonArcSetTouchSensitivityY(value);
+        }
+        [[MoonArcDiagnostics shared] log:@"Touch speed %@ set to %@", isX ? @"X" : @"Y", labels[(NSUInteger)i]];
+        [[MoonArcCloudSync sharedSync] scheduleSync];
+        [strongSelf.tableView reloadData];
+    }];
 }
 
 - (void)pushHapticStrength {
@@ -3344,7 +4472,14 @@ UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, MoonArc
 }
 
 - (void)pushFrameRate {
-    NSArray* values = @[@30, @60, @120];
+    NSArray<NSDictionary*>* modes = @[
+        @{@"fps": @30, @"fractional": @NO, @"title": @"30 FPS", @"detail": @"Lower bandwidth"},
+        @{@"fps": @60, @"fractional": @YES, @"title": @"59.94 Hz", @"detail": @"NTSC fractional refresh rate"},
+        @{@"fps": @60, @"fractional": @NO, @"title": @"60 FPS", @"detail": @"Standard"},
+        @{@"fps": @90, @"fractional": @NO, @"title": @"90 FPS", @"detail": @"High refresh rate on ProMotion displays"},
+        @{@"fps": @100, @"fractional": @NO, @"title": @"100 FPS", @"detail": @"High refresh rate on ProMotion displays"},
+        @{@"fps": @120, @"fractional": @NO, @"title": @"120 FPS", @"detail": @"Smoother motion on 120 Hz ProMotion displays"}
+    ];
     MoonArcChoiceViewController* vc = [[MoonArcChoiceViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     __weak MoonArcSettingsRootViewController* weakSelf = self;
     __weak MoonArcChoiceViewController* weakVC = vc;
@@ -3353,18 +4488,26 @@ UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, MoonArc
         MoonArcChoiceViewController* strongVC = weakVC;
         if (strongSelf == nil || strongVC == nil) return;
         NSMutableArray* opts = [NSMutableArray array];
-        NSArray* titles = @[MoonArcLocalized(@"30 FPS"), MoonArcLocalized(@"60 FPS"), MoonArcLocalized(@"120 FPS")];
-        for (int i = 0; i < 3; i++) {
-            BOOL enabled = (i != 2) || strongSelf.store.highRefreshSupported;
+        for (NSUInteger i = 0; i < modes.count; i++) {
+            NSDictionary* mode = modes[i];
+            NSInteger fps = [mode[@"fps"] integerValue];
+            BOOL needsHighRefresh = fps >= 90;
+            BOOL enabled = !needsHighRefresh || strongSelf.store.highRefreshSupported;
             NSString* detail = enabled
-                ? (i == 2 ? MoonArcLocalized(@"Smoother motion on 120 Hz ProMotion displays")
-                          : (i == 0 ? MoonArcLocalized(@"Lower bandwidth") : MoonArcLocalized(@"Standard")))
+                ? MoonArcLocalized(mode[@"detail"])
                 : MoonArcLocalized(@"Not supported on this display");
-            [opts addObject:@{@"title": titles[i], @"detail": detail, @"enabled": @(enabled)}];
+            [opts addObject:@{@"title": MoonArcLocalized(mode[@"title"]),
+                              @"detail": detail,
+                              @"enabled": @(enabled)}];
         }
-        NSInteger selected = 1;
-        for (int i = 0; i < 3; i++) {
-            if ([values[i] integerValue] == strongSelf.store.framerate) selected = i;
+        NSInteger selected = 2;
+        for (NSUInteger i = 0; i < modes.count; i++) {
+            NSInteger fps = [modes[i][@"fps"] integerValue];
+            BOOL fractional = [modes[i][@"fractional"] boolValue];
+            if (fps == strongSelf.store.framerate && fractional == strongSelf.store.fractionalRefresh) {
+                selected = (NSInteger)i;
+                break;
+            }
         }
         strongVC.title = MoonArcLocalized(@"Frame Rate");
         strongVC.options = opts;
@@ -3375,8 +4518,10 @@ UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, MoonArc
     vc.onSelect = ^(NSInteger idx) {
         MoonArcSettingsRootViewController* strongSelf = weakSelf;
         MoonArcChoiceViewController* strongVC = weakVC;
-        if (strongSelf == nil || idx < 0 || idx >= (NSInteger)values.count) return;
-        strongSelf.store.framerate = [values[(NSUInteger)idx] integerValue];
+        if (strongSelf == nil || idx < 0 || idx >= (NSInteger)modes.count) return;
+        NSDictionary* mode = modes[(NSUInteger)idx];
+        strongSelf.store.framerate = [mode[@"fps"] integerValue];
+        strongSelf.store.fractionalRefresh = [mode[@"fractional"] boolValue];
         [strongSelf.store recomputeDefaultBitrate];
         [strongSelf.store saveSettings];
         strongVC.selectedIndex = idx;

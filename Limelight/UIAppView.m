@@ -19,6 +19,32 @@ static const CGFloat kMLDerivedToneLightWhites[10] = {0.84f, 0.79f, 0.88f, 0.78f
 static const CGFloat kMLDerivedToneDarkHighContrast[10] = {0.08f, 0.10f, 0.06f, 0.11f, 0.07f, 0.09f, 0.12f, 0.05f, 0.08f, 0.10f};
 static const CGFloat kMLDerivedToneLightHighContrast[10] = {0.90f, 0.86f, 0.94f, 0.85f, 0.92f, 0.88f, 0.93f, 0.87f, 0.91f, 0.89f};
 
+static const uint32_t kMLCoquetteToneLight[10] = {0xF9C9DC, 0xE2D3FA, 0xFBE8C8, 0xF7D3E3, 0xDCCBF7, 0xFAD9E8, 0xF5D0DC, 0xE6D6FA, 0xF9DDC9, 0xF3C9DF};
+static const uint32_t kMLCoquetteToneLightHC[10] = {0xF2B8D1, 0xD7C3F7, 0xF7DDB0, 0xEFC0D6, 0xD1BDF4, 0xF5CBE0, 0xEBC1D1, 0xDCC9F5, 0xF5D2B7, 0xEEBAD4};
+static const uint32_t kMLCoquetteToneDark[10] = {0x5A3350, 0x47335E, 0x5C4630, 0x553247, 0x40305E, 0x5A3650, 0x4D2E45, 0x4A3863, 0x5A4038, 0x532E4A};
+static const uint32_t kMLCoquetteToneDarkHC[10] = {0x2A1A2E, 0x251A33, 0x2E2118, 0x2A1A27, 0x201830, 0x2A1B29, 0x261824, 0x241A32, 0x2C201A, 0x281725};
+
+static UIColor* mlColorFromHex(uint32_t hex) {
+    return [UIColor colorWithRed:((hex >> 16) & 0xFF) / 255.0f
+                           green:((hex >> 8) & 0xFF) / 255.0f
+                            blue:(hex & 0xFF) / 255.0f
+                           alpha:1.0f];
+}
+
+static UIColor* mlCoquetteDerivedToneColor(NSUInteger idx, UITraitCollection* traits) {
+    BOOL dark = NO;
+    if (@available(iOS 13.0, *)) {
+        dark = traits != nil && traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+    }
+    BOOL high = MoonArcHighContrastForTraitCollection(traits);
+    uint32_t hex;
+    if (dark && high) hex = kMLCoquetteToneDarkHC[idx];
+    else if (dark) hex = kMLCoquetteToneDark[idx];
+    else if (high) hex = kMLCoquetteToneLightHC[idx];
+    else hex = kMLCoquetteToneLight[idx];
+    return mlColorFromHex(hex);
+}
+
 static UIColor* mlDerivedToneColor(NSUInteger tone) {
     NSUInteger idx = tone % kMLDerivedToneCount;
     static UIColor* cached[kMLDerivedToneCount];
@@ -26,6 +52,9 @@ static UIColor* mlDerivedToneColor(NSUInteger tone) {
     dispatch_once(&onceToken, ^{
         for (NSUInteger i = 0; i < kMLDerivedToneCount; i++) {
             cached[i] = [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
+                if (MoonArcCoquetteThemeEnabled()) {
+                    return mlCoquetteDerivedToneColor(i, traits);
+                }
                 BOOL dark = NO;
                 if (@available(iOS 13.0, *)) {
                     dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
@@ -49,6 +78,9 @@ static UIColor* mlDerivedPatternColor(UITraitCollection* traits) {
         dark = traits != nil && traits.userInterfaceStyle == UIUserInterfaceStyleDark;
     }
     BOOL high = MoonArcHighContrastForTraitCollection(traits);
+    if (MoonArcCoquetteThemeEnabled()) {
+        return [MoonArcColorForToken(MoonArcColorTokenAccent) colorWithAlphaComponent:(high ? 0.32f : 0.20f)];
+    }
     if (dark) {
         return [UIColor colorWithWhite:1.0f alpha:high ? 0.22f : 0.13f];
     }
@@ -69,24 +101,35 @@ static uint64_t mlStableHash(NSString* string) {
 
 @interface MoonArcDerivedIconView ()
 @property (nonatomic, strong, readwrite) UILabel* initialsLabel;
+@property (nonatomic, strong, readwrite) UIImageView* symbolImageView;
 @property (nonatomic, copy, readwrite) NSString* initials;
+@property (nonatomic, copy, readwrite) NSString* symbolName;
 @property (nonatomic, assign, readwrite) NSUInteger toneIndex;
 @end
 
 @implementation MoonArcDerivedIconView {
     CAShapeLayer* _patternLayer;
     UILabel* _initialsLabel;
+    UIImageView* _symbolImageView;
     NSString* _initials;
+    NSString* _symbolName;
     NSUInteger _toneIndex;
 }
 @synthesize initialsLabel = _initialsLabel;
+@synthesize symbolImageView = _symbolImageView;
 @synthesize initials = _initials;
+@synthesize symbolName = _symbolName;
 @synthesize toneIndex = _toneIndex;
 
 - (instancetype)initWithInitials:(NSString*)initials toneIndex:(NSUInteger)toneIndex {
+    return [self initWithInitials:initials toneIndex:toneIndex symbolName:nil];
+}
+
+- (instancetype)initWithInitials:(NSString*)initials toneIndex:(NSUInteger)toneIndex symbolName:(NSString*)symbolName {
     self = [super initWithFrame:CGRectZero];
     if (self != nil) {
         _initials = [initials copy] ?: @"A";
+        _symbolName = [symbolName copy];
         _toneIndex = toneIndex % kMLDerivedToneCount;
         self.backgroundColor = mlDerivedToneColor(_toneIndex);
         self.clipsToBounds = YES;
@@ -109,6 +152,17 @@ static uint64_t mlStableHash(NSString* string) {
         _initialsLabel.isAccessibilityElement = NO;
         _initialsLabel.userInteractionEnabled = NO;
         [self addSubview:_initialsLabel];
+        if (_symbolName.length > 0) {
+            _symbolImageView = [[UIImageView alloc] initWithFrame:self.bounds];
+            _symbolImageView.image = [UIImage systemImageNamed:_symbolName
+                                           withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:24 weight:UIImageSymbolWeightSemibold]];
+            _symbolImageView.tintColor = MoonArcColorForToken(MoonArcColorTokenLabel);
+            _symbolImageView.contentMode = UIViewContentModeScaleAspectFit;
+            _symbolImageView.isAccessibilityElement = NO;
+            _symbolImageView.userInteractionEnabled = NO;
+            [self addSubview:_symbolImageView];
+            _initialsLabel.hidden = YES;
+        }
         if (@available(iOS 17.0, *)) {
             [self registerForTraitChanges:@[[UITraitUserInterfaceStyle class], [UITraitAccessibilityContrast class]]
                                withAction:@selector(mlUpdateDynamicAppearance)];
@@ -127,6 +181,8 @@ static uint64_t mlStableHash(NSString* string) {
 - (void)mlUpdateDynamicAppearance {
     self.backgroundColor = mlDerivedToneColor(_toneIndex);
     _patternLayer.strokeColor = [mlDerivedPatternColor(self.traitCollection) CGColor];
+    _initialsLabel.textColor = MoonArcColorForToken(MoonArcColorTokenLabel);
+    _symbolImageView.tintColor = MoonArcColorForToken(MoonArcColorTokenLabel);
 }
 
 - (void)layoutSubviews {
@@ -136,8 +192,19 @@ static uint64_t mlStableHash(NSString* string) {
     if (side <= 0.0f) {
         return;
     }
-    self.layer.cornerRadius = MAX(8.0f, side * 0.24f);
+    self.layer.cornerRadius = MoonArcCoquetteThemeEnabled()
+        ? MAX(10.0f, side * 0.28f)
+        : MAX(8.0f, side * 0.24f);
     _initialsLabel.frame = self.bounds;
+    if (_symbolImageView != nil) {
+        CGFloat glyphSize = MAX(14.0f, side * 0.48f);
+        _symbolImageView.frame = CGRectMake(floor((self.bounds.size.width - glyphSize) / 2.0f),
+                                            floor((self.bounds.size.height - glyphSize) / 2.0f),
+                                            glyphSize, glyphSize);
+        _symbolImageView.image = [UIImage systemImageNamed:_symbolName
+                                       withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:glyphSize * 0.82f
+                                                                                                 weight:UIImageSymbolWeightSemibold]];
+    }
     CGFloat fontSize = MAX(11.0f, side * 0.38f);
     UIFont* base = [UIFont systemFontOfSize:fontSize weight:UIFontWeightBold];
     UIFontDescriptor* descriptor = [base.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
@@ -394,6 +461,9 @@ static const NSUInteger kMoonArcDitherSidePixels = 8;
     UILabel* _runningBadgeLabel;
     UIView* _favoriteBadgeView;
     UIImageView* _favoriteIconView;
+    UIView* _remoteInputBadgeView;
+    UIImageView* _remoteInputBadgeIconView;
+    UILabel* _remoteInputBadgeLabel;
     NSString* _derivedInitials;
     NSUInteger _derivedToneIndex;
     BOOL _boxArtLoading;
@@ -516,7 +586,7 @@ static inline UIColor* mlAppBorderColor(void) {
     // Favorite star badge, top-left (monochrome, visible on box art and derived tiles).
     _favoriteBadgeView = [[UIView alloc] initWithFrame:CGRectZero];
     _favoriteBadgeView.backgroundColor = MoonArcColorForToken(MoonArcColorTokenOverlayBackground);
-    _favoriteBadgeView.layer.cornerRadius = 11.0f;
+    _favoriteBadgeView.layer.cornerRadius = MoonArcThemeCornerRadius(11.0f);
     _favoriteBadgeView.layer.cornerCurve = kCACornerCurveContinuous;
     _favoriteBadgeView.clipsToBounds = YES;
     _favoriteBadgeView.userInteractionEnabled = NO;
@@ -530,6 +600,39 @@ static inline UIColor* mlAppBorderColor(void) {
     _favoriteIconView.isAccessibilityElement = NO;
     [_favoriteBadgeView addSubview:_favoriteIconView];
     [self addSubview:_favoriteBadgeView];
+
+    // A23.5 — Remote Input / Input Only pill badge (keyboard symbol + label).
+    if (app.isRemoteInput || MoonArcIsRemoteInputUUID(app.uuid)) {
+        _remoteInputBadgeView = [[UIView alloc] initWithFrame:CGRectZero];
+        _remoteInputBadgeView.backgroundColor = MoonArcColorForToken(MoonArcColorTokenAccent);
+        _remoteInputBadgeView.layer.cornerCurve = kCACornerCurveContinuous;
+        _remoteInputBadgeView.clipsToBounds = YES;
+        _remoteInputBadgeView.userInteractionEnabled = NO;
+        _remoteInputBadgeView.isAccessibilityElement = NO;
+        _remoteInputBadgeView.accessibilityIdentifier = @"remoteInputBadge";
+        UIImage* keyboard = [UIImage systemImageNamed:@"keyboard"
+                                     withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:9 weight:UIImageSymbolWeightSemibold]];
+        if (keyboard == nil) {
+            keyboard = [UIImage systemImageNamed:@"gamecontroller.fill"
+                                withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:9 weight:UIImageSymbolWeightSemibold]];
+        }
+        _remoteInputBadgeIconView = [[UIImageView alloc] initWithImage:keyboard];
+        _remoteInputBadgeIconView.tintColor = MoonArcColorForToken(MoonArcColorTokenOnAccent);
+        _remoteInputBadgeIconView.contentMode = UIViewContentModeScaleAspectFit;
+        _remoteInputBadgeIconView.isAccessibilityElement = NO;
+        [_remoteInputBadgeView addSubview:_remoteInputBadgeIconView];
+        _remoteInputBadgeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        _remoteInputBadgeLabel.text = MoonArcLocalized(@"Input Only");
+        _remoteInputBadgeLabel.textColor = MoonArcColorForToken(MoonArcColorTokenOnAccent);
+        _remoteInputBadgeLabel.font = MoonArcFontForStyleWithWeightMaxSize(MoonArcTextStyleCaption2, UIFontWeightSemibold, 12.0);
+        _remoteInputBadgeLabel.adjustsFontForContentSizeCategory = YES;
+        _remoteInputBadgeLabel.textAlignment = NSTextAlignmentCenter;
+        _remoteInputBadgeLabel.numberOfLines = 1;
+        _remoteInputBadgeLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        _remoteInputBadgeLabel.isAccessibilityElement = NO;
+        [_remoteInputBadgeView addSubview:_remoteInputBadgeLabel];
+        [self addSubview:_remoteInputBadgeView];
+    }
 #endif
 
     // Use UIContextMenuInteraction on iOS and a standard UILongPressGestureRecognizer
@@ -554,7 +657,7 @@ static inline UIColor* mlAppBorderColor(void) {
     // but we want it unrasterized for tvOS where it must be scaled.
     self.layer.shouldRasterize = YES;
     self.layer.rasterizationScale = [UIScreen mainScreen].scale;
-    self.layer.cornerRadius = MoonArcRadiusSmall;
+    self.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusSmall);
     self.layer.cornerCurve = kCACornerCurveContinuous;
     self.clipsToBounds = YES;
     self.backgroundColor = mlAppCardColor();
@@ -577,10 +680,7 @@ static inline UIColor* mlAppBorderColor(void) {
 
     self.isAccessibilityElement = YES;
     self.accessibilityTraits = UIAccessibilityTraitButton;
-    if (self.accessibilityLabel.length == 0) {
-        self.accessibilityLabel = app.name;
-    }
-    self.accessibilityHint = MoonArcLocalized(@"Streams this app");
+    [self refreshAccessibilityLabel];
 
     return self;
 }
@@ -611,6 +711,15 @@ static inline UIColor* mlAppBorderColor(void) {
 - (UIView*)favoriteBadgeView {
     return _favoriteBadgeView;
 }
+- (UIView*)remoteInputBadgeView {
+    return _remoteInputBadgeView;
+}
+- (UILabel*)remoteInputBadgeLabel {
+    return _remoteInputBadgeLabel;
+}
+- (BOOL)isRemoteInput {
+    return _app.isRemoteInput || MoonArcIsRemoteInputUUID(_app.uuid);
+}
 - (UILabel*)appNameLabel {
     return _appLabel;
 }
@@ -636,13 +745,18 @@ static inline UIColor* mlAppBorderColor(void) {
 #if !TARGET_OS_TV
     _favoriteBadgeView.hidden = !favorite;
     [self bringSubviewToFront:_favoriteBadgeView];
+    if (_remoteInputBadgeView != nil) {
+        [self bringSubviewToFront:_remoteInputBadgeView];
+    }
     [self setNeedsLayout];
 #endif
     [self refreshAccessibilityLabel];
 }
 
 - (void)refreshAccessibilityLabel {
-    NSMutableString* a11yLabel = [NSMutableString stringWithString:_app.name ?: MoonArcLocalized(@"App")];
+    NSString* title = _app.displayName ?: _app.name ?: MoonArcLocalized(@"App");
+    BOOL remoteInput = _app.isRemoteInput || MoonArcIsRemoteInputUUID(_app.uuid);
+    NSMutableString* a11yLabel = [NSMutableString stringWithString:title];
     if ([_app.id isEqualToString:_app.host.currentGame]) {
         [a11yLabel appendString:MoonArcLocalized(@", currently running")];
     }
@@ -652,13 +766,18 @@ static inline UIColor* mlAppBorderColor(void) {
     if (_app.hidden) {
         [a11yLabel appendString:MoonArcLocalized(@", hidden")];
     }
+    if (remoteInput) {
+        [a11yLabel appendString:MoonArcLocalized(@", input only")];
+    }
 #if !TARGET_OS_TV
     if ([self showingSkeleton]) {
         [a11yLabel appendFormat:@", %@", MoonArcLocalized(@"Loading illustration")];
     }
 #endif
     self.accessibilityLabel = a11yLabel;
-    self.accessibilityHint = MoonArcLocalized(@"Streams this app");
+    self.accessibilityHint = remoteInput
+        ? MoonArcLocalized(@"Sends keyboard, mouse and controller input to the PC without video.")
+        : MoonArcLocalized(@"Streams this app");
 }
 
 - (void)setShadowFocused:(BOOL)focused {
@@ -854,7 +973,7 @@ static inline UIColor* mlAppBorderColor(void) {
         [_appImage setBackgroundColor:mlAppCardColor()];
         _appLabel = [[UILabel alloc] init];
         [_appLabel setTextColor:MoonArcColorForToken(MoonArcColorTokenLabel)];
-        [_appLabel setText:_app.name];
+        [_appLabel setText:_app.displayName ?: _app.name];
         [_appLabel setFont:MoonArcFontForStyleWithWeight(MoonArcTextStyleHeadline, UIFontWeightSemibold)];
         [_appLabel setAdjustsFontForContentSizeCategory:YES];
         [_appLabel setBaselineAdjustment:UIBaselineAdjustmentAlignCenters];
@@ -863,9 +982,12 @@ static inline UIColor* mlAppBorderColor(void) {
         [_appLabel setNumberOfLines:2];
         [_appLabel setIsAccessibilityElement:NO];
 #if !TARGET_OS_TV
-        _derivedInitials = [[UIAppView derivedInitialsForAppName:_app.name ?: MoonArcLocalized(@"App")] copy];
+        BOOL remoteInputApp = _app.isRemoteInput || MoonArcIsRemoteInputUUID(_app.uuid);
+        _derivedInitials = [[UIAppView derivedInitialsForAppName:_app.displayName ?: MoonArcLocalized(@"App")] copy];
         _derivedToneIndex = [UIAppView derivedToneIndexForApp:_app];
-        _derivedIconView = [[MoonArcDerivedIconView alloc] initWithInitials:_derivedInitials toneIndex:_derivedToneIndex];
+        _derivedIconView = [[MoonArcDerivedIconView alloc] initWithInitials:_derivedInitials
+                                                                 toneIndex:_derivedToneIndex
+                                                                symbolName:remoteInputApp ? @"keyboard" : nil];
         _derivedIconView.hidden = NO;
 #endif
     } else {
@@ -893,6 +1015,9 @@ static inline UIColor* mlAppBorderColor(void) {
     if (_favoriteBadgeView != nil) {
         [self bringSubviewToFront:_favoriteBadgeView];
     }
+    if (_remoteInputBadgeView != nil) {
+        [self bringSubviewToFront:_remoteInputBadgeView];
+    }
     [self positionSubviews];
 #endif
 
@@ -914,7 +1039,7 @@ static inline UIColor* mlAppBorderColor(void) {
 #if TARGET_OS_TV
     CGFloat maxRadius = MIN(20.0, MAX(10.0, self.bounds.size.height * 0.16f));
 #else
-    CGFloat maxRadius = MoonArcRadiusSmall;
+    CGFloat maxRadius = MoonArcThemeCornerRadius(MoonArcRadiusSmall);
 #endif
     self.layer.cornerRadius = maxRadius;
     self.focusEffect = [UIFocusHaloEffect effectWithRoundedRect:self.bounds cornerRadius:maxRadius curve:kCACornerCurveContinuous];
@@ -956,8 +1081,12 @@ static inline UIColor* mlAppBorderColor(void) {
         CGFloat labelH = MIN(measuredH, floor(frameSize.height * (ax ? 0.74 : 0.56)));
         CGFloat labelY = frameSize.height - pad - labelH;
         _appLabel.frame = CGRectMake(pad, labelY, maxW, labelH);
-        BOOL hasTopBadges = (_appOverlay != nil) || (_favoriteBadgeView != nil && !_favoriteBadgeView.hidden);
+        BOOL hasTopBadges = (_appOverlay != nil) || (_favoriteBadgeView != nil && !_favoriteBadgeView.hidden) ||
+            (_remoteInputBadgeView != nil && !_remoteInputBadgeView.hidden);
         CGFloat iconTop = hasTopBadges ? 32.0 : 12.0;
+        if (_remoteInputBadgeView != nil && !_remoteInputBadgeView.hidden) {
+            iconTop = 36.0;
+        }
         iconTop = MIN(iconTop, MAX(12.0, labelY - 8.0 - 24.0));
         if (_derivedIconView != nil) {
             CGFloat available = MAX(24.0, labelY - 8.0 - iconTop);
@@ -1015,6 +1144,25 @@ static inline UIColor* mlAppBorderColor(void) {
         _favoriteIconView.frame = CGRectMake(5.0, 5.0, 12.0, 12.0);
         if (_favoriteBadgeView.superview == self) {
             [self bringSubviewToFront:_favoriteBadgeView];
+        }
+    }
+    if (_remoteInputBadgeView != nil) {
+        BOOL hasFavorite = _favoriteBadgeView != nil && !_favoriteBadgeView.hidden;
+        CGFloat badgeH = 20.0;
+        CGFloat iconSize = 10.0;
+        CGFloat pad = 6.0;
+        CGFloat gap = 3.0;
+        CGSize textSize = [_remoteInputBadgeLabel sizeThatFits:CGSizeMake(MAX(20.0, frameSize.width - 16.0 - pad * 2.0 - iconSize - gap), badgeH)];
+        CGFloat maxW = MAX(42.0, frameSize.width - 16.0);
+        CGFloat badgeW = MIN(maxW, ceil(pad + iconSize + gap + textSize.width + pad));
+        CGFloat badgeY = hasFavorite ? 34.0 : 8.0;
+        _remoteInputBadgeView.frame = CGRectMake(8.0, badgeY, badgeW, badgeH);
+        _remoteInputBadgeView.layer.cornerRadius = badgeH / 2.0;
+        _remoteInputBadgeIconView.frame = CGRectMake(pad, floor((badgeH - iconSize) / 2.0), iconSize, iconSize);
+        CGFloat labelW = MAX(0.0, badgeW - pad - iconSize - gap - pad);
+        _remoteInputBadgeLabel.frame = CGRectMake(pad + iconSize + gap, 0.0, labelW, badgeH);
+        if (_remoteInputBadgeView.superview == self) {
+            [self bringSubviewToFront:_remoteInputBadgeView];
         }
     }
 #endif

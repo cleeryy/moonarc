@@ -15,18 +15,51 @@
 #import "TemporaryHost.h"
 
 #include "Limelight.h"
+#import <CommonCrypto/CommonDigest.h>
+
+NSString* MoonArcApolloOTPAuthHash(NSString* pin, NSString* saltHex, NSString* passphrase) {
+    if (pin.length == 0 || saltHex.length == 0 || passphrase.length == 0) return nil;
+    NSString* input = [NSString stringWithFormat:@"%@%@%@", pin, saltHex, passphrase];
+    NSData* data = [input dataUsingEncoding:NSUTF8StringEncoding];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+    NSMutableString* hex = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
+    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) {
+        [hex appendFormat:@"%02X", digest[i]];
+    }
+    return [hex copy];
+}
 
 @implementation PairManager {
     HttpManager* _httpManager;
     NSData* _clientCert;
     id<PairCallback> _callback;
+    NSString* _presetPIN;
+    NSString* _otpPassphrase;
 }
 
 - (id) initWithManager:(HttpManager*)httpManager clientCert:(NSData*)clientCert callback:(id<PairCallback>)callback {
+    return [self initWithManager:httpManager clientCert:clientCert callback:callback pin:nil];
+}
+
+- (id) initWithManager:(HttpManager*)httpManager
+            clientCert:(NSData*)clientCert
+              callback:(id<PairCallback>)callback
+                   pin:(NSString*)pin {
+    return [self initWithManager:httpManager clientCert:clientCert callback:callback pin:pin passphrase:nil];
+}
+
+- (id) initWithManager:(HttpManager*)httpManager
+            clientCert:(NSData*)clientCert
+              callback:(id<PairCallback>)callback
+                   pin:(NSString*)pin
+            passphrase:(NSString*)passphrase {
     self = [super init];
     _httpManager = httpManager;
     _clientCert = clientCert;
     _callback = callback;
+    _presetPIN = [pin copy];
+    _otpPassphrase = [passphrase copy];
     return self;
 }
 
@@ -38,7 +71,7 @@
 
 - (void) main {
     // We have to call startPairing before calling any other _callback functions
-    NSString* PIN = [self generatePIN];
+    NSString* PIN = _presetPIN.length > 0 ? _presetPIN : [self generatePIN];
     [_callback startPairing:PIN];
     if (PIN == nil) {
         [_callback pairFailed:@"Failed to generate PIN"];
@@ -109,7 +142,9 @@
     if (self.isCancelled) {
         return;
     }
-    [self notifyStatus:MoonArcLocalized(@"Waiting for PIN to be entered on the PC…")];
+    [self notifyStatus:_otpPassphrase.length > 0
+        ? MoonArcLocalized(@"Pairing with one-time code…")
+        : MoonArcLocalized(@"Waiting for PIN to be entered on the PC…")];
     
     // Start a background task to help prevent the app from being killed
     // while pairing is in progress.
@@ -209,6 +244,23 @@
 
         NSString* path = req->path != NULL ? [NSString stringWithUTF8String:req->path] : nil;
         NSString* query = req->query != NULL ? [NSString stringWithUTF8String:req->query] : nil;
+        // A23.4 — Apollo OTP pairing: include the otpauth hash in the initial
+        // getservercert request so the host can validate the one-time code
+        // without waiting for interactive PIN entry.
+        if (_otpPassphrase.length > 0 && _presetPIN.length > 0 &&
+            [path isEqualToString:@"/pair"] && [query containsString:@"phrase=getservercert"]) {
+            NSString* saltHex = nil;
+            for (NSString* pair in [query componentsSeparatedByString:@"&"]) {
+                if ([pair hasPrefix:@"salt="]) {
+                    saltHex = [pair substringFromIndex:5];
+                    break;
+                }
+            }
+            NSString* authHash = MoonArcApolloOTPAuthHash(_presetPIN, saltHex, _otpPassphrase);
+            if (authHash.length > 0) {
+                query = [query stringByAppendingFormat:@"&otpauth=%@", authHash];
+            }
+        }
         NSData* postBody = req->postBody != NULL ? [NSData dataWithBytes:req->postBody length:req->postBodyLength] : nil;
         NSString* contentType = req->contentType != NULL ? [NSString stringWithUTF8String:req->contentType] : nil;
         BOOL useHttps = req->useHttps;

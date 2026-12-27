@@ -10,6 +10,7 @@
 
 @class ControllerSupport;
 @class StreamConfiguration;
+@class MoonArcOSCLayout;
 
 @interface OnScreenControls : NSObject
 
@@ -29,6 +30,8 @@ typedef NS_ENUM(NSInteger, OnScreenControlsLevel) {
 - (BOOL) handleTouchDownEvent:(NSSet*)touches;
 - (BOOL) handleTouchUpEvent:(NSSet*)touches;
 - (BOOL) handleTouchMovedEvent:(NSSet*)touches;
+// A24.2 — true when a point in StreamView coordinates lies on a visible control.
+- (BOOL) isPointOnVisibleControl:(CGPoint)point;
 - (void) setLevel:(OnScreenControlsLevel)level;
 - (OnScreenControlsLevel) getLevel;
 - (void) show;
@@ -38,6 +41,10 @@ typedef NS_ENUM(NSInteger, OnScreenControlsLevel) {
 - (NSArray<CALayer*>*)visibleControlLayers;
 - (CGFloat)appliedTouchOpacity;
 - (CGFloat)appliedTouchScale;
+// A25.3 — effective layout and applied frames (defaults when no override).
+- (BOOL)hasCustomLayout;
+- (MoonArcOSCLayout*)effectiveLayout;
+- (CGRect)frameForControlID:(NSString*)controlID;
 #endif
 
 @end

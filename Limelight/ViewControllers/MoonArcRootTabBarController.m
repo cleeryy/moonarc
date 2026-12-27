@@ -27,6 +27,37 @@ static BOOL tabIsPreviewOrSelftestEnvironment(void) {
     return [NSProcessInfo.processInfo.environment[@"SHADOW_SELFTEST"] length] > 0;
 }
 
+BOOL MoonArcTabBarSidebarAvailable(void) {
+#if TARGET_OS_TV
+    return NO;
+#else
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000
+    if (@available(iOS 18.0, *)) {
+        return YES;
+    }
+#endif
+    return NO;
+#endif
+}
+
+MoonArcTabBarPresentationMode MoonArcPreferredTabBarModeForIdiom(UIUserInterfaceIdiom idiom) {
+    return idiom == UIUserInterfaceIdiomPad
+        ? MoonArcTabBarPresentationModeSidebar
+        : MoonArcTabBarPresentationModeTabBar;
+}
+
+MoonArcTabBarPresentationMode MoonArcPreferredTabBarModeForIdiomWithSidebarSupport(UIUserInterfaceIdiom idiom, BOOL sidebarSupported) {
+#if TARGET_OS_TV
+    (void)idiom; (void)sidebarSupported;
+    return MoonArcTabBarPresentationModeTabBar;
+#else
+    if (!sidebarSupported) {
+        return MoonArcTabBarPresentationModeTabBar;
+    }
+    return MoonArcPreferredTabBarModeForIdiom(idiom);
+#endif
+}
+
 @interface MoonArcRootTabBarController ()
 - (void)openHostAppsForHost:(TemporaryHost*)host focusedApp:(TemporaryApp*)app;
 - (void)launchAppForHost:(TemporaryHost*)host app:(TemporaryApp*)app;
@@ -42,13 +73,19 @@ static BOOL tabIsPreviewOrSelftestEnvironment(void) {
     [super viewDidLoad];
     self.delegate = self;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
-    // Keep the classic bottom tab bar on iPad for now; A21.4 adapts it to a sidebar.
-#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000
+    [self configureTabsIfNeeded];
+    // A21.4 — Native iPadOS sidebar on iPad (iOS 18+), classic tab bar on
+    // iPhone and on older systems. Applied after assigning the tabs.
+#if !TARGET_OS_TV && __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000
     if (@available(iOS 18.0, *)) {
-        self.mode = UITabBarControllerModeTabBar;
+        UIUserInterfaceIdiom idiom = UIDevice.currentDevice.userInterfaceIdiom;
+        MoonArcTabBarPresentationMode preferred =
+            MoonArcPreferredTabBarModeForIdiomWithSidebarSupport(idiom, MoonArcTabBarSidebarAvailable());
+        self.mode = (preferred == MoonArcTabBarPresentationModeSidebar)
+            ? UITabBarControllerModeTabSidebar
+            : UITabBarControllerModeTabBar;
     }
 #endif
-    [self configureTabsIfNeeded];
     [self refreshLocalization];
     [self refreshTabBarAppearance];
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -70,6 +107,10 @@ static BOOL tabIsPreviewOrSelftestEnvironment(void) {
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(favoritesDataDidChange:)
                                                  name:MoonArcCloudSyncDidApplyNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(themeDidChange:)
+                                                 name:MoonArcThemeDidChangeNotification
                                                object:nil];
 }
 
@@ -149,9 +190,11 @@ static BOOL tabIsPreviewOrSelftestEnvironment(void) {
                                               selectedImage:[UIImage systemImageNamed:@"desktopcomputer"]];
     pcsNav.tabBarItem.accessibilityIdentifier = @"tabPCs";
 
+    NSString* favSymbol = MoonArcCoquetteThemeEnabled() ? @"heart" : @"star";
+    NSString* favSelectedSymbol = MoonArcCoquetteThemeEnabled() ? @"heart.fill" : @"star.fill";
     favNav.tabBarItem = [[UITabBarItem alloc] initWithTitle:MoonArcLocalized(@"Favorites")
-                                                      image:[UIImage systemImageNamed:@"star"]
-                                              selectedImage:[UIImage systemImageNamed:@"star.fill"]];
+                                                      image:[UIImage systemImageNamed:favSymbol]
+                                              selectedImage:[UIImage systemImageNamed:favSelectedSymbol]];
     favNav.tabBarItem.accessibilityIdentifier = @"tabFavorites";
 
     settingsNav.tabBarItem = [[UITabBarItem alloc] initWithTitle:MoonArcLocalized(@"Settings")
@@ -180,6 +223,8 @@ static BOOL tabIsPreviewOrSelftestEnvironment(void) {
 }
 
 - (void)refreshTabBarAppearance {
+    // A21.4 — also drives the selection tint in iPad sidebar mode.
+    self.view.tintColor = MoonArcColorForToken(MoonArcColorTokenAccent);
     UITabBar* bar = self.tabBar;
     if (bar == nil) return;
     bar.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
@@ -190,8 +235,8 @@ static BOOL tabIsPreviewOrSelftestEnvironment(void) {
     UITabBarAppearance* appearance = [[UITabBarAppearance alloc] init];
     [appearance configureWithDefaultBackground];
     appearance.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
-    appearance.backgroundColor = [MoonArcColorForToken(MoonArcColorTokenBackground) colorWithAlphaComponent:0.80f];
-    appearance.shadowColor = [MoonArcColorForToken(MoonArcColorTokenSeparator) colorWithAlphaComponent:0.70f];
+    appearance.backgroundColor = [MoonArcColorForToken(MoonArcColorTokenBackground) colorWithAlphaComponent:(MoonArcCoquetteThemeEnabled() ? 0.88f : 0.80f)];
+    appearance.shadowColor = [MoonArcColorForToken(MoonArcColorTokenSeparator) colorWithAlphaComponent:(MoonArcCoquetteThemeEnabled() ? 0.55f : 0.70f)];
 
     UIColor* normalColor = MoonArcColorForToken(MoonArcColorTokenSecondaryLabel);
     UIColor* selectedColor = MoonArcColorForToken(MoonArcColorTokenAccent);
@@ -242,6 +287,47 @@ static BOOL tabIsPreviewOrSelftestEnvironment(void) {
 
 - (void)contentSizeDidChange:(NSNotification*)notification {
     [self refreshTabBarAppearance];
+}
+
+- (void)themeDidChange:(NSNotification*)notification {
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        MoonArcRootTabBarController* strong = weakSelf;
+        if (strong == nil || !strong.isViewLoaded) return;
+        [strong configureTabItems];
+        [strong refreshLocalization];
+        [strong refreshTabBarAppearance];
+        for (UINavigationController* nav in @[strong.pcsNavigationController, strong.favoritesNavigationController, strong.settingsNavigationController]) {
+            if (nav == nil) continue;
+            [SettingsViewController styleNavigationController:nav];
+            [nav.navigationBar setNeedsLayout];
+            [nav.view setNeedsDisplay];
+        }
+        MainFrameViewController* main = [strong mainFrameViewController];
+        if (main != nil) {
+            [main refreshThemeAppearance];
+        }
+        MoonArcFavoritesViewController* fav = [strong favoritesViewController];
+        if (fav != nil) {
+            [fav reloadFromPreferences];
+        }
+        UIViewController* settingsRoot = strong.settingsNavigationController.viewControllers.firstObject;
+        if (settingsRoot != nil && settingsRoot.isViewLoaded) {
+            SEL refreshSelector = NSSelectorFromString(@"maUpdateDynamicAppearance");
+            if ([settingsRoot respondsToSelector:refreshSelector]) {
+                #pragma clang diagnostic push
+                #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+                [settingsRoot performSelector:refreshSelector];
+                #pragma clang diagnostic pop
+            } else if ([settingsRoot isKindOfClass:[UITableViewController class]]) {
+                UITableViewController* tableVC = (UITableViewController*)settingsRoot;
+                tableVC.tableView.backgroundColor = MoonArcColorForToken(MoonArcColorTokenBackground);
+                [tableVC.tableView reloadData];
+            }
+            [settingsRoot.view setNeedsDisplay];
+        }
+        [strong.view setNeedsDisplay];
+    });
 }
 
 - (void)favoritesDataDidChange:(NSNotification*)notification {

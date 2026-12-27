@@ -19,8 +19,8 @@ NSString* const MoonArcCloudSyncDidChangeNotification = @"MoonArcCloudSyncDidCha
 NSString* const MoonArcCloudSyncDidApplyNotification = @"MoonArcCloudSyncDidApply";
 NSString* const MoonArcCloudSyncEnabledKey = @"MoonArcCloudSyncEnabled";
 NSString* const MoonArcCloudSyncSnapshotKey = @"moonarc.snapshot.v1";
-NSString* const MoonArcHandoffActivityTypeViewHost = @"org.moonarc.view-host";
-NSString* const MoonArcHandoffActivityTypeStreamApp = @"org.moonarc.stream-app";
+NSString* const MoonArcHandoffActivityTypeViewHost = @"org.moonarc.moonarc.view-host";
+NSString* const MoonArcHandoffActivityTypeStreamApp = @"org.moonarc.moonarc.stream-app";
 
 static NSString* const kLocalSnapshotDefaultsKey = @"MoonArcCloudSyncLocalSnapshot";
 static NSString* const kLastSyncedDefaultsKey = @"MoonArcCloudSyncLastSynced";
@@ -185,6 +185,25 @@ static NSArray<NSString*>* MoonArcSyncPrefKeys(void) {
         @"MoonArcIPhoneGyroFallback",
         @"MoonArcUseVirtualDisplay",
         @"MoonArcResolutionScale",
+        MoonArcFractionalRefreshKey,
+        @"MoonArcOSCLayoutStore",
+        @"MoonArcTouchSensitivityX",
+        @"MoonArcTouchSensitivityY",
+        @"MoonArcTouchAutoCenter",
+        @"MoonArcGesture3FingerKeyboard",
+        @"MoonArcGesture4FingerFullKeyboard",
+        @"MoonArcGesture5FingerMenu",
+        @"MoonArcAbsoluteMouseMode",
+        @"MoonArcControllerMouseMode",
+        @"MoonArcSendTextCommitEnabled",
+        @"MoonArcKeyboardShortcuts",
+        @"MoonArcSettingsProfiles",
+        @"MoonArcActiveProfileID",
+        @"MoonArcStreamPresets",
+        @"MoonArcQuickMenuFloatingButton",
+        @"MoonArcQuickMenuFiveFinger",
+        @"MoonArcQuickMenuControllerHold",
+        MoonArcThemeModeKey,
     ];
 }
 
@@ -599,6 +618,10 @@ static NSNumber* MoonArcSyncEntryNumber(NSDictionary* entries, NSString* key, do
 + (BOOL)cloudSyncEnabled {
     id value = [[NSUserDefaults standardUserDefaults] objectForKey:MoonArcCloudSyncEnabledKey];
     return value == nil ? YES : [value boolValue];
+}
+
++ (BOOL)syncsPreferenceKey:(NSString*)key {
+    return key.length > 0 && [MoonArcSyncPrefKeys() containsObject:key];
 }
 
 + (void)setCloudSyncEnabled:(BOOL)enabled {
@@ -1158,6 +1181,7 @@ static NSNumber* MoonArcSyncEntryNumber(NSDictionary* entries, NSString* key, do
 
     // Preference keys.
     NSDictionary* mergedPrefs = merged[@"prefs"];
+    BOOL themeChanged = NO;
     for (NSString* key in mergedPrefs) {
         NSDictionary* entry = mergedPrefs[key];
         id value = entry[@"value"];
@@ -1168,6 +1192,12 @@ static NSNumber* MoonArcSyncEntryNumber(NSDictionary* entries, NSString* key, do
         if ([key isEqualToString:@"MoonArcLanguage"] && newValue != nil) {
             if (![newValue isKindOfClass:[NSString class]] ||
                 !([newValue isEqualToString:@"system"] || [newValue isEqualToString:@"en"] || [newValue isEqualToString:@"fr"])) {
+                continue;
+            }
+        }
+        if ([key isEqualToString:MoonArcThemeModeKey] && newValue != nil) {
+            if (![newValue isKindOfClass:[NSNumber class]] ||
+                !([newValue integerValue] == MoonArcThemeModeCoquette || [newValue integerValue] == MoonArcThemeModeMonochrome)) {
                 continue;
             }
         }
@@ -1183,6 +1213,9 @@ static NSNumber* MoonArcSyncEntryNumber(NSDictionary* entries, NSString* key, do
         prefsChanged = YES;
         if ([key isEqualToString:@"MoonArcLanguage"]) {
             languageChanged = YES;
+        }
+        if ([key isEqualToString:MoonArcThemeModeKey]) {
+            themeChanged = YES;
         }
     }
 
@@ -1275,6 +1308,9 @@ static NSNumber* MoonArcSyncEntryNumber(NSDictionary* entries, NSString* key, do
     }
     if (languageChanged) {
         [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcLanguageDidChangeNotification object:nil];
+    }
+    if (themeChanged) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcThemeDidChangeNotification object:nil];
     }
     [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcCloudSyncDidChangeNotification object:self];
     return YES;

@@ -59,6 +59,20 @@ FOUNDATION_EXPORT UIFontWeight MoonArcBaseFontWeightForStyle(MoonArcTextStyle st
 FOUNDATION_EXPORT UIFontTextStyle MoonArcUIFontTextStyleForStyle(MoonArcTextStyle style);
 FOUNDATION_EXPORT NSString* MoonArcTextStyleName(MoonArcTextStyle style);
 
+// A30 — Theme system: Coquette (default, cute pastel) or Monochrome (classic).
+typedef NS_ENUM(NSInteger, MoonArcThemeMode) {
+    MoonArcThemeModeCoquette = 0,
+    MoonArcThemeModeMonochrome = 1
+};
+FOUNDATION_EXPORT NSString* const MoonArcThemeDidChangeNotification;
+FOUNDATION_EXPORT NSString* const MoonArcThemeModeKey;
+FOUNDATION_EXPORT MoonArcThemeMode MoonArcThemeModeValue(void);
+FOUNDATION_EXPORT void MoonArcSetThemeMode(MoonArcThemeMode mode);
+FOUNDATION_EXPORT BOOL MoonArcCoquetteThemeEnabled(void);
+FOUNDATION_EXPORT BOOL MoonArcThemeForcedMonochromeForSelftest(void);
+FOUNDATION_EXPORT CGFloat MoonArcThemeRadiusScale(void);
+FOUNDATION_EXPORT CGFloat MoonArcThemeCornerRadius(CGFloat baseRadius);
+
 FOUNDATION_EXPORT UIColor* MoonArcColorForToken(MoonArcColorToken token);
 FOUNDATION_EXPORT UIColor* MoonArcColorForTokenInTraitCollection(MoonArcColorToken token, UITraitCollection* traits);
 FOUNDATION_EXPORT CGFloat MoonArcColorGrayValueForToken(MoonArcColorToken token);
@@ -175,6 +189,55 @@ FOUNDATION_EXPORT BOOL MoonArcExternalDisplayConnected(void);
 FOUNDATION_EXPORT NSString* MoonArcExternalDisplayStatusText(void);
 FOUNDATION_EXPORT BOOL MoonArcShouldUseExternalDisplay(BOOL preferExternal, BOOL externalConnected);
 
+// A24.4 — external display video geometry and automatic video settings.
+// width/height are in points; scale is the native scale (pixels = points * scale).
+typedef struct {
+    CGFloat width;
+    CGFloat height;
+    CGFloat scale;
+    NSInteger maximumFramesPerSecond;
+} MoonArcExternalDisplayGeometry;
+
+typedef struct {
+    int width;
+    int height;
+    int fps;
+    BOOL fractional;
+    BOOL usedExternal;
+} MoonArcResolvedVideoSettings;
+
+FOUNDATION_EXPORT MoonArcExternalDisplayGeometry MoonArcExternalDisplayGeometryMake(CGFloat width,
+                                                                                   CGFloat height,
+                                                                                   CGFloat scale,
+                                                                                   NSInteger maximumFramesPerSecond);
+FOUNDATION_EXPORT MoonArcExternalDisplayGeometry MoonArcDisplayGeometryForScreen(UIScreen* screen);
+FOUNDATION_EXPORT MoonArcExternalDisplayGeometry MoonArcMainDisplayGeometryForWindow(UIWindow* window);
+FOUNDATION_EXPORT MoonArcExternalDisplayGeometry MoonArcCurrentExternalDisplayGeometry(void);
+FOUNDATION_EXPORT NSString* MoonArcExternalDisplayName(void);
+// Validation-only external screen injection (simulator has no real external UIScreen).
+FOUNDATION_EXPORT BOOL MoonArcExternalDisplayTestOverrideActive(void);
+FOUNDATION_EXPORT void MoonArcSetExternalDisplayTestOverride(CGFloat width,
+                                                             CGFloat height,
+                                                             CGFloat scale,
+                                                             NSInteger maximumFramesPerSecond,
+                                                             NSString* name);
+FOUNDATION_EXPORT void MoonArcClearExternalDisplayTestOverride(void);
+FOUNDATION_EXPORT CGSize MoonArcAutoResolutionForExternalGeometry(MoonArcExternalDisplayGeometry geometry);
+FOUNDATION_EXPORT int MoonArcAutoFrameRateForExternalDisplay(int requestedFPS,
+                                                              BOOL fractional,
+                                                              NSInteger maximumFramesPerSecond,
+                                                              BOOL* outFractional);
+FOUNDATION_EXPORT MoonArcResolvedVideoSettings MoonArcResolveStreamVideoSettings(MoonArcExternalDisplayGeometry externalGeometry,
+                                                                                  BOOL externalAvailable,
+                                                                                  MoonArcExternalDisplayGeometry mainGeometry,
+                                                                                  BOOL preferExternal,
+                                                                                  BOOL inputOnly,
+                                                                                  int resolutionMode,
+                                                                                  int requestedWidth,
+                                                                                  int requestedHeight,
+                                                                                  int requestedFPS,
+                                                                                  BOOL requestedFractional);
+
 // A23.1: Apollo virtual display & resolution scale.
 // Global preferences (no per-host override is persisted; hostOverrides is
 // supported by the pure decision helper for tests/future use). Virtual Display
@@ -196,6 +259,27 @@ FOUNDATION_EXPORT NSString* MoonArcVirtualDisplayStatusText(void);
 // Validation-only injection used by SHADOW_SELFTEST=virtualdisplay (nil clears).
 FOUNDATION_EXPORT void MoonArcSetVirtualDisplayHostsOverride(NSArray* hosts);
 
+// A24.1 — custom and fractional (59.94 Hz NTSC) refresh rates.
+// Core Data keeps the nominal integer rate (60 for 59.94 Hz) while the
+// MoonArcFractionalRefresh preference tells launch/HUD code to request the
+// fractional rate (59.94 Hz, mode=59940 milli-fps).
+FOUNDATION_EXPORT NSString* const MoonArcFractionalRefreshKey;
+FOUNDATION_EXPORT BOOL MoonArcFractionalRefreshEnabled(void);
+FOUNDATION_EXPORT void MoonArcSetFractionalRefreshEnabled(BOOL enabled);
+FOUNDATION_EXPORT NSString* MoonArcRefreshRateLabel(NSInteger fps, BOOL fractional);
+FOUNDATION_EXPORT int MoonArcEffectiveMilliFPS(NSInteger fps, BOOL fractional);
+FOUNDATION_EXPORT int MoonArcClampFrameRateForDisplay(int requestedFPS, BOOL fractional,
+                                                      NSInteger maxRefreshRate, BOOL* outFractional);
+
+// A24.3 — Picture in Picture support decision and Now Playing metadata.
+#if !TARGET_OS_TV
+FOUNDATION_EXPORT BOOL MoonArcPictureInPictureSupported(void);
+// Validation-only override: -1 uses the system value, 0 unsupported, 1 supported.
+FOUNDATION_EXPORT void MoonArcSetPictureInPictureSupportOverride(NSInteger overrideValue);
+FOUNDATION_EXPORT BOOL MoonArcShouldOfferPictureInPicture(BOOL hasVideoLayer, BOOL supported);
+FOUNDATION_EXPORT NSDictionary* MoonArcPictureInPictureNowPlayingInfo(NSString* appName, NSString* hostName);
+#endif
+
 @interface MoonArcPauseMenuView : UIView
 @property (nonatomic, copy) void (^onResume)(void);
 @property (nonatomic, copy) void (^onDisconnect)(void);
@@ -204,14 +288,25 @@ FOUNDATION_EXPORT void MoonArcSetVirtualDisplayHostsOverride(NSArray* hosts);
 // A23.2 — Apollo clipboard sync actions.
 @property (nonatomic, copy) void (^onSendClipboard)(void);
 @property (nonatomic, copy) void (^onFetchClipboard)(void);
+// A24.3 — Picture in Picture observer action.
+@property (nonatomic, copy) void (^onPictureInPicture)(void);
+// A23.6 — Apollo Server Commands action (shown only when available).
+@property (nonatomic, copy) void (^onServerCommands)(void);
+@property (nonatomic, assign, readonly) BOOL pictureInPictureAvailable;
+@property (nonatomic, assign, readonly) BOOL pictureInPictureActive;
+@property (nonatomic, assign, readonly) BOOL serverCommandsAvailable;
 @property (nonatomic, assign, readonly) BOOL isVisible;
 @property (nonatomic, assign, readonly, getter=isClipboardBusy) BOOL clipboardBusy;
 @property (nonatomic, copy, readonly) NSString* titleText;
 - (void)showInView:(UIView*)view title:(NSString*)title;
 - (void)hide;
 - (void)setClipboardBusy:(BOOL)busy;
+- (void)setPictureInPictureAvailable:(BOOL)available active:(BOOL)active;
+- (void)setServerCommandsAvailable:(BOOL)available;
 - (NSArray<UIButton*>*)actionButtons;
 - (NSArray<UIButton*>*)clipboardButtons;
+- (UIButton*)pictureInPictureButton;
+- (UIButton*)serverCommandsButton;
 @end
 
 @interface MoonArcDiagnostics : NSObject

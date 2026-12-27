@@ -5,9 +5,4 @@
 .DS_Store
 Build
 DerivedData
-build/
-build.log
 libs/
-selftest-results/
-.opencode/
-*.xcuserstate

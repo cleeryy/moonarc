@@ -34,8 +34,8 @@ RESULTS_DIR="${RESULTS_DIR:-./selftest-results}"
 
 MODES=(
     main settings landscape connect hosts controller accessibility
-    addpc pairing discovery apps favorites streaming theme responsive
-    i18n onboarding devices sync perf lightmode keyboard network navigation haptics sticks virtualdisplay apollo clipboard adaptivebitrate snapshots
+    addpc pairing discovery apps favorites streaming theme responsive ipad
+    i18n onboarding devices sync perf lightmode keyboard network navigation haptics sticks virtualdisplay apollo remoteinput clipboard adaptivebitrate displayfeatures externaldisplay oscinput shortcuts absolutemouse controllerdebug textcommit profiles presets poststream quickmenu perflogs appshortcuts coquette servercmds snapshots
 )
 
 shquote() {
@@ -65,7 +65,10 @@ echo "[run_selftests] host=$MAC_HOST udid=$UDID results=$RESULTS_DIR" >&2
 
 if ! ssh -o BatchMode=yes -o ConnectTimeout=10 "$MAC_HOST" "${REMOTE_ENV}bash -s" > "$TAR_FILE" <<'REMOTE'
 set -u
-: "${UDID:=993551E3-CAA2-4EEB-BD82-4FE64F2CECC9}"
+: "${UDID:=}"
+if [ -z "$UDID" ]; then
+    UDID="$(xcrun simctl list devices available | grep -E '^[[:space:]]+iPhone' | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' | head -1 || true)"
+fi
 : "${BUNDLE_ID:=com.moonlight-stream.Moonlight}"
 : "${SKIP_BUILD:=0}"
 REPO_DIR="${REPO_DIR:-$HOME/moonarc}"
@@ -138,8 +141,20 @@ results_file() {
 wait_timeout() {
     case "$1" in
         settings|devices|sync|virtualdisplay|clipboard|adaptivebitrate|sticks) echo 30 ;;
-        responsive|i18n|onboarding|perf|lightmode|keyboard|network) echo 30 ;;
+        responsive|ipad|i18n|onboarding|perf|lightmode|keyboard|network) echo 30 ;;
         apollo) echo 35 ;;
+        remoteinput) echo 45 ;;
+        displayfeatures) echo 40 ;;
+        externaldisplay) echo 50 ;;
+        oscinput) echo 55 ;;
+        shortcuts) echo 45 ;;
+        absolutemouse|controllerdebug|textcommit) echo 40 ;;
+        profiles|presets|poststream) echo 35 ;;
+        quickmenu|perflogs) echo 45 ;;
+        appshortcuts) echo 55 ;;
+        pairing) echo 55 ;;
+        coquette) echo 50 ;;
+        servercmds) echo 55 ;;
         navigation) echo 40 ;;
         haptics) echo 25 ;;
         connect|controller|discovery|apps|favorites|streaming) echo 20 ;;
@@ -157,6 +172,12 @@ run_mode() {
     xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
     if [ "$mode" = "settings" ]; then
         env SIMCTL_CHILD_SHADOW_PREVIEW_SETTINGS=1 SIMCTL_CHILD_SHADOW_SELFTEST="$mode" \
+            xcrun simctl launch "$UDID" "$BUNDLE_ID" >&2
+    elif [ "$mode" = "remoteinput" ] || [ "$mode" = "externaldisplay" ] || [ "$mode" = "servercmds" ]; then
+        # A23.5/A24.4/A23.6: the harness verifies both Coquette (non-gray tokens)
+        # and Monochrome; SHADOW_PREVIEW_COQUETTE=1 disables the selftest mono
+        # forcing so the live theme switch can be exercised.
+        env SIMCTL_CHILD_SHADOW_PREVIEW_COQUETTE=1 SIMCTL_CHILD_SHADOW_SELFTEST="$mode" \
             xcrun simctl launch "$UDID" "$BUNDLE_ID" >&2
     else
         env SIMCTL_CHILD_SHADOW_SELFTEST="$mode" \
@@ -206,6 +227,7 @@ run_mode favorites
 run_mode streaming
 run_mode theme
 run_mode responsive
+run_mode ipad
 run_mode i18n
 run_mode onboarding
 run_mode devices
@@ -225,8 +247,82 @@ run_mode haptics
 run_mode sticks
 run_mode virtualdisplay
 run_mode apollo
+run_mode remoteinput
 run_mode clipboard
 run_mode adaptivebitrate
+run_mode displayfeatures
+run_mode externaldisplay
+run_mode oscinput
+run_mode shortcuts
+run_mode absolutemouse
+run_mode controllerdebug
+run_mode textcommit
+run_mode profiles
+run_mode presets
+run_mode poststream
+run_mode quickmenu
+run_mode perflogs
+run_mode appshortcuts
+run_mode coquette
+run_mode servercmds
+
+# A21.4 — try an iPad simulator for a real sidebar capture (150_ipad_sidebar.png).
+# The phone `ipad` run above already produced the iPhone tab bar fallback; when
+# an iPad simulator is available its capture and results replace that fallback.
+IPAD_UDID="$(xcrun simctl list devices available | grep -E '^[[:space:]]+iPad' | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' | head -1 || true)"
+if [ -n "$IPAD_UDID" ]; then
+    log "ipad: trying iPad simulator $IPAD_UDID for 150_ipad_sidebar.png"
+    xcrun simctl boot "$IPAD_UDID" >/dev/null 2>&1 || true
+    if xcrun simctl bootstatus "$IPAD_UDID" -b >&2; then
+        xcrun simctl ui "$IPAD_UDID" appearance dark >&2 || log "WARN: could not set dark appearance on iPad"
+        xcrun simctl terminate "$IPAD_UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+        if xcrun simctl install "$IPAD_UDID" "$APP_PATH" >&2; then
+            IPAD_CONTAINER="$(xcrun simctl get_app_container "$IPAD_UDID" "$BUNDLE_ID" data 2>/dev/null || true)"
+            if [ -z "$IPAD_CONTAINER" ]; then
+                xcrun simctl launch "$IPAD_UDID" "$BUNDLE_ID" >&2 || true
+                sleep 2
+                xcrun simctl terminate "$IPAD_UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+                IPAD_CONTAINER="$(xcrun simctl get_app_container "$IPAD_UDID" "$BUNDLE_ID" data 2>/dev/null || true)"
+            fi
+            if [ -n "$IPAD_CONTAINER" ]; then
+                mkdir -p "$IPAD_CONTAINER/Documents/selftest"
+                rm -f "$IPAD_CONTAINER/Documents/selftest/ipad_results.txt" \
+                      "$IPAD_CONTAINER/Documents/selftest/150_ipad_sidebar.png"
+                env SIMCTL_CHILD_SHADOW_SELFTEST=ipad xcrun simctl launch "$IPAD_UDID" "$BUNDLE_ID" >&2 || true
+                iwaited=0
+                while [ "$iwaited" -lt 30 ]; do
+                    if [ -f "$IPAD_CONTAINER/Documents/selftest/ipad_results.txt" ] && \
+                       grep -q "SELFTEST_DONE" "$IPAD_CONTAINER/Documents/selftest/ipad_results.txt"; then
+                        break
+                    fi
+                    sleep 1
+                    iwaited=$((iwaited + 1))
+                done
+                sleep 2
+                xcrun simctl terminate "$IPAD_UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+                if [ -f "$IPAD_CONTAINER/Documents/selftest/ipad_results.txt" ] && \
+                   grep -q "SELFTEST_DONE" "$IPAD_CONTAINER/Documents/selftest/ipad_results.txt" && \
+                   ! grep -q "FAIL" "$IPAD_CONTAINER/Documents/selftest/ipad_results.txt" && \
+                   [ -s "$IPAD_CONTAINER/Documents/selftest/150_ipad_sidebar.png" ]; then
+                    cp "$IPAD_CONTAINER/Documents/selftest/150_ipad_sidebar.png" \
+                       "$CONTAINER/Documents/selftest/150_ipad_sidebar.png"
+                    cp "$IPAD_CONTAINER/Documents/selftest/ipad_results.txt" \
+                       "$CONTAINER/Documents/selftest/ipad_results.txt"
+                    log "ipad: captured 150_ipad_sidebar.png from iPad simulator"
+                else
+                    log "WARN: iPad sidebar capture incomplete; keeping iPhone fallback"
+                fi
+            fi
+        else
+            log "WARN: could not install app on iPad simulator; keeping iPhone fallback"
+        fi
+    else
+        log "WARN: iPad simulator did not boot; keeping iPhone fallback"
+    fi
+else
+    log "ipad: no iPad simulator available; keeping iPhone fallback capture"
+fi
+
 run_mode snapshots
 
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/moonarc-selftest-stage.XXXXXX")"

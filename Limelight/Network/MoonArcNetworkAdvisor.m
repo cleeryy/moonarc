@@ -192,7 +192,7 @@ static MoonArcCellularGeneration mnaCellularGeneration(void) {
     self = [super init];
     if (self != nil) {
         _lock = [[NSLock alloc] init];
-        _monitorQueue = dispatch_queue_create("org.moonarc.network-monitor", DISPATCH_QUEUE_SERIAL);
+        _monitorQueue = dispatch_queue_create("org.moonarc.moonarc.network-monitor", DISPATCH_QUEUE_SERIAL);
         _monitor = nw_path_monitor_create();
         if (_monitor != nil) {
             __weak typeof(self) weakSelf = self;

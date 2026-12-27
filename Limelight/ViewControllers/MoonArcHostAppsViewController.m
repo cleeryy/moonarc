@@ -18,6 +18,10 @@
 #import "LoadingFrameViewController.h"
 #import "StreamFrameViewController.h"
 #import "MoonArcNetworkAdvisor.h"
+#import "MoonArcStreamPresets.h"
+#import "MoonArcStreamSessionSummary.h"
+#import "DataManager.h"
+#import "TemporarySettings.h"
 #import "Utils.h"
 @import GameController;
 
@@ -65,6 +69,7 @@ static BOOL haIsPreviewOrSelftestEnvironment(void) {
 - (void)controllerActivate;
 - (void)controllerBack;
 - (void)updateAppFocusVisuals;
+- (void)themeDidChange:(NSNotification*)notification;
 @end
 
 @implementation MoonArcHostAppsViewController {
@@ -200,7 +205,12 @@ static BOOL haIsPreviewOrSelftestEnvironment(void) {
                                              selector:@selector(hostPreferencesDidChange:)
                                                  name:MoonArcHostPreferencesDidChangeNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(themeDidChange:)
+                                                 name:MoonArcThemeDidChangeNotification
+                                               object:nil];
 
+    [[MoonArcPostStreamToastPresenter sharedPresenter] installObservers];
     [self setupControllerSupport];
     [self configureCollectionLayoutForApps];
     [self updateGridSafeInsets];
@@ -317,6 +327,13 @@ static BOOL haIsPreviewOrSelftestEnvironment(void) {
 - (void)hostPreferencesDidChange:(NSNotification*)notification {
     dispatch_async(dispatch_get_main_queue(), ^{
         self.title = [self.host displayName] ?: self.host.name ?: @"";
+        [self reloadAppsFromHost];
+    });
+}
+
+- (void)themeDidChange:(NSNotification*)notification {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self maUpdateDynamicAppearance];
         [self reloadAppsFromHost];
     });
 }
@@ -971,6 +988,15 @@ referenceSizeForHeaderInSection:(NSInteger)section {
 - (void)appClicked:(TemporaryApp*)app view:(UIView*)view {
     Log(LOG_D, @"Clicked app: %@", app.name);
     if (app == nil) return;
+    // A23.5 — Remote Input attaches to the running app on the host, so launch
+    // it directly instead of opening the "Resume Running App" menu.
+    BOOL remoteInputApp = app.isRemoteInput || MoonArcIsRemoteInputUUID(app.uuid);
+    if (remoteInputApp) {
+        Log(LOG_I, @"Launching Remote Input session: %@", app.displayName ?: app.name);
+        [[MoonArcDiagnostics shared] log:@"Remote Input session: launch requested from host grid"];
+        [self launchStreamForApp:app];
+        return;
+    }
     if ([self findRunningApp] != nil) {
         [self appLongClicked:app view:view];
         return;
@@ -998,18 +1024,82 @@ referenceSizeForHeaderInSection:(NSInteger)section {
     [self launchStreamForApp:app];
 }
 
-- (void)appLongClicked:(TemporaryApp*)app view:(UIView*)view {
-    Log(LOG_D, @"Long clicked app: %@", app.name);
-    if (app == nil) return;
-    [self dismissAppActionMenu];
+- (BOOL)hasStreamPresetForApp:(TemporaryApp*)app {
+    if (app == nil || app.host == nil || app.id.length == 0) return NO;
+    NSString* hostKey = MoonArcStreamPresetHostKeyForHost(app.host);
+    return [MoonArcStreamPresets hasPresetForHost:hostKey app:app.id];
+}
 
-    TemporaryApp* currentApp = [self findRunningApp];
+- (void)saveStreamPresetForApp:(TemporaryApp*)app {
+    if (app == nil || app.host == nil) return;
+    TemporarySettings* settings = [[[DataManager alloc] init] getSettings];
+    NSString* hostKey = MoonArcStreamPresetHostKeyForHost(app.host);
+    BOOL ok = [MoonArcStreamPresets savePresetForHost:hostKey app:app.id appName:app.displayName fromSettings:settings];
+    if (ok) {
+        NSString* message = MoonArcLocalizedFormat(@"Stream preset saved for %@", app.displayName ?: MoonArcLocalized(@"App"));
+        [[MoonArcDiagnostics shared] log:@"Preset saved: app %@/%@ (%dx%d %d kbps)", hostKey, app.id ?: @"",
+         [settings.width intValue], [settings.height intValue], [settings.bitrate intValue]];
+        UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, message);
+    }
+}
+
+- (void)clearStreamPresetForApp:(TemporaryApp*)app {
+    if (app == nil || app.host == nil) return;
+    NSString* hostKey = MoonArcStreamPresetHostKeyForHost(app.host);
+    BOOL ok = [MoonArcStreamPresets clearPresetForHost:hostKey app:app.id];
+    if (ok) {
+        NSString* message = MoonArcLocalizedFormat(@"Stream preset cleared for %@", app.displayName ?: MoonArcLocalized(@"App"));
+        [[MoonArcDiagnostics shared] log:@"Preset cleared: app %@/%@", hostKey, app.id ?: @""];
+        UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, message);
+    }
+}
+
+- (void)confirmSaveStreamPresetForApp:(TemporaryApp*)app {
+    if (app == nil) return;
+    NSString* hostName = [self.host displayName] ?: self.host.name ?: @"";
+    NSString* message = MoonArcLocalizedFormat(@"Save the current video and audio settings as a preset for %@ on %@? It only applies when launching this app.", app.displayName ?: MoonArcLocalized(@"App"), hostName);
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:MoonArcLocalized(@"Save Stream Preset?")
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    alert.view.accessibilityIdentifier = @"saveStreamPresetConfirm";
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"Save") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        [weakSelf saveStreamPresetForApp:app];
+    }]];
+    [self presentViewController:alert animated:MoonArcAnimationsEnabled() completion:nil];
+}
+
+- (void)confirmClearStreamPresetForApp:(TemporaryApp*)app {
+    if (app == nil) return;
+    NSString* message = MoonArcLocalizedFormat(@"Remove the saved stream preset for %@? The host preset and global settings stay unchanged.", app.displayName ?: MoonArcLocalized(@"App"));
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:MoonArcLocalized(@"Clear Stream Preset?")
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    alert.view.accessibilityIdentifier = @"clearStreamPresetConfirm";
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"Clear") style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+        [weakSelf clearStreamPresetForApp:app];
+    }]];
+    [self presentViewController:alert animated:MoonArcAnimationsEnabled() completion:nil];
+}
+
+- (NSArray<NSDictionary*>*)appMenuActionsForApp:(TemporaryApp*)app message:(NSString**)messageOut {
+    if (app == nil) return @[];
+    // A23.5 — Remote Input always launches its own input-only session and
+    // attaches to whatever app is running on the host.
+    BOOL remoteInputApp = app.isRemoteInput || MoonArcIsRemoteInputUUID(app.uuid);
+    TemporaryApp* currentApp = remoteInputApp ? nil : [self findRunningApp];
     NSString* message;
-    if (currentApp == nil || [app.id isEqualToString:currentApp.id]) {
+    if (remoteInputApp) {
+        message = app.hidden ? MoonArcLocalized(@"Hidden") : @"";
+    } else if (currentApp == nil || [app.id isEqualToString:currentApp.id]) {
         message = app.hidden ? MoonArcLocalized(@"Hidden") : @"";
     } else {
-        message = MoonArcLocalizedFormat(@"%@ is currently running", currentApp.name);
+        message = MoonArcLocalizedFormat(@"%@ is currently running", currentApp.displayName ?: currentApp.name);
     }
+    if (messageOut != NULL) *messageOut = message;
 
     __weak typeof(self) weakSelf = self;
     NSMutableArray<NSDictionary*>* actions = [NSMutableArray array];
@@ -1023,7 +1113,11 @@ referenceSizeForHeaderInSection:(NSInteger)section {
         MoonArcHostAppsViewController* s = weakSelf;
         if (s == nil) return;
         [s dismissAppActionMenu];
-        if (currentApp != nil) {
+        if (remoteInputApp) {
+            Log(LOG_I, @"Launching Remote Input session: %@", app.displayName ?: app.name);
+            [[MoonArcDiagnostics shared] log:@"Remote Input session: launch requested from action menu"];
+            [s launchStreamForApp:app];
+        } else if (currentApp != nil) {
             Log(LOG_I, @"Resuming application: %@", currentApp.name);
             [s launchStreamForApp:currentApp];
         } else {
@@ -1083,6 +1177,31 @@ referenceSizeForHeaderInSection:(NSInteger)section {
         }
     }
 
+    // A26.2 — per-app stream preset actions.
+    addAction(MoonArcLocalized(@"Save Stream Preset"), YES, ^{
+        MoonArcHostAppsViewController* s = weakSelf;
+        if (s == nil) return;
+        [s dismissAppActionMenu];
+        [s confirmSaveStreamPresetForApp:app];
+    });
+    addAction(MoonArcLocalized(@"Clear Stream Preset"), [self hasStreamPresetForApp:app], ^{
+        MoonArcHostAppsViewController* s = weakSelf;
+        if (s == nil) return;
+        [s dismissAppActionMenu];
+        [s confirmClearStreamPresetForApp:app];
+    });
+    return [actions copy];
+}
+
+- (void)appLongClicked:(TemporaryApp*)app view:(UIView*)view {
+    Log(LOG_D, @"Long clicked app: %@", app.name);
+    if (app == nil) return;
+    [self dismissAppActionMenu];
+
+    NSString* message = @"";
+    NSArray<NSDictionary*>* actions = [self appMenuActionsForApp:app message:&message];
+    __weak typeof(self) weakSelf = self;
+
     if (MoonArcControllerAvailable()) {
         NSMutableArray<NSDictionary*>* menuActions = [actions mutableCopy];
         [menuActions addObject:@{@"title": MoonArcLocalized(@"Cancel"), @"enabled": @YES, @"handler": [^{
@@ -1095,11 +1214,11 @@ referenceSizeForHeaderInSection:(NSInteger)section {
             if (s != nil) [s dismissAppActionMenu];
         };
         _appActionMenu = menu;
-        [menu showInView:(self.navigationController.view ?: self.view) title:app.name message:message actions:menuActions];
+        [menu showInView:(self.navigationController.view ?: self.view) title:app.displayName ?: app.name message:message actions:menuActions];
         return;
     }
 
-    UIAlertController* alertController = [UIAlertController alertControllerWithTitle:app.name message:message preferredStyle:UIAlertControllerStyleActionSheet];
+    UIAlertController* alertController = [UIAlertController alertControllerWithTitle:app.displayName ?: app.name message:message preferredStyle:UIAlertControllerStyleActionSheet];
     for (NSDictionary* action in actions) {
         UIAlertAction* alertAction = [UIAlertAction actionWithTitle:action[@"title"] style:UIAlertActionStyleDefault handler:^(UIAlertAction* a) {
             (void)a;

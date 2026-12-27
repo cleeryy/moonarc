@@ -24,6 +24,8 @@ static NSString* TAG_STATUS_MESSAGE = @"status_message";
 - (void) populateWithData:(NSData*)data;
 - (void) parseData;
 - (NSString*) getStringTag:(NSString*)tag;
+// A23.6 — all values for repeated tags, in document order (e.g. <ServerCommand>).
+- (NSArray<NSString*>*) getStringTags:(NSString*)tag;
 - (BOOL) getIntTag:(NSString *)tag value:(NSInteger*)value;
 - (BOOL) isStatusOk;
 

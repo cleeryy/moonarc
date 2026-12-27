@@ -14,6 +14,19 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// A21.4 — iPad native sidebar mode decision (pure, testable).
+typedef NS_ENUM(NSInteger, MoonArcTabBarPresentationMode) {
+    MoonArcTabBarPresentationModeTabBar = 0,
+    MoonArcTabBarPresentationModeSidebar = 1
+};
+
+/// YES on iOS 18+ where UITabBarController supports sidebar mode (never on tvOS).
+FOUNDATION_EXPORT BOOL MoonArcTabBarSidebarAvailable(void);
+/// Preferred presentation mode for a given idiom (Pad -> sidebar, others -> tab bar).
+FOUNDATION_EXPORT MoonArcTabBarPresentationMode MoonArcPreferredTabBarModeForIdiom(UIUserInterfaceIdiom idiom);
+/// Same, with an explicit runtime availability flag (iOS < 18 falls back to tab bar).
+FOUNDATION_EXPORT MoonArcTabBarPresentationMode MoonArcPreferredTabBarModeForIdiomWithSidebarSupport(UIUserInterfaceIdiom idiom, BOOL sidebarSupported);
+
 typedef NS_ENUM(NSInteger, MoonArcTabIndex) {
     MoonArcTabIndexPCs = 0,
     MoonArcTabIndexFavorites = 1,

@@ -26,11 +26,16 @@
 #define TAG_VIRTUAL_DISPLAY_CAPABLE @"VirtualDisplayCapable"
 #define TAG_VIRTUAL_DISPLAY_DRIVER_READY @"VirtualDisplayDriverReady"
 #define TAG_APOLLO_PERMISSION @"Permission"
+// A23.6 — Apollo Server Commands (repeated node, ordered; HTTPS /serverinfo only).
+#define TAG_SERVER_COMMAND @"ServerCommand"
 
 @interface ServerInfoResponse : HttpResponse <Response>
 
 - (void) populateWithData:(NSData *)data;
 - (void) populateHost:(TemporaryHost*)host;
+// A23.6 — ordered, trimmed, capped command names; @[] unless the response has a
+// known Apollo Permission bitmask containing server_cmd (fail-closed).
+- (NSArray<NSString*>*) apolloServerCommandsIfPermitted;
 
 @end
 

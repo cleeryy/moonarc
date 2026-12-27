@@ -19,6 +19,17 @@ static const int REFERENCE_HEIGHT = 720;
     BOOL isDragging;
     NSTimer* dragTimer;
     NSUInteger peakTouchCount;
+
+    // A25.4 — touch sensitivity, auto-center virtual zone and diagnostics.
+    MoonArcTouchAutoCenterState autoCenterState;
+    NSTimer* autoCenterTimer;
+    NSTimeInterval lastMoveTimestamp;
+    CGPoint lastTouchLocation;
+    double moveResidualX;
+    double moveResidualY;
+    NSInteger _sentMoveCount;
+    CGPoint _lastSentMove;
+    BOOL _simulating;
     
 #if TARGET_OS_TV
     UIGestureRecognizer* remotePressRecognizer;
@@ -31,6 +42,10 @@ static const int REFERENCE_HEIGHT = 720;
 - (id)initWithView:(StreamView*)view {
     self = [self init];
     self->view = view;
+    MoonArcTouchAutoCenterStateReset(&autoCenterState);
+    moveResidualX = 0.0;
+    moveResidualY = 0.0;
+    _lastSentMove = CGPointZero;
     
 #if TARGET_OS_TV
     remotePressRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(remoteButtonPressed:)];
@@ -44,6 +59,11 @@ static const int REFERENCE_HEIGHT = 720;
 #endif
     
     return self;
+}
+
+- (void)dealloc {
+    [dragTimer invalidate];
+    [autoCenterTimer invalidate];
 }
 
 - (BOOL)isConfirmedMove:(CGPoint)currentPoint from:(CGPoint)originalPoint {
@@ -64,6 +84,13 @@ static const int REFERENCE_HEIGHT = 720;
     if ([[event allTouches] count] == 1) {
         UITouch *touch = [[event allTouches] anyObject];
         originalLocation = touchLocation = [touch locationInView:view];
+        lastTouchLocation = touchLocation;
+        lastMoveTimestamp = touch.timestamp;
+        MoonArcTouchAutoCenterStateReset(&autoCenterState);
+        autoCenterState.fingerDown = YES;
+        moveResidualX = 0.0;
+        moveResidualY = 0.0;
+        [self restartAutoCenterTimer];
         if (!isDragging) {
             dragTimer = [NSTimer scheduledTimerWithTimeInterval:0.650
                                                      target:self
@@ -77,6 +104,9 @@ static const int REFERENCE_HEIGHT = 720;
         CGPoint secondLocation = [[[[event allTouches] allObjects] objectAtIndex:1] locationInView:view];
         
         originalLocation = touchLocation = CGPointMake((firstLocation.x + secondLocation.x) / 2, (firstLocation.y + secondLocation.y) / 2);
+        [autoCenterTimer invalidate];
+        autoCenterTimer = nil;
+        MoonArcTouchAutoCenterStateReset(&autoCenterState);
     }
 }
 
@@ -85,23 +115,7 @@ static const int REFERENCE_HEIGHT = 720;
         UITouch *touch = [[event allTouches] anyObject];
         CGPoint currentLocation = [touch locationInView:view];
         
-        if (touchLocation.x != currentLocation.x ||
-            touchLocation.y != currentLocation.y)
-        {
-            int deltaX = (currentLocation.x - touchLocation.x) * (REFERENCE_WIDTH / view.bounds.size.width);
-            int deltaY = (currentLocation.y - touchLocation.y) * (REFERENCE_HEIGHT / view.bounds.size.height);
-            
-            if (deltaX != 0 || deltaY != 0) {
-                LiSendMouseMoveEvent(deltaX, deltaY);
-                touchLocation = currentLocation;
-                
-                // If we've moved far enough to confirm this wasn't just human/machine error,
-                // mark it as such.
-                if ([self isConfirmedMove:touchLocation from:originalLocation]) {
-                    touchMoved = true;
-                }
-            }
-        }
+        [self handleSingleTouchMovementTo:currentLocation timestamp:touch.timestamp];
     } else if ([[event allTouches] count] == 2) {
         CGPoint firstLocation = [[[[event allTouches] allObjects] objectAtIndex:0] locationInView:view];
         CGPoint secondLocation = [[[[event allTouches] allObjects] objectAtIndex:1] locationInView:view];
@@ -121,9 +135,165 @@ static const int REFERENCE_HEIGHT = 720;
     }
 }
 
+#pragma mark - A25.4 sensitivity & auto-center
+
+- (void)sendMouseMoveDeltaX:(int)deltaX deltaY:(int)deltaY {
+    _lastSentMove = CGPointMake(deltaX, deltaY);
+    _sentMoveCount++;
+    if (self.mouseMoveSender != nil) {
+        self.mouseMoveSender(deltaX, deltaY);
+    } else {
+        LiSendMouseMoveEvent(deltaX, deltaY);
+    }
+}
+
+- (void)restartAutoCenterTimer {
+    [autoCenterTimer invalidate];
+    autoCenterTimer = nil;
+    if (_simulating) return;
+    if (!MoonArcTouchAutoCenterEnabled()) return;
+    if (view.bounds.size.width <= 0.0 || view.bounds.size.height <= 0.0) return;
+    autoCenterTimer = [NSTimer scheduledTimerWithTimeInterval:MoonArcTouchAutoCenterIdleSeconds
+                                                       target:self
+                                                     selector:@selector(autoCenterTimerFired:)
+                                                     userInfo:nil
+                                                      repeats:NO];
+}
+
+- (void)autoCenterTimerFired:(NSTimer*)timer {
+    if (autoCenterTimer != timer && timer != nil) return;
+    autoCenterTimer = nil;
+    if (!MoonArcTouchAutoCenterEnabled() || !autoCenterState.fingerDown) return;
+    double width = MAX(1.0, view.bounds.size.width);
+    double height = MAX(1.0, view.bounds.size.height);
+    MoonArcTouchAutoCenterResult result = MoonArcTouchAutoCenterStep(&autoCenterState,
+                                                                      0.0, 0.0,
+                                                                      lastTouchLocation.x / width,
+                                                                      lastTouchLocation.y / height,
+                                                                      MoonArcTouchAutoCenterIdleSeconds,
+                                                                      YES,
+                                                                      YES);
+    if (result.didRecenter) {
+        // Re-anchor the virtual touchpad zone to the resting finger without
+        // sending any cursor motion.
+        touchLocation = lastTouchLocation;
+        originalLocation = lastTouchLocation;
+        touchMoved = true;
+        [dragTimer invalidate];
+        dragTimer = nil;
+    }
+}
+
+- (void)handleSingleTouchMovementTo:(CGPoint)currentLocation timestamp:(NSTimeInterval)timestamp {
+    if (touchLocation.x == currentLocation.x &&
+        touchLocation.y == currentLocation.y) {
+        return;
+    }
+    CGFloat width = view.bounds.size.width;
+    CGFloat height = view.bounds.size.height;
+    if (width <= 0.0 || height <= 0.0) return;
+    int deltaX = (currentLocation.x - touchLocation.x) * (REFERENCE_WIDTH / width);
+    int deltaY = (currentLocation.y - touchLocation.y) * (REFERENCE_HEIGHT / height);
+    if (deltaX == 0 && deltaY == 0) {
+        return;
+    }
+
+    lastTouchLocation = currentLocation;
+
+    if (MoonArcTouchAutoCenterEnabled()) {
+        double dt = lastMoveTimestamp > 0.0 ? MAX(0.0, timestamp - lastMoveTimestamp) : 0.0;
+        double normalizedDeltaX = (currentLocation.x - touchLocation.x) / width;
+        double normalizedDeltaY = (currentLocation.y - touchLocation.y) / height;
+        MoonArcTouchAutoCenterResult result = MoonArcTouchAutoCenterStep(&autoCenterState,
+                                                                          normalizedDeltaX, normalizedDeltaY,
+                                                                          currentLocation.x / width,
+                                                                          currentLocation.y / height,
+                                                                          dt, YES, YES);
+        lastMoveTimestamp = timestamp;
+        if (result.didRecenter) {
+            // Re-anchor the virtual zone to the current finger position and
+            // skip this move so no cursor jump is sent.
+            touchLocation = currentLocation;
+            originalLocation = currentLocation;
+            touchMoved = true;
+            [dragTimer invalidate];
+            dragTimer = nil;
+            [self restartAutoCenterTimer];
+            return;
+        }
+    }
+
+    MoonArcTouchMoveResult scaled = MoonArcApplyTouchSensitivity(deltaX, deltaY,
+                                                                  MoonArcTouchSensitivityX(),
+                                                                  MoonArcTouchSensitivityY(),
+                                                                  moveResidualX, moveResidualY);
+    moveResidualX = scaled.residualX;
+    moveResidualY = scaled.residualY;
+    if (scaled.dx != 0 || scaled.dy != 0) {
+        [self sendMouseMoveDeltaX:scaled.dx deltaY:scaled.dy];
+    }
+    touchLocation = currentLocation;
+
+    if (MoonArcTouchAutoCenterEnabled()) {
+        [self restartAutoCenterTimer];
+    }
+
+    // If we've moved far enough to confirm this wasn't just human/machine error,
+    // mark it as such.
+    if ([self isConfirmedMove:touchLocation from:originalLocation]) {
+        touchMoved = true;
+    }
+}
+
+- (NSInteger)sentMoveCount {
+    return _sentMoveCount;
+}
+
+- (CGPoint)lastSentMove {
+    return _lastSentMove;
+}
+
+- (NSInteger)autoCenterRecenterCount {
+    return (NSInteger)autoCenterState.recenterCount;
+}
+
+- (void)resetMoveDiagnostics {
+    _sentMoveCount = 0;
+    _lastSentMove = CGPointZero;
+    moveResidualX = 0.0;
+    moveResidualY = 0.0;
+    MoonArcTouchAutoCenterStateReset(&autoCenterState);
+    autoCenterState.fingerDown = YES;
+    [autoCenterTimer invalidate];
+    autoCenterTimer = nil;
+}
+
+- (void)simulateTouchBeganAtPoint:(CGPoint)point timestamp:(NSTimeInterval)timestamp {
+    _simulating = YES;
+    touchMoved = NO;
+    isDragging = NO;
+    peakTouchCount = 1;
+    originalLocation = touchLocation = point;
+    lastTouchLocation = point;
+    lastMoveTimestamp = timestamp;
+    MoonArcTouchAutoCenterStateReset(&autoCenterState);
+    autoCenterState.fingerDown = YES;
+    moveResidualX = 0.0;
+    moveResidualY = 0.0;
+}
+
+- (void)simulateTouchMovedToPoint:(CGPoint)point timestamp:(NSTimeInterval)timestamp {
+    [self handleSingleTouchMovementTo:point timestamp:timestamp];
+}
+
 - (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event {
     [dragTimer invalidate];
     dragTimer = nil;
+    if ([[event allTouches] count] <= [touches count]) {
+        [autoCenterTimer invalidate];
+        autoCenterTimer = nil;
+        MoonArcTouchAutoCenterStateReset(&autoCenterState);
+    }
     if (isDragging) {
         isDragging = false;
         LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
@@ -173,6 +343,9 @@ static const int REFERENCE_HEIGHT = 720;
 - (void)touchesCancelled:(NSSet *)touches withEvent:(UIEvent *)event {
     [dragTimer invalidate];
     dragTimer = nil;
+    [autoCenterTimer invalidate];
+    autoCenterTimer = nil;
+    MoonArcTouchAutoCenterStateReset(&autoCenterState);
     if (isDragging) {
         isDragging = false;
         LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);

@@ -39,6 +39,7 @@ typedef NS_ENUM(NSInteger, UIComputerViewGroupPosition) {
 - (id) initWithComputer:(TemporaryHost*)host andCallback:(id<HostCallback>)callback;
 - (id) initForAddWithCallback:(id<HostCallback>)callback;
 - (void) setShadowFocused:(BOOL)focused;
+- (void) applyThemeAppearance;
 
 - (TemporaryHost*)host;
 - (void)refreshCard;

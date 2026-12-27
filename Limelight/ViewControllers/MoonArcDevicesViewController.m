@@ -26,6 +26,9 @@ static UIColor* mdLabel(void) { return MoonArcColorForToken(MoonArcColorTokenLab
 static UIColor* mdSecondary(void) { return MoonArcColorForToken(MoonArcColorTokenSecondaryLabel); }
 
 static UIColor* mdSwipeColor(CGFloat darkGray, CGFloat lightGray) {
+    if (MoonArcCoquetteThemeEnabled()) {
+        return MoonArcColorForToken(MoonArcColorTokenControlFill);
+    }
     return [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
         BOOL dark = NO;
         if (@available(iOS 13.0, *)) {
@@ -100,7 +103,7 @@ static UIFont* mdMonospacedSubheadlineFont(void) {
     _iconContainer = [[UIView alloc] init];
     _iconContainer.translatesAutoresizingMaskIntoConstraints = NO;
     _iconContainer.backgroundColor = mdSurfaceElevated();
-    _iconContainer.layer.cornerRadius = 9.0;
+    _iconContainer.layer.cornerRadius = MoonArcThemeCornerRadius(9.0);
     _iconContainer.layer.cornerCurve = kCACornerCurveContinuous;
     _iconContainer.isAccessibilityElement = NO;
     [_iconContainer.widthAnchor constraintEqualToConstant:36.0].active = YES;

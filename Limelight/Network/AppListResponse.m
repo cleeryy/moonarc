@@ -151,6 +151,12 @@ static NSString* sApolloStripInvisibleTitleChars(NSString* title) {
                 app.hdrSupported = [hdrSupported intValue] != 0;
                 app.installPath = appInstallPath;
                 app.uuid = trimmedUuid.length > 0 ? trimmedUuid : nil;
+                // A23.5 — Apollo Remote Input / Terminate pseudo-apps.
+                app.isRemoteInput = MoonArcIsRemoteInputUUID(app.uuid);
+                app.isTerminateApp = MoonArcIsTerminateAppUUID(app.uuid);
+                if (app.isRemoteInput) {
+                    Log(LOG_I, @"Apollo Remote Input app listed (ID %@)", appId);
+                }
                 NSString* trimmedIdx = [appIdx isKindOfClass:[NSString class]] ? [appIdx stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : nil;
                 app.orderIndex = trimmedIdx.length > 0 ? [trimmedIdx integerValue] : -1;
                 [_appList addObject:app];

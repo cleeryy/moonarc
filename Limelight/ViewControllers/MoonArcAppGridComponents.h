@@ -40,6 +40,8 @@
 @property (nonatomic, readonly) BOOL showingBoxArt;
 @property (nonatomic, readonly) BOOL showsRunning;
 @property (nonatomic, readonly) BOOL showsFavorite;
+/// A23.5 — YES for Apollo Remote Input (keyboard derived icon, "Input Only" subtitle).
+@property (nonatomic, readonly) BOOL isRemoteInput;
 - (void)configureWithApp:(TemporaryApp*)app favorite:(BOOL)favorite cache:(NSCache*)cache;
 - (void)setShadowFocused:(BOOL)focused;
 + (CGFloat)preferredHeightForWidth:(CGFloat)width traitCollection:(UITraitCollection*)traitCollection;

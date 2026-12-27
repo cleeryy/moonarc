@@ -183,7 +183,7 @@ static BOOL faAnimationsEnabled(void) {
         _iconContainer.translatesAutoresizingMaskIntoConstraints = NO;
         _iconContainer.backgroundColor = MoonArcColorForToken(MoonArcColorTokenSurfaceElevated);
         _iconContainer.clipsToBounds = YES;
-        _iconContainer.layer.cornerRadius = 10.0;
+        _iconContainer.layer.cornerRadius = MoonArcThemeCornerRadius(10.0);
         _iconContainer.layer.cornerCurve = kCACornerCurveContinuous;
         _iconContainer.userInteractionEnabled = NO;
         _iconContainer.isAccessibilityElement = NO;
@@ -252,7 +252,7 @@ static BOOL faAnimationsEnabled(void) {
         _focusRingView.userInteractionEnabled = NO;
         _focusRingView.hidden = YES;
         _focusRingView.backgroundColor = [UIColor clearColor];
-        _focusRingView.layer.cornerRadius = MoonArcRadiusSmall;
+        _focusRingView.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusSmall);
         _focusRingView.layer.cornerCurve = kCACornerCurveContinuous;
         _focusRingView.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, self.traitCollection) CGColor];
         _focusRingView.layer.borderWidth = MoonArcFocusBorderWidthForTraitCollection(self.traitCollection);
@@ -307,10 +307,23 @@ static BOOL faAnimationsEnabled(void) {
     self.metaLabel.textColor = faSecondary();
     self.appNameLabel.textColor = faLabel();
     self.backgroundColor = faSurface();
+    self.appNameLabel.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleBody, UIFontWeightMedium);
+    self.metaLabel.font = MoonArcFontForStyle(MoonArcTextStyleFootnote);
+    _iconContainer.layer.cornerRadius = MoonArcThemeCornerRadius(10.0);
     _chevronView.tintColor = faTertiary();
 
     TemporaryHost* host = entry.host;
-    if (host.state == StateOnline && host.pairState == PairStatePaired) {
+    if (MoonArcCoquetteThemeEnabled()) {
+        if (host.state == StateOnline && host.pairState == PairStatePaired) {
+            _statusDot.backgroundColor = faAccent();
+        } else if (host.state == StateOnline) {
+            _statusDot.backgroundColor = MoonArcColorForToken(MoonArcColorTokenTertiaryLabel);
+        } else if (host.state == StateOffline) {
+            _statusDot.backgroundColor = faSecondary();
+        } else {
+            _statusDot.backgroundColor = faTertiary();
+        }
+    } else if (host.state == StateOnline && host.pairState == PairStatePaired) {
         _statusDot.backgroundColor = faLabel();
     } else if (host.state == StateOnline) {
         _statusDot.backgroundColor = faTertiary();
@@ -630,7 +643,7 @@ static BOOL faAnimationsEnabled(void) {
             if (app.id.length == 0) continue;
             if (app.hidden) {
                 [hiddenIds addObject:app.id];
-            } else if (app.name.length > 0) {
+            } else if (app.displayName.length > 0) {
                 appsById[app.id] = app;
             }
         }
@@ -653,7 +666,7 @@ static BOOL faAnimationsEnabled(void) {
                 entry.host = host;
                 entry.app = app;
                 entry.appId = appId;
-                entry.appName = app.name;
+                entry.appName = app.displayName;
                 entry.hostKey = key;
                 entry.hostName = hostName;
                 entry.hostState = hostState;
@@ -681,7 +694,7 @@ static BOOL faAnimationsEnabled(void) {
                 entry.host = host;
                 entry.app = app;
                 entry.appId = appId;
-                entry.appName = app.name;
+                entry.appName = app.displayName;
                 entry.hostKey = key;
                 entry.hostName = hostName;
                 entry.hostState = hostState;
@@ -808,7 +821,8 @@ static BOOL faAnimationsEnabled(void) {
     stack.spacing = MoonArcSpacingMedium;
 
     UIImageSymbolConfiguration* symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:34.0 weight:UIImageSymbolWeightMedium];
-    UIImageView* icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"star" withConfiguration:symbolConfig]];
+    NSString* emptySymbol = MoonArcCoquetteThemeEnabled() ? @"heart.fill" : @"star";
+    UIImageView* icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:emptySymbol withConfiguration:symbolConfig]];
     icon.tintColor = faSecondary();
     icon.contentMode = UIViewContentModeScaleAspectFit;
     icon.isAccessibilityElement = NO;

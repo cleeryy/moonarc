@@ -8,6 +8,7 @@
 
 #import "TemporarySettings.h"
 #import "OnScreenControls.h"
+#import "LoadingFrameViewController.h"
 
 @implementation TemporarySettings
 
@@ -92,8 +93,12 @@
     self.swapABXYButtons = settings.swapABXYButtons;
     self.onscreenControls = settings.onscreenControls;
     self.absoluteTouchMode = settings.absoluteTouchMode;
+    self.fractionalRefresh = MoonArcFractionalRefreshEnabled();
     self.statsOverlay = settings.statsOverlay;
     self.videoScalingMode = (typeof(self.videoScalingMode))settings.videoScalingMode;
+#endif
+#if TARGET_OS_TV
+    self.fractionalRefresh = MoonArcFractionalRefreshEnabled();
 #endif
     
     return self;
