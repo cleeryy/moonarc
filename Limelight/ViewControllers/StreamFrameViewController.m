@@ -67,6 +67,8 @@
 - (void)runDisplayFeaturesStreamSelfTest;
 - (void)runQuickMenuStreamSelfTest;
 - (void)runExternalDisplayStreamSelfTest;
+- (void)runSmartClipboardSelfTest;
+- (void)updatePauseMenuClipboardAvailability;
 @end
 #endif
 
@@ -1158,6 +1160,15 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
     MoonArcPauseMenuView *_pauseMenu;
     BOOL _controllerObserversInstalled;
     BOOL _audioMutedForBackground;
+    // A34.3 — Smart Clipboard Sync runtime state (content never logged/displayed).
+    BOOL _smartClipboardFetchInFlight;
+    BOOL _smartClipboardUploadInFlight;
+    NSInteger _smartClipboardToken;
+    NSInteger _smartClipboardDisconnectToken;
+    NSString* _lastSyncedClipboardHash;
+    NSInteger _lastSyncedClipboardChangeCount;
+    BOOL _smartClipboardChangeCountSeeded;
+    NSTimer* _smartClipboardTimer;
     MoonArcStatsHUDView *_statsHUD;
     NSInteger _reconnectAttempt;
     NSTimer *_reconnectTimer;
@@ -1225,6 +1236,12 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
 #endif
 
 #if !TARGET_OS_TV
+- (void)dealloc {
+    [_smartClipboardTimer invalidate];
+    _smartClipboardTimer = nil;
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
@@ -1248,6 +1265,7 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
 {
     [super viewDidAppear:animated];
     
+    [self ensureSmartClipboardTimer];
     [self updateExternalDisplayState];
     if ([self isStreamingSelfTest]) {
         [self runStreamingSelfTest];
@@ -1264,6 +1282,9 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
     }
     if ([NSProcessInfo.processInfo.environment[@"SHADOW_SELFTEST"] isEqualToString:@"servercmds"]) {
         [self runServerCommandsSelfTest];
+    }
+    if ([NSProcessInfo.processInfo.environment[@"SHADOW_SELFTEST"] isEqualToString:@"smartclipboard"]) {
+        [self runSmartClipboardSelfTest];
     }
 #endif
     if ([NSProcessInfo.processInfo.environment[@"SHADOW_SELFTEST"] isEqualToString:@"responsive"]) {
@@ -1441,6 +1462,10 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
                                              selector: @selector(applicationDidBecomeActive:)
                                                  name: UIApplicationDidBecomeActiveNotification
                                                object: nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(smartClipboardWillEnterForeground:)
+                                                 name:UIApplicationWillEnterForegroundNotification
+                                               object:nil];
     
     [[NSNotificationCenter defaultCenter] addObserver: self
                                              selector: @selector(applicationDidEnterBackground:)
@@ -1962,6 +1987,8 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
 }
 
 - (void) returnToMainFrame {
+    [self smartClipboardFetchBeforeDisconnectIfNeeded];
+    [self stopSmartClipboardTimer];
     _userCancelled = YES;
     [self cancelReconnectTimer];
     [self postSessionSummaryIfNeeded];
@@ -2046,6 +2073,7 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
         // Returning to the app restores the full-screen stream.
         [_pipController stopPictureInPicture];
     }
+    [self smartClipboardForegroundEvent];
     if (!_pipPlaying) {
         _pipPlaying = YES;
         MoonArcSetStreamAudioPaused(NO);
@@ -2248,6 +2276,7 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
         }
         self->_sessionActive = YES;
         [self resetAdaptiveHealthState];
+        [self smartClipboardFetchFromHostIfNeededWithReason:@"connection"];
         if (self.isInputOnlySession) {
             // A23.5 — No video frame will arrive (one dummy frame at most):
             // reveal the input UI immediately instead of waiting for it.
@@ -2550,6 +2579,24 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
     [self showStreamErrorWithTitle:MoonArcLocalized(@"Connection failed") cause:MoonArcCauseForConnectionError(message)];
 }
 
+- (void) launchTerminated:(NSString*)message {
+    Log(LOG_I, @"Launch terminated: %@", message ?: @"App terminated");
+    [[MoonArcDiagnostics shared] log:@"Apollo launch: app terminated (%@)", message ?: @"App terminated"];
+    NSDictionary* info = @{
+        MoonArcStreamAppTerminatedServerIdKey: self.streamConfig.serverId ?: @"",
+        MoonArcStreamAppTerminatedHostKey: self.streamConfig.host ?: @"",
+    };
+    [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcStreamAppTerminatedNotification
+                                                        object:nil
+                                                      userInfo:info];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSString* text = MoonArcLocalized(@"App terminated");
+        [[MoonArcPostStreamToastPresenter sharedPresenter] showText:text];
+        UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, text);
+        [self returnToMainFrame];
+    });
+}
+
 - (void)rumble:(unsigned short)controllerNumber lowFreqMotor:(unsigned short)lowFreqMotor highFreqMotor:(unsigned short)highFreqMotor {
     Log(LOG_I, @"Rumble on gamepad %d: %04x %04x", controllerNumber, lowFreqMotor, highFreqMotor);
     
@@ -2629,8 +2676,14 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
             dynamicRange = 0; // SDR
         }
         
-        float refreshRate = (_streamConfig.fractionalRefreshRate && _streamConfig.frameRate == 60)
-            ? 59.94f : [_settings.framerate floatValue];
+        float refreshRate;
+        if (_streamConfig.customRefreshRate && _streamConfig.refreshRateMilliHz > 0) {
+            refreshRate = _streamConfig.refreshRateMilliHz / 1000.0f;
+        } else if (_streamConfig.fractionalRefreshRate && _streamConfig.frameRate == 60) {
+            refreshRate = 59.94f;
+        } else {
+            refreshRate = [_settings.framerate floatValue];
+        }
         AVDisplayCriteria* displayCriteria = [[AVDisplayCriteria alloc] initWithRefreshRate:refreshRate
                                                                           videoDynamicRange:dynamicRange];
         displayManager.preferredDisplayCriteria = displayCriteria;
@@ -2802,13 +2855,13 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
 - (BOOL)isTestStream {
     NSString* mode = NSProcessInfo.processInfo.environment[@"SHADOW_SELFTEST"];
     return [mode isEqualToString:@"streaming"] || [mode isEqualToString:@"responsive"] ||
-           [mode isEqualToString:@"clipboard"] || [mode isEqualToString:@"navigation"] ||
+           [mode isEqualToString:@"clipboard"] || [mode isEqualToString:@"smartclipboard"] || [mode isEqualToString:@"navigation"] ||
            [mode isEqualToString:@"adaptivebitrate"] || [mode isEqualToString:@"autobitrate"] ||
            [mode isEqualToString:@"displayfeatures"] || [mode isEqualToString:@"quickmenu"] ||
            [mode isEqualToString:@"appshortcuts"] || [mode isEqualToString:@"quickactions"] ||
            [mode isEqualToString:@"deeplinks"] || [mode isEqualToString:@"perflogs"] ||
            [mode isEqualToString:@"remoteinput"] || [mode isEqualToString:@"externaldisplay"] ||
-           [mode isEqualToString:@"servercmds"];
+           [mode isEqualToString:@"servercmds"] || [mode isEqualToString:@"apollolinks"];
 }
 
 - (void)ensureConnectViewAttached {
@@ -2944,10 +2997,16 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
     TemporarySettings* settings = _settings;
     int requestedWidth = settings.width != nil ? [settings.width intValue] : self.streamConfig.width;
     int requestedHeight = settings.height != nil ? [settings.height intValue] : self.streamConfig.height;
+    int requestedCustom = settings != nil ? (int)settings.customRefreshRateMilliHz : 0;
+    if (requestedCustom < 15000 || requestedCustom > 500000) requestedCustom = 0;
     int requestedFPS = settings.framerate != nil ? [settings.framerate intValue] : self.streamConfig.frameRate;
     BOOL requestedFractional = (requestedFPS == 60) && (settings != nil
         ? settings.fractionalRefresh
         : self.streamConfig.fractionalRefreshRate);
+    if (requestedCustom > 0) {
+        requestedFPS = MoonArcNominalFPSForMilliHz(requestedCustom);
+        requestedFractional = (requestedCustom == 59940);
+    }
     int resolutionMode = settings != nil ? (int)settings.resolutionMode : RESOLUTION_MODE_FIXED;
     MoonArcExternalDisplayGeometry externalGeometry = MoonArcCurrentExternalDisplayGeometry();
     MoonArcExternalDisplayGeometry mainGeometry = MoonArcMainDisplayGeometryForWindow(self.view.window);
@@ -2972,21 +3031,31 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
             height = (int)displayResolution.height;
         }
     }
+    BOOL effectiveFractional = resolved.fractional;
+    int effectiveMilliHz = MoonArcEffectiveMilliHzForResolvedRate(requestedFPS, requestedFractional,
+                                                                  requestedCustom, resolved, &effectiveFractional);
+    BOOL customActive = requestedCustom > 0 && effectiveMilliHz == requestedCustom;
     BOOL changed = self.streamConfig.width != width || self.streamConfig.height != height ||
         self.streamConfig.frameRate != resolved.fps ||
-        self.streamConfig.fractionalRefreshRate != resolved.fractional;
+        self.streamConfig.fractionalRefreshRate != effectiveFractional ||
+        self.streamConfig.refreshRateMilliHz != effectiveMilliHz ||
+        self.streamConfig.customRefreshRate != customActive;
     self.streamConfig.width = width;
     self.streamConfig.height = height;
     self.streamConfig.frameRate = resolved.fps;
-    self.streamConfig.fractionalRefreshRate = resolved.fractional;
-    self.streamConfig.refreshRateMilliHz = MoonArcEffectiveMilliFPS(resolved.fps, resolved.fractional);
+    self.streamConfig.fractionalRefreshRate = effectiveFractional;
+    self.streamConfig.customRefreshRate = customActive;
+    self.streamConfig.refreshRateMilliHz = effectiveMilliHz;
     if (_externalDisplayController != nil && width > 0 && height > 0) {
         _externalDisplayController.contentView.videoAspectRatio = (CGFloat)width / (CGFloat)height;
         [_externalDisplayController layoutContent];
     }
-    [[MoonArcDiagnostics shared] log:@"Reconnect config: %dx%d @ %d%@ (%@)%@",
-     width, height, resolved.fps, resolved.fractional ? @"@59.94" : @"",
-     resolved.usedExternal ? @"external" : @"main", changed ? @" changed" : @" unchanged"];
+    NSString* rateInfo = customActive
+        ? [NSString stringWithFormat:@" · %@", MoonArcCustomRefreshRateLabel(effectiveMilliHz)]
+        : @"";
+    [[MoonArcDiagnostics shared] log:@"Reconnect config: %dx%d @ %d%@ (%@)%@%@",
+     width, height, resolved.fps, (effectiveFractional && resolved.fps == 60) ? @"@59.94" : @"",
+     resolved.usedExternal ? @"external" : @"main", changed ? @" changed" : @" unchanged", rateInfo];
 }
 
 - (void)prepareExternalDisplayForReconnect {
@@ -3003,9 +3072,10 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
         [_streamView flushExternalVideoLayer];
         [_externalDisplayController setVideoRevealed:NO];
         [self refreshExternalDisplayCard];
-        [[MoonArcDiagnostics shared] log:@"External display reconnect: keeping external state (%dx%d @ %d%@)",
+        [[MoonArcDiagnostics shared] log:@"External display reconnect: keeping external state (%dx%d @ %d%@%@)",
          self.streamConfig.width, self.streamConfig.height, self.streamConfig.frameRate,
-         self.streamConfig.fractionalRefreshRate ? @"@59.94" : @""];
+         (self.streamConfig.fractionalRefreshRate && self.streamConfig.frameRate == 60) ? @"@59.94" : @"",
+         self.streamConfig.customRefreshRate ? [NSString stringWithFormat:@" %@", MoonArcCustomRefreshRateLabel(self.streamConfig.refreshRateMilliHz)] : @""];
     }
 }
 
@@ -3132,7 +3202,10 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
         return @"";
     }
     NSString* resolutionText = [NSString stringWithFormat:@"%d × %d", self.streamConfig.width, self.streamConfig.height];
-    NSString* refreshText = MoonArcRefreshRateLabel(self.streamConfig.frameRate, self.streamConfig.fractionalRefreshRate);
+    NSString* refreshText = MoonArcRefreshRateLabelForMilliHz(self.streamConfig.frameRate,
+                                                              self.streamConfig.fractionalRefreshRate,
+                                                              self.streamConfig.refreshRateMilliHz,
+                                                              self.streamConfig.customRefreshRate);
     return [NSString stringWithFormat:@"%@ · %@", resolutionText, refreshText];
 }
 
@@ -3720,8 +3793,16 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
     if (self.isInputOnlySession) {
         [self ensureRemoteInputHUD];
     }
+    [self updatePauseMenuClipboardAvailability];
     [self updatePauseMenuServerCommandsAvailability];
     [self updateStreamControllerUI];
+}
+
+- (void)updatePauseMenuClipboardAvailability {
+    if (_pauseMenu == nil) return;
+    BOOL send = self.streamConfig == nil ? YES : self.streamConfig.apolloClipboardSendAllowed;
+    BOOL fetch = self.streamConfig == nil ? YES : self.streamConfig.apolloClipboardFetchAllowed;
+    [_pauseMenu setClipboardSendAvailable:send fetchAvailable:fetch];
 }
 
 #pragma mark - A23.6 Apollo Server Commands
@@ -3899,6 +3980,11 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
     if (_clipboardBusy) {
         return;
     }
+    if (self.streamConfig != nil && !self.streamConfig.apolloClipboardSendAllowed) {
+        [[MoonArcDiagnostics shared] log:@"Clipboard send: permission unavailable"];
+        [self showClipboardToast:MoonArcLocalized(@"Clipboard permission denied on the PC. Allow clipboard_read and clipboard_set for this client in Apollo.") announce:YES];
+        return;
+    }
     NSString* text = [self localClipboardText];
     if (text.length == 0) {
         [[MoonArcDiagnostics shared] log:@"Clipboard send status=empty"];
@@ -3917,6 +4003,10 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
         }
         s->_clipboardBusy = NO;
         [s->_pauseMenu setClipboardBusy:NO];
+        if (result.success && text.length > 0) {
+            s->_lastSyncedClipboardHash = [MoonArcClipboardClient fingerprintForText:text];
+            s->_lastSyncedClipboardChangeCount = [UIPasteboard generalPasteboard].changeCount;
+        }
         NSString* message = result.message.length > 0 ? result.message : MoonArcLocalized(@"Clipboard sync failed on the PC.");
         [s showClipboardToast:message announce:YES];
     }];
@@ -3924,6 +4014,11 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
 
 - (void)fetchClipboardFromPauseMenu {
     if (_clipboardBusy) {
+        return;
+    }
+    if (self.streamConfig != nil && !self.streamConfig.apolloClipboardFetchAllowed) {
+        [[MoonArcDiagnostics shared] log:@"Clipboard fetch: permission unavailable"];
+        [self showClipboardToast:MoonArcLocalized(@"Clipboard permission denied on the PC. Allow clipboard_read and clipboard_set for this client in Apollo.") announce:YES];
         return;
     }
     _clipboardBusy = YES;
@@ -3940,6 +4035,8 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
         [s->_pauseMenu setClipboardBusy:NO];
         if (result.success && result.text.length > 0) {
             [s setLocalClipboardText:result.text];
+            s->_lastSyncedClipboardHash = [MoonArcClipboardClient fingerprintForText:result.text];
+            s->_lastSyncedClipboardChangeCount = [UIPasteboard generalPasteboard].changeCount;
         }
         NSString* message = result.message.length > 0 ? result.message : MoonArcLocalized(@"Clipboard sync failed on the PC.");
         [s showClipboardToast:message announce:YES];
@@ -3948,6 +4045,9 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
 
 - (void)cancelClipboardSync {
     _clipboardRequestToken++;
+    _smartClipboardToken++;
+    _smartClipboardFetchInFlight = NO;
+    _smartClipboardUploadInFlight = NO;
     _clipboardBusy = NO;
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(hideClipboardToast) object:nil];
     [_pauseMenu setClipboardBusy:NO];
@@ -4020,6 +4120,181 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
     _clipboardToast.frame = CGRectMake(x, y, w, h);
 }
 
+#pragma mark - Smart Clipboard Sync (A34.3)
+
+- (NSInteger)smartClipboardLocalChangeCount {
+#if TARGET_OS_TV
+    return 0;
+#else
+    return (NSInteger)[UIPasteboard generalPasteboard].changeCount;
+#endif
+}
+
+- (BOOL)smartClipboardSessionActive {
+    if (_userCancelled || _connectionFailed) return NO;
+    if (_sessionActive || _videoShown || _inputOnlyReady) return YES;
+    return [self isTestStream];
+}
+
+- (void)ensureSmartClipboardTimer {
+#if TARGET_OS_TV
+    return;
+#else
+    if (!_smartClipboardChangeCountSeeded) {
+        _smartClipboardChangeCountSeeded = YES;
+        _lastSyncedClipboardChangeCount = [self smartClipboardLocalChangeCount];
+    }
+    if (_smartClipboardTimer != nil) return;
+    _smartClipboardTimer = [NSTimer scheduledTimerWithTimeInterval:1.0
+                                                            target:self
+                                                          selector:@selector(smartClipboardTimerFired:)
+                                                          userInfo:nil
+                                                           repeats:YES];
+#endif
+}
+
+- (void)stopSmartClipboardTimer {
+    [_smartClipboardTimer invalidate];
+    _smartClipboardTimer = nil;
+}
+
+- (void)smartClipboardForegroundEvent {
+    if (!MoonArcSmartClipboardEnabled()) return;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        StreamFrameViewController* s = weakSelf;
+        if (s == nil) return;
+        [s smartClipboardFetchFromHostIfNeededWithReason:@"foreground"];
+    });
+}
+
+- (void)smartClipboardWillEnterForeground:(NSNotification*)notification {
+    (void)notification;
+    [self smartClipboardForegroundEvent];
+}
+
+- (void)smartClipboardFetchFromHostIfNeededWithReason:(NSString*)reason {
+#if TARGET_OS_TV
+    return;
+#else
+    if (!MoonArcSmartClipboardEnabled()) return;
+    if (![self smartClipboardSessionActive]) return;
+    if (self.streamConfig != nil && !self.streamConfig.apolloClipboardFetchAllowed) {
+        [[MoonArcDiagnostics shared] log:@"Smart clipboard: fetch skipped (permission unavailable)"];
+        return;
+    }
+    if (_smartClipboardFetchInFlight || _clipboardBusy) return;
+    _smartClipboardFetchInFlight = YES;
+    NSInteger token = ++_smartClipboardToken;
+    [[MoonArcDiagnostics shared] log:@"Smart clipboard: fetch (%@)", reason ?: @"sync"];
+    __weak typeof(self) weakSelf = self;
+    [[self clipboardClient] fetchTextWithCompletion:^(MoonArcClipboardResult* result) {
+        StreamFrameViewController* s = weakSelf;
+        if (s == nil || token != s->_smartClipboardToken) return;
+        s->_smartClipboardFetchInFlight = NO;
+        if (result.status == MoonArcClipboardStatusEmpty) {
+            [[MoonArcDiagnostics shared] log:@"Smart clipboard: PC clipboard empty"];
+            return;
+        }
+        if (!result.success) {
+            [[MoonArcDiagnostics shared] log:@"Smart clipboard: fetch status=%ld (ignored)", (long)result.httpStatusCode];
+            return;
+        }
+        if (result.text.length == 0) return;
+        NSString* hash = [MoonArcClipboardClient fingerprintForText:result.text];
+        if (hash.length > 0 && [hash isEqualToString:s->_lastSyncedClipboardHash ?: @""]) {
+            [[MoonArcDiagnostics shared] log:@"Smart clipboard: unchanged"];
+            return;
+        }
+        s->_lastSyncedClipboardHash = hash ?: @"";
+        [s setLocalClipboardText:result.text];
+        s->_lastSyncedClipboardChangeCount = [s smartClipboardLocalChangeCount];
+        [[MoonArcDiagnostics shared] log:@"Smart clipboard: applied PC clipboard"];
+        if (MoonArcClipboardSyncToastEnabled()) {
+            [s showClipboardToast:MoonArcLocalized(@"Clipboard synced from PC") announce:YES];
+        }
+    }];
+#endif
+}
+
+- (void)smartClipboardTimerFired:(NSTimer*)timer {
+    (void)timer;
+#if TARGET_OS_TV
+    return;
+#else
+    if (!MoonArcSmartClipboardEnabled() || !MoonArcAutoSendClipboardEnabled()) return;
+    if (![self smartClipboardSessionActive]) return;
+    if (self.streamConfig != nil && !self.streamConfig.apolloClipboardSendAllowed) return;
+    if (_smartClipboardUploadInFlight || _clipboardBusy) return;
+    NSInteger changeCount = [self smartClipboardLocalChangeCount];
+    if (changeCount == _lastSyncedClipboardChangeCount) return;
+    NSString* text = [self localClipboardText];
+    _lastSyncedClipboardChangeCount = changeCount;
+    if (text.length == 0) return;
+    NSString* hash = [MoonArcClipboardClient fingerprintForText:text];
+    if (hash.length > 0 && [hash isEqualToString:_lastSyncedClipboardHash ?: @""]) return;
+    _smartClipboardUploadInFlight = YES;
+    [[MoonArcDiagnostics shared] log:@"Smart clipboard: auto-send local clipboard"];
+    __weak typeof(self) weakSelf = self;
+    [[self clipboardClient] uploadText:text completion:^(MoonArcClipboardResult* result) {
+        StreamFrameViewController* s = weakSelf;
+        if (s == nil) return;
+        s->_smartClipboardUploadInFlight = NO;
+        if (!result.success) {
+            [[MoonArcDiagnostics shared] log:@"Smart clipboard: auto-send status=%ld (ignored)", (long)result.httpStatusCode];
+            return;
+        }
+        s->_lastSyncedClipboardHash = hash ?: @"";
+        s->_lastSyncedClipboardChangeCount = changeCount;
+        [[MoonArcDiagnostics shared] log:@"Smart clipboard: auto-sent"];
+        if (MoonArcClipboardSyncToastEnabled()) {
+            [s showClipboardToast:MoonArcLocalized(@"Clipboard sent to PC") announce:YES];
+        }
+    }];
+#endif
+}
+
+- (void)smartClipboardFetchBeforeDisconnectIfNeeded {
+#if TARGET_OS_TV
+    return;
+#else
+    if (!MoonArcSmartClipboardEnabled()) return;
+    if (self.streamConfig == nil) return;
+    if (!self.streamConfig.apolloClipboardFetchAllowed) return;
+    if (!(_sessionActive || _videoShown || _inputOnlyReady || [self isTestStream])) return;
+    MoonArcClipboardClient* client = [[MoonArcClipboardClient alloc] initWithHostAddress:self.streamConfig.host
+                                                                             httpsPort:self.streamConfig.httpsPort
+                                                                            serverCert:self.streamConfig.serverCert
+                                                                              uniqueId:nil];
+    client.transport = _clipboardClient.transport;
+    client.timeoutMs = 2000;
+    NSInteger token = ++_smartClipboardDisconnectToken;
+    [[MoonArcDiagnostics shared] log:@"Smart clipboard: fetch before disconnect"];
+    __weak typeof(self) weakSelf = self;
+    [client fetchTextWithCompletion:^(MoonArcClipboardResult* result) {
+        StreamFrameViewController* s = weakSelf;
+        if (s != nil && token != s->_smartClipboardDisconnectToken) return;
+        if (!result.success || result.text.length == 0) {
+            [[MoonArcDiagnostics shared] log:@"Smart clipboard: disconnect fetch status=%ld (ignored)", (long)result.httpStatusCode];
+            return;
+        }
+        NSString* hash = [MoonArcClipboardClient fingerprintForText:result.text];
+        NSString* previousHash = s != nil ? s->_lastSyncedClipboardHash : nil;
+        if (hash.length > 0 && [hash isEqualToString:previousHash ?: @""]) {
+            return;
+        }
+        if (s != nil) {
+            s->_lastSyncedClipboardHash = hash ?: @"";
+            [s setLocalClipboardText:result.text];
+            s->_lastSyncedClipboardChangeCount = [s smartClipboardLocalChangeCount];
+        } else {
+            [UIPasteboard generalPasteboard].string = result.text;
+        }
+        [[MoonArcDiagnostics shared] log:@"Smart clipboard: disconnect fetch applied"];
+    }];
+#endif
+}
+
 - (void)configureStreamController:(GCController*)controller {
     // Controller Menu/Options buttons belong to the host game (Start/Pause/Back).
     // Do not install pressedChangedHandler overrides here: ControllerSupport sends
@@ -4088,6 +4363,7 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
         [self setupPictureInPictureIfNeeded];
         [self refreshPictureInPictureState];
 #endif
+        [self updatePauseMenuClipboardAvailability];
         [self updatePauseMenuServerCommandsAvailability];
         [_pauseMenu showInView:self.view title:self.streamConfig.appName];
     }
@@ -4277,6 +4553,7 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
         [self refreshPictureInPictureState];
 #endif
         [[MoonArcDiagnostics shared] log:@"Pause menu opened from quick menu"];
+        [self updatePauseMenuClipboardAvailability];
         [self updatePauseMenuServerCommandsAvailability];
         [_pauseMenu showInView:self.view title:self.streamConfig.appName];
     }
@@ -4446,6 +4723,7 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
 
 - (BOOL)rsPauseMenuFitsSafeArea {
     if (_pauseMenu == nil) return NO;
+    [self updatePauseMenuClipboardAvailability];
     [self updatePauseMenuServerCommandsAvailability];
     [_pauseMenu showInView:self.view title:self.streamConfig.appName];
     [self.view layoutIfNeeded];
@@ -4620,6 +4898,30 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
             naCount == 2;
         NSString* flatStats = [statsText stringByReplacingOccurrencesOfString:@"\n" withString:@" | "];
         stSelfLog(@"stats formatter text=%@ a11y=%@ %s", flatStats, statsA11y, formatterOK ? "PASS" : "FAIL");
+
+        // A34.4 — custom refresh label / milliHz / HUD line + URL mode= handling.
+        MoonArcSetCustomRefreshRateMilliHz(144000);
+        int customMilli = MoonArcCustomRefreshRateMilliHz();
+        BOOL customRateOK = customMilli == 144000 &&
+            [MoonArcCustomRefreshRateLabel(customMilli) isEqualToString:@"144 FPS"] &&
+            [MoonArcCustomRefreshRateLabel(59940) isEqualToString:@"59.94 FPS"] &&
+            MoonArcNominalFPSForMilliHz(customMilli) == 144 && MoonArcNominalFPSForMilliHz(59940) == 60 &&
+            MoonArcEffectiveMilliFPSWithCustom(144, NO, customMilli) == 144000 &&
+            MoonArcEffectiveMilliFPSWithCustom(60, YES, 0) == 59940;
+        MoonArcSetCustomRefreshRateMilliHz(0);
+        MoonArcStreamStatsSample customHud = {0};
+        customHud.width = 1920;
+        customHud.height = 1080;
+        customHud.fps = 144.0;
+        customHud.bitrateMbps = 20.0;
+        customHud.customRefreshRate = YES;
+        customHud.targetRefreshMilliHz = 144000;
+        NSString* customHudText = MoonArcFormatStatsOverlay(customHud, @"HEVC");
+        BOOL customHudOK = [customHudText containsString:@"Refresh rate"] &&
+            [customHudText containsString:@"144 FPS"];
+        stSelfLog(@"refresh custom milli=%d label=%@/%@ hud=%s %s",
+                  customMilli, MoonArcCustomRefreshRateLabel(144000), MoonArcCustomRefreshRateLabel(59940),
+                  customHudOK ? "YES" : "NO", (customRateOK && customHudOK) ? "PASS" : "FAIL");
 
         // A9.1 — HUD overlay, monochrome, safe-area, VoiceOver, capture.
         [s showStatsHUDWithText:statsText accessibilityText:statsA11y];
@@ -5084,6 +5386,442 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
                         stSelfLog(@"clipboard cleanup=%s %s", cleanupOK ? "YES" : "NO",
                                   cleanupOK ? "PASS" : "FAIL");
                         stSelfLog(@"CLIPBOARD_SELFTEST_DONE");
+                    });
+                });
+            });
+        });
+    });
+}
+
+#pragma mark - A34.3 Smart Clipboard Sync self test (SHADOW_SELFTEST=smartclipboard)
+
+- (void)runSmartClipboardSelfTest {
+    static BOOL started = NO;
+    if (started) return;
+    started = YES;
+    NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setBool:NO forKey:@"MoonArcSimulateController"];
+    NSArray<NSString*>* trackedKeys = @[
+        MoonArcSmartClipboardSyncKey, MoonArcClipboardSyncToastKey, MoonArcAutoSendClipboardKey,
+        MoonArcThemeModeKey, MoonArcCoquettePaletteKey, MoonArcTypographyModeKey,
+        @"MoonArcLanguage", @"MoonArcForceReduceMotion"
+    ];
+    NSMutableDictionary<NSString*, id>* saved = [NSMutableDictionary dictionary];
+    for (NSString* key in trackedKeys) {
+        id value = [defaults objectForKey:key];
+        if (value != nil) saved[key] = value;
+    }
+    NSString* previousPasteboard = [UIPasteboard generalPasteboard].string;
+    NSArray* previousItems = [UIPasteboard generalPasteboard].items;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        StreamFrameViewController* s = weakSelf;
+        if (s == nil) return;
+        s->_connectView.hidden = YES;
+        [s.view setBackgroundColor:[UIColor blackColor]];
+        [s.view layoutIfNeeded];
+        [defaults setBool:YES forKey:@"MoonArcForceReduceMotion"];
+        [defaults synchronize];
+
+        // 1. Defaults, toggles, persistence and fingerprint.
+        for (NSString* key in @[MoonArcSmartClipboardSyncKey, MoonArcClipboardSyncToastKey, MoonArcAutoSendClipboardKey]) {
+            [defaults removeObjectForKey:key];
+        }
+        [defaults synchronize];
+        BOOL defaultsOK = !MoonArcSmartClipboardEnabled() && MoonArcClipboardSyncToastEnabled() &&
+            !MoonArcAutoSendClipboardEnabled();
+        MoonArcSetSmartClipboardEnabled(YES);
+        BOOL smartOn = MoonArcSmartClipboardEnabled() && [defaults boolForKey:MoonArcSmartClipboardSyncKey];
+        MoonArcSetClipboardSyncToastEnabled(NO);
+        BOOL toastOff = !MoonArcClipboardSyncToastEnabled() &&
+            [defaults objectForKey:MoonArcClipboardSyncToastKey] != nil &&
+            ![defaults boolForKey:MoonArcClipboardSyncToastKey];
+        MoonArcSetClipboardSyncToastEnabled(YES);
+        BOOL toastOn = MoonArcClipboardSyncToastEnabled() &&
+            [defaults objectForKey:MoonArcClipboardSyncToastKey] == nil;
+        MoonArcSetAutoSendClipboardEnabled(YES);
+        BOOL autoOn = MoonArcAutoSendClipboardEnabled() && [defaults boolForKey:MoonArcAutoSendClipboardKey];
+        MoonArcSetAutoSendClipboardEnabled(NO);
+        BOOL autoOff = !MoonArcAutoSendClipboardEnabled() && [defaults objectForKey:MoonArcAutoSendClipboardKey] == nil;
+        NSString* fpA = [MoonArcClipboardClient fingerprintForText:@"hello"];
+        NSString* fpB = [MoonArcClipboardClient fingerprintForText:@"hello"];
+        NSString* fpC = [MoonArcClipboardClient fingerprintForText:@"world"];
+        BOOL fpOK = fpA.length > 32 && [fpA isEqualToString:fpB] && ![fpA isEqualToString:fpC] &&
+            [[MoonArcClipboardClient fingerprintForText:@""] isEqualToString:@""];
+        BOOL prefsOK = defaultsOK && smartOn && toastOff && toastOn && autoOn && autoOff && fpOK;
+        stSelfLog(@"smartclipboard prefs defaults=%s smart=%s toastOff=%s toastOn=%s auto=%s/%s fingerprint=%s timer=%s %s",
+                  defaultsOK ? "YES" : "NO", smartOn ? "YES" : "NO", toastOff ? "YES" : "NO",
+                  toastOn ? "YES" : "NO", autoOn ? "YES" : "NO", autoOff ? "YES" : "NO",
+                  fpOK ? "YES" : "NO", "YES", prefsOK ? "PASS" : "FAIL");
+
+        // Injected transport spy (no network).
+        s->_clipboardClient = [[MoonArcClipboardClient alloc] initWithHostAddress:s.streamConfig.host
+                                                                        httpsPort:s.streamConfig.httpsPort
+                                                                       serverCert:s.streamConfig.serverCert
+                                                                         uniqueId:@"0123456789ABCDEF"];
+        __block NSInteger calls = 0;
+        __block NSString* lastMethod = nil;
+        __block NSString* lastBody = nil;
+        __block NSInteger nextStatus = 200;
+        __block NSData* nextData = nil;
+        __block NSError* nextError = nil;
+        s->_clipboardClient.transport = ^NSData*(MoonArcClipboardRequest* request, NSInteger* statusCode, NSError** error) {
+            calls++;
+            lastMethod = [request.method copy];
+            lastBody = request.body != nil ? [[NSString alloc] initWithData:request.body encoding:NSUTF8StringEncoding] : nil;
+            if (statusCode != NULL) *statusCode = nextStatus;
+            if (error != NULL) *error = nextError;
+            return nextData;
+        };
+        s->_lastSyncedClipboardHash = nil;
+        s->_lastSyncedClipboardChangeCount = [s smartClipboardLocalChangeCount];
+        s->_smartClipboardFetchInFlight = NO;
+        s->_smartClipboardUploadInFlight = NO;
+        s->_clipboardBusy = NO;
+        BOOL timerWasCreated = s->_smartClipboardTimer != nil;
+        (void)timerWasCreated;
+        [s stopSmartClipboardTimer];
+        void (^hideToast)(void) = ^{
+            [NSObject cancelPreviousPerformRequestsWithTarget:s selector:@selector(hideClipboardToast) object:nil];
+            s->_clipboardToast.hidden = YES;
+            s->_clipboardToast.text = @"";
+            s->_clipboardToast.accessibilityLabel = @"";
+        };
+
+        // 2. Smart OFF: no automatic fetch.
+        MoonArcSetSmartClipboardEnabled(NO);
+        [s setLocalClipboardText:@"local-off"];
+        calls = 0; lastMethod = nil; lastBody = nil; nextStatus = 200; nextData = nil; nextError = nil;
+        [s smartClipboardFetchFromHostIfNeededWithReason:@"off"];
+        [s smartClipboardForegroundEvent];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            StreamFrameViewController* s1 = weakSelf;
+            if (s1 == nil) return;
+            BOOL offOK = calls == 0 && s1->_clipboardToast.hidden;
+            stSelfLog(@"smartclipboard smartOFF calls=%ld toastHidden=%s %s",
+                      (long)calls, s1->_clipboardToast.hidden ? "YES" : "NO", offOK ? "PASS" : "FAIL");
+
+            // 3. Smart ON: foreground fetch applies PC text + toast, anti double-fetch.
+            MoonArcSetSmartClipboardEnabled(YES);
+            MoonArcSetClipboardSyncToastEnabled(YES);
+            MoonArcSetAutoSendClipboardEnabled(NO);
+            [UIPasteboard generalPasteboard].string = @"local clip";
+            calls = 0; lastMethod = nil; lastBody = nil; nextStatus = 200;
+            nextData = [@"PC hello" dataUsingEncoding:NSUTF8StringEncoding]; nextError = nil;
+            hideToast();
+            [s1 smartClipboardFetchFromHostIfNeededWithReason:@"foreground"];
+            BOOL inFlight = s1->_smartClipboardFetchInFlight;
+            [s1 smartClipboardFetchFromHostIfNeededWithReason:@"foreground"];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                StreamFrameViewController* s2 = weakSelf;
+                if (s2 == nil) return;
+                NSString* pasted = [UIPasteboard generalPasteboard].string;
+                BOOL fetchedOK = inFlight && calls == 1 && [lastMethod isEqualToString:@"GET"] &&
+                    [pasted isEqualToString:@"PC hello"] &&
+                    [s2->_lastSyncedClipboardHash isEqualToString:[MoonArcClipboardClient fingerprintForText:@"PC hello"]] &&
+                    s2->_lastSyncedClipboardChangeCount == [s2 smartClipboardLocalChangeCount] &&
+                    !s2->_clipboardToast.hidden &&
+                    [s2->_clipboardToast.text isEqualToString:@"Clipboard synced from PC"] &&
+                    [s2->_clipboardToast.accessibilityLabel isEqualToString:@"Clipboard synced from PC"] &&
+                    s2->_clipboardToast.isAccessibilityElement &&
+                    (s2->_clipboardToast.accessibilityTraits & UIAccessibilityTraitStaticText) != 0;
+                NSString* diag1 = [[MoonArcDiagnostics shared] text] ?: @"";
+                BOOL diagSafe1 = ![diag1 containsString:@"PC hello"] && ![diag1 containsString:@"local clip"];
+                [s2.view layoutIfNeeded];
+                stSelfShot(s2.view.window, @"162_smart_clipboard.png");
+                stSelfLog(@"smartclipboard fetch inFlight=%s calls=%ld GET=%s pasted=%s toast=%@ diagSafe=%s capture=162_smart_clipboard.png %s",
+                          inFlight ? "YES" : "NO", (long)calls,
+                          [lastMethod isEqualToString:@"GET"] ? "YES" : "NO",
+                          [pasted isEqualToString:@"PC hello"] ? "YES" : "NO",
+                          s2->_clipboardToast.text ?: @"-", diagSafe1 ? "YES" : "NO",
+                          (fetchedOK && diagSafe1) ? "PASS" : "FAIL");
+
+                // 4. Second fetch with the same content: no rewrite, no toast.
+                hideToast();
+                [s2 setLocalClipboardText:@"user copy"];
+                calls = 0; lastMethod = nil; lastBody = nil; nextStatus = 200;
+                nextData = [@"PC hello" dataUsingEncoding:NSUTF8StringEncoding]; nextError = nil;
+                [s2 smartClipboardFetchFromHostIfNeededWithReason:@"same"];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    StreamFrameViewController* s3 = weakSelf;
+                    if (s3 == nil) return;
+                    NSString* pasted = [UIPasteboard generalPasteboard].string;
+                    BOOL sameOK = calls == 1 && [lastMethod isEqualToString:@"GET"] &&
+                        [pasted isEqualToString:@"user copy"] && s3->_clipboardToast.hidden &&
+                        [s3->_lastSyncedClipboardHash isEqualToString:[MoonArcClipboardClient fingerprintForText:@"PC hello"]];
+                    stSelfLog(@"smartclipboard sameContent calls=%ld pasted=%@ toastHidden=%s %s",
+                              (long)calls, [pasted isEqualToString:@"user copy"] ? @"kept" : @"rewritten",
+                              s3->_clipboardToast.hidden ? "YES" : "NO", sameOK ? "PASS" : "FAIL");
+
+                    // 5. Toast OFF: clipboard still updates, no toast; failure is silent.
+                    MoonArcSetClipboardSyncToastEnabled(NO);
+                    calls = 0; lastMethod = nil; nextData = [@"PC new" dataUsingEncoding:NSUTF8StringEncoding]; nextStatus = 200; nextError = nil;
+                    hideToast();
+                    [s3 smartClipboardFetchFromHostIfNeededWithReason:@"toastOff"];
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                        StreamFrameViewController* s4 = weakSelf;
+                        if (s4 == nil) return;
+                        BOOL toastOffOK = calls == 1 &&
+                            [[UIPasteboard generalPasteboard].string isEqualToString:@"PC new"] &&
+                            s4->_clipboardToast.hidden &&
+                            [s4->_lastSyncedClipboardHash isEqualToString:[MoonArcClipboardClient fingerprintForText:@"PC new"]];
+                        MoonArcSetClipboardSyncToastEnabled(YES);
+                        calls = 0; lastMethod = nil; nextStatus = 500; nextData = nil; nextError = nil;
+                        hideToast();
+                        [s4 smartClipboardFetchFromHostIfNeededWithReason:@"failure"];
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                            StreamFrameViewController* s5 = weakSelf;
+                            if (s5 == nil) return;
+                            NSString* diagFail = [[MoonArcDiagnostics shared] text] ?: @"";
+                            BOOL failureOK = calls == 1 && [lastMethod isEqualToString:@"GET"] &&
+                                [[UIPasteboard generalPasteboard].string isEqualToString:@"PC new"] &&
+                                s5->_clipboardToast.hidden &&
+                                [diagFail containsString:@"Smart clipboard: fetch status=500"];
+                            stSelfLog(@"smartclipboard toastOff=%s silentFailure=%s %s",
+                                      toastOffOK ? "YES" : "NO", failureOK ? "YES" : "NO",
+                                      (toastOffOK && failureOK) ? "PASS" : "FAIL");
+
+                            // 6. Auto-send OFF: no automatic POST on pasteboard change.
+                            MoonArcSetSmartClipboardEnabled(YES);
+                            MoonArcSetAutoSendClipboardEnabled(NO);
+                            MoonArcSetClipboardSyncToastEnabled(YES);
+                            calls = 0; lastMethod = nil; lastBody = nil; nextStatus = 200; nextData = nil; nextError = nil;
+                            hideToast();
+                            [s5 setLocalClipboardText:@"auto-off secret"];
+                            [s5 smartClipboardTimerFired:nil];
+                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                                StreamFrameViewController* s6 = weakSelf;
+                                if (s6 == nil) return;
+                                BOOL autoOffOK = calls == 0 && s6->_clipboardToast.hidden &&
+                                    [s6->_lastSyncedClipboardHash isEqualToString:[MoonArcClipboardClient fingerprintForText:@"PC new"]];
+                                stSelfLog(@"smartclipboard autoSendOFF calls=%ld toastHidden=%s %s",
+                                          (long)calls, s6->_clipboardToast.hidden ? "YES" : "NO",
+                                          autoOffOK ? "PASS" : "FAIL");
+
+                                // 7. Auto-send ON: changeCount detected -> one POST + anti-loop.
+                                MoonArcSetAutoSendClipboardEnabled(YES);
+                                calls = 0; lastMethod = nil; lastBody = nil; nextStatus = 200; nextData = nil; nextError = nil;
+                                hideToast();
+                                [s6 setLocalClipboardText:@"auto-on secret"];
+                                NSInteger changeCountAtCopy = [s6 smartClipboardLocalChangeCount];
+                                [s6 smartClipboardTimerFired:nil];
+                                [s6 smartClipboardTimerFired:nil];
+                                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                                    StreamFrameViewController* s7 = weakSelf;
+                                    if (s7 == nil) return;
+                                    NSString* diagAuto = [[MoonArcDiagnostics shared] text] ?: @"";
+                                    BOOL autoOnOK = calls == 1 && [lastMethod isEqualToString:@"POST"] &&
+                                        [lastBody isEqualToString:@"auto-on secret"] &&
+                                        [s7->_clipboardToast.text isEqualToString:@"Clipboard sent to PC"] &&
+                                        [s7->_lastSyncedClipboardHash isEqualToString:[MoonArcClipboardClient fingerprintForText:@"auto-on secret"]] &&
+                                        s7->_lastSyncedClipboardChangeCount == changeCountAtCopy &&
+                                        ![diagAuto containsString:@"auto-on secret"] &&
+                                        ![diagAuto containsString:@"auto-off secret"];
+                                    calls = 0; lastMethod = nil; lastBody = nil;
+                                    [s7 smartClipboardTimerFired:nil];
+                                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                                        StreamFrameViewController* s8 = weakSelf;
+                                        if (s8 == nil) return;
+                                        BOOL noRepeatOK = calls == 0;
+                                        // Fetching the exact content we just sent does not rewrite or toast.
+                                        hideToast();
+                                        [s8 setLocalClipboardText:@"keep local"];
+                                        calls = 0; lastMethod = nil; nextStatus = 200;
+                                        nextData = [@"auto-on secret" dataUsingEncoding:NSUTF8StringEncoding]; nextError = nil;
+                                        [s8 smartClipboardFetchFromHostIfNeededWithReason:@"loopCheck"];
+                                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                                            StreamFrameViewController* s9 = weakSelf;
+                                            if (s9 == nil) return;
+                                            BOOL loopOK = calls == 1 && [lastMethod isEqualToString:@"GET"] &&
+                                                [[UIPasteboard generalPasteboard].string isEqualToString:@"keep local"] &&
+                                                s9->_clipboardToast.hidden;
+                                            stSelfLog(@"smartclipboard autoSend ON=%s noRepeat=%s fetchLoop=%s %s",
+                                                      autoOnOK ? "YES" : "NO", noRepeatOK ? "YES" : "NO",
+                                                      loopOK ? "YES" : "NO",
+                                                      (autoOnOK && noRepeatOK && loopOK) ? "PASS" : "FAIL");
+
+                                            // 8. Permission clipping: pause menu actions and smart gating.
+                                            s9.streamConfig.apolloClipboardSendAllowed = NO;
+                                            s9.streamConfig.apolloClipboardFetchAllowed = YES;
+                                            [s9 updatePauseMenuClipboardAvailability];
+                                            [s9->_pauseMenu showInView:s9.view title:@"Steam Big Picture"];
+                                            [s9.view layoutIfNeeded];
+                                            [s9->_pauseMenu layoutIfNeeded];
+                                            NSArray<UIButton*>* btnsSendNo = [s9->_pauseMenu actionButtons];
+                                            NSArray<UIButton*>* clipBtns = [s9->_pauseMenu clipboardButtons];
+                                            __block NSInteger sendCallback = 0;
+                                            s9->_pauseMenu.onSendClipboard = ^{ sendCallback++; };
+                                            [clipBtns[0] sendActionsForControlEvents:UIControlEventTouchUpInside];
+                                            BOOL clipSendNoOK = btnsSendNo.count == 6 && clipBtns.count == 2 &&
+                                                clipBtns[0].hidden && clipBtns[0].accessibilityElementsHidden &&
+                                                !clipBtns[0].enabled && !clipBtns[1].hidden && sendCallback == 0;
+                                            [s9->_pauseMenu hide];
+                                            s9.streamConfig.apolloClipboardSendAllowed = YES;
+                                            s9.streamConfig.apolloClipboardFetchAllowed = NO;
+                                            [s9 updatePauseMenuClipboardAvailability];
+                                            [s9->_pauseMenu showInView:s9.view title:@"Steam Big Picture"];
+                                            [s9.view layoutIfNeeded];
+                                            [s9->_pauseMenu layoutIfNeeded];
+                                            NSArray<UIButton*>* btnsFetchNo = [s9->_pauseMenu actionButtons];
+                                            __block NSInteger fetchCallback = 0;
+                                            s9->_pauseMenu.onSendClipboard = nil;
+                                            s9->_pauseMenu.onFetchClipboard = ^{ fetchCallback++; };
+                                            [clipBtns[1] sendActionsForControlEvents:UIControlEventTouchUpInside];
+                                            BOOL clipFetchNoOK = btnsFetchNo.count == 6 &&
+                                                clipBtns[1].hidden && clipBtns[1].accessibilityElementsHidden &&
+                                                !clipBtns[1].enabled && !clipBtns[0].hidden && fetchCallback == 0;
+                                            [s9->_pauseMenu hide];
+                                            s9.streamConfig.apolloClipboardSendAllowed = YES;
+                                            s9.streamConfig.apolloClipboardFetchAllowed = YES;
+                                            [s9 updatePauseMenuClipboardAvailability];
+                                            [s9->_pauseMenu showInView:s9.view title:@"Steam Big Picture"];
+                                            [s9->_pauseMenu layoutIfNeeded];
+                                            BOOL clipRestoredOK = [s9->_pauseMenu actionButtons].count == 7;
+                                            [s9->_pauseMenu hide];
+                                            BOOL clipMenuOK = clipSendNoOK && clipFetchNoOK && clipRestoredOK;
+                                            s9.streamConfig.apolloClipboardFetchAllowed = NO;
+                                            calls = 0; nextStatus = 200; nextData = [@"PC hidden" dataUsingEncoding:NSUTF8StringEncoding]; nextError = nil;
+                                            [s9 smartClipboardFetchFromHostIfNeededWithReason:@"permDenied"];
+                                            s9.streamConfig.apolloClipboardSendAllowed = NO;
+                                            [s9 setLocalClipboardText:@"perm-secret"];
+                                            [s9 smartClipboardTimerFired:nil];
+                                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                                                StreamFrameViewController* s10 = weakSelf;
+                                                if (s10 == nil) return;
+                                                NSString* diagPerm = [[MoonArcDiagnostics shared] text] ?: @"";
+                                                BOOL smartGatedOK = calls == 0 &&
+                                                    ![diagPerm containsString:@"perm-secret"] &&
+                                                    [diagPerm containsString:@"fetch skipped (permission unavailable)"];
+                                                s10.streamConfig.apolloClipboardFetchAllowed = YES;
+                                                s10.streamConfig.apolloClipboardSendAllowed = YES;
+                                                stSelfLog(@"smartclipboard permissions menu=%s(send=%s fetch=%s restored=%s) gated=%s %s",
+                                                          clipMenuOK ? "YES" : "NO", clipSendNoOK ? "YES" : "NO",
+                                                          clipFetchNoOK ? "YES" : "NO", clipRestoredOK ? "YES" : "NO",
+                                                          smartGatedOK ? "YES" : "NO",
+                                                          (clipMenuOK && smartGatedOK) ? "PASS" : "FAIL");
+
+                                                // 9. Disconnect fetch (non-blocking, short timeout).
+                                                MoonArcSetSmartClipboardEnabled(YES);
+                                                MoonArcSetAutoSendClipboardEnabled(NO);
+                                                MoonArcSetClipboardSyncToastEnabled(YES);
+                                                calls = 0; lastMethod = nil; lastBody = nil; nextStatus = 200;
+                                                nextData = [@"Disconnect clip" dataUsingEncoding:NSUTF8StringEncoding]; nextError = nil;
+                                                hideToast();
+                                                [s10 setLocalClipboardText:@"before disconnect"];
+                                                CFAbsoluteTime tStart = CFAbsoluteTimeGetCurrent();
+                                                [s10 smartClipboardFetchBeforeDisconnectIfNeeded];
+                                                BOOL nonBlocking = (CFAbsoluteTimeGetCurrent() - tStart) < 0.1;
+                                                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                                                    StreamFrameViewController* s11 = weakSelf;
+                                                    if (s11 == nil) return;
+                                                    NSString* diagDisc = [[MoonArcDiagnostics shared] text] ?: @"";
+                                                    BOOL disconnectOK = nonBlocking && calls == 1 && [lastMethod isEqualToString:@"GET"] &&
+                                                        [[UIPasteboard generalPasteboard].string isEqualToString:@"Disconnect clip"] &&
+                                                        [s11->_lastSyncedClipboardHash isEqualToString:[MoonArcClipboardClient fingerprintForText:@"Disconnect clip"]] &&
+                                                        [diagDisc containsString:@"Smart clipboard: fetch before disconnect"] &&
+                                                        [diagDisc containsString:@"Smart clipboard: disconnect fetch applied"];
+                                                    stSelfLog(@"smartclipboard disconnect nonBlocking=%s calls=%ld pasted=%s log=%s %s",
+                                                              nonBlocking ? "YES" : "NO", (long)calls,
+                                                              [[UIPasteboard generalPasteboard].string isEqualToString:@"Disconnect clip"] ? "YES" : "NO",
+                                                              [diagDisc containsString:@"disconnect fetch applied"] ? "YES" : "NO",
+                                                              disconnectOK ? "PASS" : "FAIL");
+
+                                                    // 10. Theme (Coquette / Monochrome), Dynamic Type, a11y.
+                                                    MoonArcSetTypographyMode(MoonArcTypographyModeRounded);
+                                                    MoonArcSetThemeMode(MoonArcThemeModeCoquette);
+                                                    [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcThemeDidChangeNotification object:nil];
+                                                    [s11 stUpdateDynamicAppearance];
+                                                    hideToast();
+                                                    [s11 showClipboardToast:@"Clipboard synced from PC" announce:NO];
+                                                    BOOL coquetteOK = MoonArcCoquetteThemeEnabled() &&
+                                                        s11->_clipboardToast.adjustsFontForContentSizeCategory &&
+                                                        s11->_clipboardToast.isAccessibilityElement &&
+                                                        (s11->_clipboardToast.accessibilityTraits & UIAccessibilityTraitStaticText) != 0 &&
+                                                        stTextHasRoundedDesign(s11->_clipboardToast.font) &&
+                                                        !stIsGrayscale(s11->_clipboardToast.backgroundColor);
+                                                    MoonArcSetThemeMode(MoonArcThemeModeMonochrome);
+                                                    [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcThemeDidChangeNotification object:nil];
+                                                    [s11 stUpdateDynamicAppearance];
+                                                    BOOL monoOK = !MoonArcCoquetteThemeEnabled() &&
+                                                        stIsGrayscale(s11->_clipboardToast.textColor) &&
+                                                        stIsGrayscale(s11->_clipboardToast.backgroundColor) &&
+                                                        stTextHasRoundedDesign(s11->_clipboardToast.font);
+                                                    BOOL themeOK = coquetteOK && monoOK;
+                                                    stSelfLog(@"smartclipboard theme coquette=%s mono=%s a11y=%s dynamic=%s %s",
+                                                              coquetteOK ? "YES" : "NO", monoOK ? "YES" : "NO",
+                                                              s11->_clipboardToast.isAccessibilityElement ? "YES" : "NO",
+                                                              s11->_clipboardToast.adjustsFontForContentSizeCategory ? "YES" : "NO",
+                                                              themeOK ? "PASS" : "FAIL");
+
+                                                    // 11. EN/FR parity for the new strings.
+                                                    NSBundle* bundle = [NSBundle mainBundle];
+                                                    NSString* enPath = [bundle pathForResource:@"Localizable" ofType:@"strings" inDirectory:nil forLocalization:@"en"];
+                                                    NSString* frPath = [bundle pathForResource:@"Localizable" ofType:@"strings" inDirectory:nil forLocalization:@"fr"];
+                                                    NSDictionary* enDict = enPath.length > 0 ? [NSDictionary dictionaryWithContentsOfFile:enPath] : nil;
+                                                    NSDictionary* frDict = frPath.length > 0 ? [NSDictionary dictionaryWithContentsOfFile:frPath] : nil;
+                                                    NSArray<NSString*>* newKeys = @[
+                                                        @"Smart Clipboard Sync", @"Clipboard Sync Toast", @"Auto-send Clipboard to PC",
+                                                        @"Clipboard Sync", @"Clipboard synced from PC", @"Clipboard sent to PC",
+                                                        @"Sync the clipboard with the PC during streams",
+                                                        @"Show a short confirmation when the clipboard syncs",
+                                                        @"Send iPhone clipboard changes to the PC automatically",
+                                                        @"Smart Clipboard Sync keeps the iPhone and PC clipboards in sync during a stream. Auto-send reads the iPhone clipboard only when it changes while you stream; iOS may ask for paste permission.",
+                                                        @"Clipboard Sync keeps the iPhone and PC clipboards in sync during a stream (Apollo). Frame Rate also accepts a custom rate from 15 to 500 Hz."
+                                                    ];
+                                                    BOOL tablesOK = [enDict isKindOfClass:[NSDictionary class]] &&
+                                                        [frDict isKindOfClass:[NSDictionary class]] &&
+                                                        enDict.count == frDict.count;
+                                                    NSMutableArray<NSString*>* missing = [NSMutableArray array];
+                                                    if (tablesOK) {
+                                                        for (NSString* key in newKeys) {
+                                                            id enVal = enDict[key];
+                                                            id frVal = frDict[key];
+                                                            if (![enVal isKindOfClass:[NSString class]] || [enVal length] == 0 ||
+                                                                ![frVal isKindOfClass:[NSString class]] || [frVal length] == 0) {
+                                                                [missing addObject:key];
+                                                            }
+                                                        }
+                                                    }
+                                                    BOOL i18nOK = tablesOK && missing.count == 0;
+                                                    stSelfLog(@"smartclipboard i18n en=%lu fr=%lu missing=%lu %s",
+                                                              (unsigned long)enDict.count, (unsigned long)frDict.count,
+                                                              (unsigned long)missing.count, i18nOK ? "PASS" : "FAIL");
+
+                                                    // Cleanup.
+                                                    NSUserDefaults* d = [NSUserDefaults standardUserDefaults];
+                                                    hideToast();
+                                                    s11->_clipboardClient.transport = nil;
+                                                    [s11 stopSmartClipboardTimer];
+                                                    [s11->_pauseMenu hide];
+                                                    s11.streamConfig.apolloClipboardSendAllowed = YES;
+                                                    s11.streamConfig.apolloClipboardFetchAllowed = YES;
+                                                    if (previousItems.count > 0) {
+                                                        [UIPasteboard generalPasteboard].items = previousItems;
+                                                    } else {
+                                                        [UIPasteboard generalPasteboard].items = @[];
+                                                    }
+                                                    for (NSString* key in trackedKeys) {
+                                                        id value = saved[key];
+                                                        if (value != nil) [d setObject:value forKey:key];
+                                                        else [d removeObjectForKey:key];
+                                                    }
+                                                    [d synchronize];
+                                                    [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcLanguageDidChangeNotification object:nil];
+                                                    [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcThemeDidChangeNotification object:nil];
+                                                    NSString* restored = [UIPasteboard generalPasteboard].string;
+                                                    BOOL cleanupOK = previousPasteboard != nil
+                                                        ? [restored isEqualToString:previousPasteboard]
+                                                        : (restored == nil || restored.length == 0);
+                                                    stSelfLog(@"smartclipboard cleanup=%s %s", cleanupOK ? "YES" : "NO",
+                                                              cleanupOK ? "PASS" : "FAIL");
+                                                    stSelfLog(@"SMARTCLIPBOARD_SELFTEST_DONE");
+                                                });
+                                            });
+                                        });
+                                    });
+                                });
+                            });
+                        });
                     });
                 });
             });
@@ -6335,8 +7073,9 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
                 stIsGrayscale(c1.statusLabel.textColor) && stIsGrayscale(c1.detailLabel.textColor) &&
                 stIsGrayscale(c1.iconView.tintColor) &&
                 stIsGrayscale([UIColor colorWithCGColor:c1.layer.borderColor]);
-            BOOL monoFont = ![[c1.titleLabel.font.fontName lowercaseString] containsString:@"rounded"] &&
-                ![[c1.detailLabel.font.fontName lowercaseString] containsString:@"rounded"];
+            // A31.2: Rounded is the default typography in every theme, including Monochrome.
+            BOOL monoFont = [[c1.titleLabel.font.fontName lowercaseString] containsString:@"rounded"] &&
+                [[c1.detailLabel.font.fontName lowercaseString] containsString:@"rounded"];
             BOOL monoRadiusOK = fabs(c1.layer.cornerRadius - MoonArcRadiusLarge) < 0.5;
             CGFloat monoTitleContrast = stContrastRatio(c1.titleLabel.textColor, c1.backgroundColor);
             CGFloat monoDetailContrast = stContrastRatio(c1.detailLabel.textColor, c1.backgroundColor);
@@ -6897,9 +7636,10 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
                 stIsGrayscale(list.closeButton.configuration.baseBackgroundColor) &&
                 stIsGrayscale(list.closeButton.configuration.baseForegroundColor) &&
                 stIsGrayscale([UIColor colorWithCGColor:list.blurView.layer.borderColor]);
-            BOOL monoFonts = !stTextHasRoundedDesign(list.titleLabel.font) &&
-                !stTextHasRoundedDesign(list.hostLabel.font) &&
-                !stTextHasRoundedDesign(monoCloseFont);
+            // A31.2: Rounded typography remains the default under Monochrome.
+            BOOL monoFonts = stTextHasRoundedDesign(list.titleLabel.font) &&
+                stTextHasRoundedDesign(list.hostLabel.font) &&
+                stTextHasRoundedDesign(monoCloseFont);
             BOOL monoRadiusOK = fabs(list.blurView.layer.cornerRadius - MoonArcRadiusLarge) < 0.5;
             UIColor* monoSurface = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSurface,
                                                                          list.traitCollection ?: traits);

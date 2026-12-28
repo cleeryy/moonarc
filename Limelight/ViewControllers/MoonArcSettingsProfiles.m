@@ -185,6 +185,10 @@ static id ProfRawValue(NSDictionary* raw, NSString* key) {
         MoonArcQuickMenuFloatingButtonKey,
         MoonArcQuickMenuFiveFingerKey,
         MoonArcQuickMenuControllerHoldKey,
+        MoonArcCustomRefreshRateKey,
+        MoonArcSmartClipboardSyncKey,
+        MoonArcClipboardSyncToastKey,
+        MoonArcAutoSendClipboardKey,
         kPrefLanguage,
     ];
 }
@@ -196,10 +200,18 @@ static id ProfRawValue(NSDictionary* raw, NSString* key) {
     bitrate = MAX(500, MIN(150000, bitrate));
 
     NSInteger framerate = (NSInteger)lround(ProfNumber(ProfRawValue(dict, kSnapFramerate), 60));
-    if (framerate != 30 && framerate != 60 && framerate != 90 && framerate != 100 && framerate != 120) {
-        framerate = 60;
+    NSInteger customMilli = (NSInteger)lround(ProfNumber(ProfRawValue(dict, MoonArcCustomRefreshRateKey), 0));
+    if (customMilli < 15000 || customMilli > 500000) customMilli = 0;
+    BOOL fractional = NO;
+    if (customMilli > 0) {
+        framerate = MoonArcNominalFPSForMilliHz((int)customMilli);
+        fractional = (customMilli == 59940);
+    } else {
+        if (framerate != 30 && framerate != 60 && framerate != 90 && framerate != 100 && framerate != 120) {
+            framerate = 60;
+        }
+        fractional = ProfBool(ProfRawValue(dict, kSnapFractional), NO) && framerate == 60;
     }
-    BOOL fractional = ProfBool(ProfRawValue(dict, kSnapFractional), NO) && framerate == 60;
 
     NSInteger width = (NSInteger)lround(ProfNumber(ProfRawValue(dict, kSnapWidth), 1280));
     NSInteger height = (NSInteger)lround(ProfNumber(ProfRawValue(dict, kSnapHeight), 720));
@@ -313,6 +325,10 @@ static id ProfRawValue(NSDictionary* raw, NSString* key) {
     out[MoonArcQuickMenuFloatingButtonKey] = @(ProfBool(ProfRawValue(dict, MoonArcQuickMenuFloatingButtonKey), YES));
     out[MoonArcQuickMenuFiveFingerKey] = @(ProfBool(ProfRawValue(dict, MoonArcQuickMenuFiveFingerKey), YES));
     out[MoonArcQuickMenuControllerHoldKey] = @(ProfBool(ProfRawValue(dict, MoonArcQuickMenuControllerHoldKey), NO));
+    out[MoonArcCustomRefreshRateKey] = @(customMilli);
+    out[MoonArcSmartClipboardSyncKey] = @(ProfBool(ProfRawValue(dict, MoonArcSmartClipboardSyncKey), NO));
+    out[MoonArcClipboardSyncToastKey] = @(ProfBool(ProfRawValue(dict, MoonArcClipboardSyncToastKey), YES));
+    out[MoonArcAutoSendClipboardKey] = @(ProfBool(ProfRawValue(dict, MoonArcAutoSendClipboardKey), NO));
     out[kPrefLanguage] = language;
     return [out copy];
 }
@@ -343,6 +359,8 @@ static id ProfRawValue(NSDictionary* raw, NSString* key) {
     for (NSString* key in [self snapshotPreferenceKeys]) {
         if ([key isEqualToString:kPrefLanguage]) {
             raw[key] = MoonArcLanguagePreference() ?: @"system";
+        } else if ([key isEqualToString:MoonArcCustomRefreshRateKey]) {
+            raw[key] = @(MoonArcCustomRefreshRateMilliHz());
         } else {
             id value = [defaults objectForKey:key];
             if (value != nil) {
@@ -511,6 +529,9 @@ static id ProfRawValue(NSDictionary* raw, NSString* key) {
             [defaults setObject:value forKey:key];
         }
     }
+    if ([snap[MoonArcCustomRefreshRateKey] integerValue] == 0) {
+        [defaults removeObjectForKey:MoonArcCustomRefreshRateKey];
+    }
     [defaults synchronize];
 
     NSString* currentLanguage = MoonArcLanguagePreference() ?: @"system";
@@ -546,7 +567,8 @@ static id ProfRawValue(NSDictionary* raw, NSString* key) {
     NSInteger height = [snap[kSnapHeight] integerValue];
     NSInteger framerate = [snap[kSnapFramerate] integerValue];
     BOOL fractional = [snap[kSnapFractional] boolValue];
-    NSString* rate = MoonArcRefreshRateLabel(framerate, fractional);
+    int customMilli = (int)[snap[MoonArcCustomRefreshRateKey] integerValue];
+    NSString* rate = MoonArcRefreshRateLabelForMilliHz(framerate, fractional, customMilli, customMilli > 0);
     return [NSString stringWithFormat:@"%ld × %ld · %@ · %.1f Mbps",
             (long)width, (long)height, rate, bitrate / 1000.0];
 }

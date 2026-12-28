@@ -11,6 +11,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class TemporaryHost;
+@class TemporaryApp;
+
 FOUNDATION_EXPORT NSString* const MoonArcPairURLScheme; // @"art"
 FOUNDATION_EXPORT NSUInteger const MoonArcPairLinkMaxLength; // 1024
 FOUNDATION_EXPORT NSInteger const MoonArcPairDefaultPort; // 47989
@@ -90,6 +93,76 @@ typedef NS_ENUM(NSInteger, MoonArcOTPValidationResult) {
 + (BOOL)isValidUUIDString:(nullable NSString*)raw;
 + (nullable NSString*)normalizedUUID:(nullable NSString*)raw;
 + (NSString*)localizedMessageForError:(MoonArcPairLinkError)error;
+
+@end
+
+#pragma mark - A34.1 Artemis launch links and .art files
+
+FOUNDATION_EXPORT NSUInteger const MoonArcArtLaunchMaxFileBytes; // 65536
+FOUNDATION_EXPORT NSUInteger const MoonArcArtLaunchMaxURLLength; // 1024
+
+typedef NS_ENUM(NSInteger, MoonArcArtLaunchError) {
+    MoonArcArtLaunchErrorNone = 0,
+    MoonArcArtLaunchErrorEmpty,
+    MoonArcArtLaunchErrorTooLong,
+    MoonArcArtLaunchErrorFileTooLarge,
+    MoonArcArtLaunchErrorBinary,
+    MoonArcArtLaunchErrorMalformed,
+    MoonArcArtLaunchErrorWrongScheme,
+    MoonArcArtLaunchErrorInvalidAction,
+    MoonArcArtLaunchErrorUnsafeComponents,
+    MoonArcArtLaunchErrorUnknownField,
+    MoonArcArtLaunchErrorDuplicateField,
+    MoonArcArtLaunchErrorMissingHost,
+    MoonArcArtLaunchErrorMissingApp,
+    MoonArcArtLaunchErrorInvalidHost,
+    MoonArcArtLaunchErrorInvalidAppID,
+    MoonArcArtLaunchErrorInvalidUUID,
+    MoonArcArtLaunchErrorInvalidName,
+};
+
+/// Parsed and validated Artemis launch link (art://launch?...) or .art file.
+/// Pure Foundation: never touches hosts or the network.
+@interface MoonArcArtLaunchLink : NSObject
+
+@property (nonatomic, assign, readonly) MoonArcArtLaunchError error;
+@property (nonatomic, copy, readonly, nullable) NSString* errorField;
+@property (nonatomic, copy, readonly, nullable) NSString* rawString;
+@property (nonatomic, copy, readonly, nullable) NSString* hostUUID;
+@property (nonatomic, copy, readonly, nullable) NSString* hostName;
+@property (nonatomic, copy, readonly, nullable) NSString* appUUID;
+@property (nonatomic, copy, readonly, nullable) NSString* appID;
+@property (nonatomic, copy, readonly, nullable) NSString* appName;
+@property (nonatomic, assign, readonly) BOOL fromFile;
+@property (nonatomic, assign, readonly, getter=isValid) BOOL valid;
+@property (nonatomic, copy, readonly) NSString* errorMessage;
+
+/// Always returns an object; inspect `error` / `isValid` for the outcome.
++ (instancetype)parseURLString:(nullable NSString*)string;
++ (instancetype)parseURL:(nullable NSURL*)url;
++ (instancetype)parseFileData:(nullable NSData*)data;
++ (instancetype)parseFileString:(nullable NSString*)string;
+
++ (nullable instancetype)linkWithURLString:(nullable NSString*)string;
++ (nullable instancetype)linkWithURL:(nullable NSURL*)url;
++ (nullable instancetype)linkWithFileData:(nullable NSData*)data;
+
+/// Exact Apollo .art export format (comment + [key] value lines).
++ (NSString*)artFileStringWithHostUUID:(nullable NSString*)hostUUID
+                              hostName:(nullable NSString*)hostName
+                               appUUID:(nullable NSString*)appUUID
+                               appName:(nullable NSString*)appName
+                                 appID:(nullable NSString*)appID;
++ (NSString*)launchURLStringWithHostUUID:(nullable NSString*)hostUUID
+                                hostName:(nullable NSString*)hostName
+                                 appUUID:(nullable NSString*)appUUID
+                                 appName:(nullable NSString*)appName
+                                   appID:(nullable NSString*)appID;
++ (NSString*)artFileStringForHost:(TemporaryHost*)host app:(TemporaryApp*)app;
+
++ (BOOL)isValidHostUUID:(nullable NSString*)raw;
++ (nullable NSString*)normalizedHostUUID:(nullable NSString*)raw;
++ (NSString*)localizedMessageForError:(MoonArcArtLaunchError)error;
 
 @end
 

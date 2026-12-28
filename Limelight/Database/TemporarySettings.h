@@ -41,6 +41,8 @@ typedef NS_ENUM(int32_t, ResolutionMode) {
 // A26.1/A26.2 — 59.94 Hz fractional flag carried with ephemeral settings copies
 // (profiles/presets apply it without modifying the saved preference until saved).
 @property (nonatomic) BOOL fractionalRefresh;
+// A34.4 — custom refresh rate in milliHz (0 = use framerate/fractional standard).
+@property (nonatomic) NSInteger customRefreshRateMilliHz;
 @property (nonatomic) BOOL statsOverlay;
 @property (nonatomic) enum {
     VIDEO_SCALING_FIT,

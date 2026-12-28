@@ -178,6 +178,8 @@
 		A26200042F00000100000001 /* MoonArcStreamPresets.m in Sources */ = {isa = PBXBuildFile; fileRef = A26200022F00000100000001 /* MoonArcStreamPresets.m */; };
 		A26200132F00000100000001 /* MoonArcStreamPresetsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A26200122F00000100000001 /* MoonArcStreamPresetsViewController.m */; };
 		A26200142F00000100000001 /* MoonArcStreamPresetsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A26200122F00000100000001 /* MoonArcStreamPresetsViewController.m */; };
+		A32000032F00000100000001 /* MoonArcHostCustomizationViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A32000022F00000100000001 /* MoonArcHostCustomizationViewController.m */; };
+		A32000042F00000100000001 /* MoonArcHostCustomizationViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A32000022F00000100000001 /* MoonArcHostCustomizationViewController.m */; };
 		A26300032F00000100000001 /* MoonArcStreamSessionSummary.m in Sources */ = {isa = PBXBuildFile; fileRef = A26300022F00000100000001 /* MoonArcStreamSessionSummary.m */; };
 		A26300042F00000100000001 /* MoonArcStreamSessionSummary.m in Sources */ = {isa = PBXBuildFile; fileRef = A26300022F00000100000001 /* MoonArcStreamSessionSummary.m */; };
 		A26610032F00000100000001 /* MoonArcQuickMenu.m in Sources */ = {isa = PBXBuildFile; fileRef = A26600022F00000100000001 /* MoonArcQuickMenu.m */; };
@@ -462,6 +464,8 @@
 		A26200022F00000100000001 /* MoonArcStreamPresets.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcStreamPresets.m; sourceTree = "<group>"; };
 		A26200112F00000100000001 /* MoonArcStreamPresetsViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcStreamPresetsViewController.h; sourceTree = "<group>"; };
 		A26200122F00000100000001 /* MoonArcStreamPresetsViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcStreamPresetsViewController.m; sourceTree = "<group>"; };
+		A32000012F00000100000001 /* MoonArcHostCustomizationViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcHostCustomizationViewController.h; sourceTree = "<group>"; };
+		A32000022F00000100000001 /* MoonArcHostCustomizationViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcHostCustomizationViewController.m; sourceTree = "<group>"; };
 		A26300012F00000100000001 /* MoonArcStreamSessionSummary.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcStreamSessionSummary.h; sourceTree = "<group>"; };
 		A26300022F00000100000001 /* MoonArcStreamSessionSummary.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcStreamSessionSummary.m; sourceTree = "<group>"; };
 		A26600012F00000100000001 /* MoonArcQuickMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcQuickMenu.h; sourceTree = "<group>"; };
@@ -794,6 +798,8 @@
 				A26100122F00000100000001 /* MoonArcSettingsProfilesViewController.m */,
 				A26200112F00000100000001 /* MoonArcStreamPresetsViewController.h */,
 				A26200122F00000100000001 /* MoonArcStreamPresetsViewController.m */,
+				A32000012F00000100000001 /* MoonArcHostCustomizationViewController.h */,
+				A32000022F00000100000001 /* MoonArcHostCustomizationViewController.m */,
 				A26300012F00000100000001 /* MoonArcStreamSessionSummary.h */,
 				A26300022F00000100000001 /* MoonArcStreamSessionSummary.m */,
 				FB4A23B61A9D3637004D2EF2 /* LoadingFrameViewController.h */,
@@ -1190,6 +1196,7 @@
 				A26100132F00000100000001 /* MoonArcSettingsProfilesViewController.m in Sources */,
 				A26200032F00000100000001 /* MoonArcStreamPresets.m in Sources */,
 				A26200132F00000100000001 /* MoonArcStreamPresetsViewController.m in Sources */,
+				A32000032F00000100000001 /* MoonArcHostCustomizationViewController.m in Sources */,
 				A26300032F00000100000001 /* MoonArcStreamSessionSummary.m in Sources */,
 				A26610032F00000100000001 /* MoonArcQuickMenu.m in Sources */,
 				A26610062F00000100000001 /* MoonArcPerfLogStore.m in Sources */,
@@ -1248,6 +1255,7 @@
 				A26100142F00000100000001 /* MoonArcSettingsProfilesViewController.m in Sources */,
 				A26200042F00000100000001 /* MoonArcStreamPresets.m in Sources */,
 				A26200142F00000100000001 /* MoonArcStreamPresetsViewController.m in Sources */,
+				A32000042F00000100000001 /* MoonArcHostCustomizationViewController.m in Sources */,
 				A26300042F00000100000001 /* MoonArcStreamSessionSummary.m in Sources */,
 				A26620032F00000100000001 /* MoonArcQuickMenu.m in Sources */,
 				A26620062F00000100000001 /* MoonArcPerfLogStore.m in Sources */,

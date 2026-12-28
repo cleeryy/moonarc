@@ -101,7 +101,10 @@ static NSArray<NSString*>* sParseServerCommands(NSArray<NSString*>* rawValues) {
     host.name = [[self getStringTag:TAG_HOSTNAME] trim];
     host.legacyUniqueId = [[self getStringTag:TAG_UNIQUE_ID] trim];
     host.mac = [[self getStringTag:TAG_MAC_ADDRESS] trim];
-    host.currentGame = [[self getStringTag:TAG_CURRENT_GAME] trim];
+    NSString* currentGame = [[self getStringTag:TAG_CURRENT_GAME] trim];
+    NSString* currentGameUUID = [[self getStringTag:TAG_CURRENT_GAME_UUID] trim];
+    host.currentGame = currentGame.length > 0 ? currentGame : @"0";
+    host.currentGameUUID = currentGameUUID.length > 0 ? currentGameUUID : @"0";
     
     NSInteger httpsPort;
     if ([self getIntTag:TAG_HTTPS_PORT value:&httpsPort]) {
@@ -163,6 +166,7 @@ static NSArray<NSString*>* sParseServerCommands(NSArray<NSString*>* rawValues) {
         // has the semantics that its name would indicate. To contain the effects of this change as much
         // as possible, we'll force the current game to zero if the server isn't in a streaming session.
         host.currentGame = @"0";
+        host.currentGameUUID = @"0";
     }
     
     // GFE uses the Mjolnir codename in their state enum values

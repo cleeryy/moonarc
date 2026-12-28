@@ -17,12 +17,136 @@
 
 #import "MoonArcOnboardingViewController.h"
 #import "LoadingFrameViewController.h"
+#import "MoonArcCloudSync.h"
 #import "Utils.h"
 
 NSString* const MoonArcOnboardingSeenKey = @"MoonArcOnboardingSeen";
 
 static NSString* const kMoonArcOnboardingSunshineURL = @"https://docs.lizardbyte.dev/projects/sunshine/latest/";
-static const NSInteger kMoonArcOnboardingPageCount = 3;
+static const NSInteger kMoonArcOnboardingPageCount = 4;
+
+@class MoonArcAppearanceOptionControl;
+
+static UIImage* moRenderThemePreview(BOOL monochrome, MoonArcCoquettePalette palette, UITraitCollection* traits);
+static UIImage* moRenderPaletteSwatch(MoonArcCoquettePalette palette, UITraitCollection* traits);
+
+@interface MoonArcAppearanceOptionControl : UIControl
+@property (nonatomic, strong) UILabel* titleLabel;
+@property (nonatomic, strong) UIImageView* previewImageView;
+@property (nonatomic, strong) UILabel* previewLabel;
+@property (nonatomic, strong) UIImageView* checkView;
+@property (nonatomic, copy) NSString* localizedTitle;
+- (instancetype)initWithTitle:(NSString*)title;
+- (void)applySelected:(BOOL)selected
+                accent:(UIColor*)accent
+                 label:(UIColor*)label
+                  card:(UIColor*)card
+                border:(UIColor*)border
+          cornerRadius:(CGFloat)cornerRadius;
+@end
+
+@implementation MoonArcAppearanceOptionControl {
+    UIStackView* _stack;
+}
+- (instancetype)initWithTitle:(NSString*)title {
+    self = [super initWithFrame:CGRectZero];
+    if (self != nil) {
+        self.translatesAutoresizingMaskIntoConstraints = NO;
+        self.isAccessibilityElement = YES;
+        self.accessibilityTraits = UIAccessibilityTraitButton;
+        self.accessibilityHint = MoonArcLocalized(@"Double tap to select");
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+        self.layer.borderWidth = 2.0;
+        self.localizedTitle = title;
+        _previewImageView = [[UIImageView alloc] init];
+        _previewImageView.translatesAutoresizingMaskIntoConstraints = NO;
+        _previewImageView.contentMode = UIViewContentModeScaleAspectFit;
+        _previewImageView.isAccessibilityElement = NO;
+        _previewLabel = [[UILabel alloc] init];
+        _previewLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _previewLabel.textAlignment = NSTextAlignmentCenter;
+        _previewLabel.adjustsFontForContentSizeCategory = YES;
+        _previewLabel.isAccessibilityElement = NO;
+        _previewLabel.text = @"Aa";
+        _titleLabel = [[UILabel alloc] init];
+        _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _titleLabel.textAlignment = NSTextAlignmentCenter;
+        _titleLabel.numberOfLines = 0;
+        _titleLabel.adjustsFontForContentSizeCategory = YES;
+        _titleLabel.text = title;
+        _titleLabel.isAccessibilityElement = NO;
+        _checkView = [[UIImageView alloc] init];
+        _checkView.translatesAutoresizingMaskIntoConstraints = NO;
+        _checkView.image = [UIImage systemImageNamed:@"checkmark.circle.fill"
+                                   withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightBold]];
+        _checkView.contentMode = UIViewContentModeScaleAspectFit;
+        _checkView.isAccessibilityElement = NO;
+        _checkView.hidden = YES;
+        _stack = [[UIStackView alloc] initWithArrangedSubviews:@[_previewImageView, _previewLabel, _titleLabel]];
+        _stack.translatesAutoresizingMaskIntoConstraints = NO;
+        _stack.axis = UILayoutConstraintAxisVertical;
+        _stack.alignment = UIStackViewAlignmentCenter;
+        _stack.spacing = 5.0;
+        [self addSubview:_stack];
+        [self addSubview:_checkView];
+        NSLayoutConstraint* previewWidth = [_previewImageView.widthAnchor constraintEqualToConstant:56.0];
+        previewWidth.priority = 750.0;
+        [NSLayoutConstraint activateConstraints:@[
+            [_stack.topAnchor constraintEqualToAnchor:self.topAnchor constant:9.0],
+            [_stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:6.0],
+            [_stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-6.0],
+            [_stack.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-9.0],
+            [_previewImageView.heightAnchor constraintEqualToConstant:42.0],
+            previewWidth,
+            [_previewImageView.widthAnchor constraintLessThanOrEqualToAnchor:_stack.widthAnchor],
+            [_checkView.topAnchor constraintEqualToAnchor:self.topAnchor constant:4.0],
+            [_checkView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-4.0],
+            [_checkView.widthAnchor constraintEqualToConstant:18.0],
+            [_checkView.heightAnchor constraintEqualToConstant:18.0],
+        ]];
+        _previewLabel.hidden = YES;
+        _previewImageView.hidden = NO;
+        [self addTarget:self action:@selector(moTouchDown) forControlEvents:UIControlEventTouchDown];
+        [self addTarget:self action:@selector(moTouchUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    }
+    return self;
+}
+- (void)moTouchDown {
+    self.alpha = 0.72;
+}
+- (void)moTouchUp {
+    self.alpha = 1.0;
+}
+- (void)setSelected:(BOOL)selected {
+    [super setSelected:selected];
+    [self updateAccessibilityState];
+}
+- (void)updateAccessibilityState {
+    self.checkView.hidden = !self.selected;
+    UIAccessibilityTraits traits = UIAccessibilityTraitButton;
+    if (self.selected) traits |= UIAccessibilityTraitSelected;
+    self.accessibilityTraits = traits;
+    self.accessibilityLabel = self.localizedTitle;
+    self.accessibilityValue = self.selected ? MoonArcLocalized(@"Selected") : nil;
+}
+- (void)applySelected:(BOOL)selected
+                accent:(UIColor*)accent
+                 label:(UIColor*)label
+                  card:(UIColor*)card
+                border:(UIColor*)border
+          cornerRadius:(CGFloat)cornerRadius {
+    self.layer.cornerRadius = cornerRadius;
+    self.backgroundColor = card;
+    self.layer.borderColor = (selected ? accent : border).CGColor;
+    self.layer.borderWidth = selected ? 2.0 : 1.0;
+    self.titleLabel.textColor = label;
+    self.titleLabel.font = MoonArcFontForStyleWithWeightMaxSize(MoonArcTextStyleCaption, UIFontWeightSemibold, 16.0);
+    self.previewLabel.textColor = label;
+    self.checkView.tintColor = accent;
+    self.selected = selected;
+    [self updateAccessibilityState];
+}
+@end
 
 BOOL MoonArcOnboardingHasBeenSeen(void) {
     id value = [[NSUserDefaults standardUserDefaults] objectForKey:MoonArcOnboardingSeenKey];
@@ -58,6 +182,98 @@ static UIColor* moLabel(void) { return MoonArcColorForToken(MoonArcColorTokenLab
 static UIColor* moSecondary(void) { return MoonArcColorForToken(MoonArcColorTokenSecondaryLabel); }
 static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorTokenTertiaryLabel); }
 
+static UIImage* moRenderThemePreview(BOOL monochrome, MoonArcCoquettePalette palette, UITraitCollection* traits) {
+    CGSize size = CGSizeMake(56.0, 42.0);
+    UIGraphicsImageRenderer* renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext* ctx) {
+        UIColor* bg = monochrome
+            ? MoonArcColorForTokenInTraitCollection(MoonArcColorTokenBackground, traits)
+            : MoonArcCoquettePaletteColor(palette, MoonArcColorTokenBackground, traits);
+        UIColor* surface = monochrome
+            ? MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSurface, traits)
+            : MoonArcCoquettePaletteColor(palette, MoonArcColorTokenSurface, traits);
+        UIColor* elevated = monochrome
+            ? MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSurfaceElevated, traits)
+            : MoonArcCoquettePaletteColor(palette, MoonArcColorTokenSurfaceElevated, traits);
+        UIColor* accent = monochrome
+            ? MoonArcColorForTokenInTraitCollection(MoonArcColorTokenLabel, traits)
+            : MoonArcCoquettePaletteColor(palette, MoonArcColorTokenAccent, traits);
+        UIColor* sep = monochrome
+            ? MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, traits)
+            : MoonArcCoquettePaletteColor(palette, MoonArcColorTokenSeparator, traits);
+        UIBezierPath* outer = [UIBezierPath bezierPathWithRoundedRect:CGRectInset((CGRect){CGPointZero, size}, 1.0, 1.0)
+                                                           cornerRadius:monochrome ? 7.0 : 12.0];
+        [bg setFill];
+        [outer fill];
+        [sep setStroke];
+        outer.lineWidth = 1.0;
+        [outer stroke];
+        UIBezierPath* card = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(8.0, 7.0, 40.0, 28.0)
+                                                           cornerRadius:monochrome ? 4.0 : 8.0];
+        [surface setFill];
+        [card fill];
+        UIBezierPath* pill = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(13.0, 12.0, 17.0, 4.5) cornerRadius:2.2];
+        [elevated setFill];
+        [pill fill];
+        UIBezierPath* dot = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(13.0, 21.0, 9.0, 9.0)];
+        [accent setFill];
+        [dot fill];
+        UIColor* glyphColor = accent;
+        if (!monochrome) {
+            UIBezierPath* heart = [UIBezierPath bezierPath];
+            CGFloat cx = 38.0, cy = 21.5, s = 3.8;
+            [heart moveToPoint:CGPointMake(cx, cy + s * 0.9)];
+            [heart addCurveToPoint:CGPointMake(cx - s * 1.6, cy - s * 0.3)
+                     controlPoint1:CGPointMake(cx - s * 0.7, cy + s * 0.35)
+                     controlPoint2:CGPointMake(cx - s * 1.6, cy + s * 0.2)];
+            [heart addCurveToPoint:CGPointMake(cx, cy - s * 0.45)
+                     controlPoint1:CGPointMake(cx - s * 1.6, cy - s * 1.15)
+                     controlPoint2:CGPointMake(cx - s * 0.15, cy - s * 1.15)];
+            [heart addCurveToPoint:CGPointMake(cx + s * 1.6, cy - s * 0.3)
+                     controlPoint1:CGPointMake(cx + s * 0.15, cy - s * 1.15)
+                     controlPoint2:CGPointMake(cx + s * 1.6, cy - s * 1.15)];
+            [heart addCurveToPoint:CGPointMake(cx, cy + s * 0.9)
+                     controlPoint1:CGPointMake(cx + s * 1.6, cy + s * 0.2)
+                     controlPoint2:CGPointMake(cx + s * 0.7, cy + s * 0.35)];
+            [accent setFill];
+            [heart fill];
+        } else {
+            UIBezierPath* sq = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(33.5, 19.5, 10.0, 10.0) cornerRadius:2.5];
+            [glyphColor setFill];
+            [sq fill];
+        }
+    }];
+}
+
+static UIImage* moRenderPaletteSwatch(MoonArcCoquettePalette palette, UITraitCollection* traits) {
+    CGSize size = CGSizeMake(56.0, 54.0);
+    UIGraphicsImageRenderer* renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext* ctx) {
+        UIColor* bg = MoonArcCoquettePaletteColor(palette, MoonArcColorTokenBackground, traits);
+        UIColor* surface = MoonArcCoquettePaletteColor(palette, MoonArcColorTokenSurface, traits);
+        UIColor* elevated = MoonArcCoquettePaletteColor(palette, MoonArcColorTokenSurfaceElevated, traits);
+        UIColor* accent = MoonArcCoquettePaletteColor(palette, MoonArcColorTokenAccent, traits);
+        UIColor* label = MoonArcCoquettePaletteColor(palette, MoonArcColorTokenLabel, traits);
+        UIColor* separator = MoonArcCoquettePaletteColor(palette, MoonArcColorTokenSeparator, traits);
+        UIBezierPath* outer = [UIBezierPath bezierPathWithRoundedRect:CGRectInset((CGRect){CGPointZero, size}, 1.0, 1.0)
+                                                           cornerRadius:12.0];
+        [bg setFill];
+        [outer fill];
+        [separator setStroke];
+        outer.lineWidth = 1.0;
+        [outer stroke];
+        UIBezierPath* pill = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(7.0, 9.0, 42.0, 30.0) cornerRadius:9.0];
+        [surface setFill];
+        [pill fill];
+        NSArray<UIColor*>* dots = @[elevated, accent, label, accent];
+        for (NSUInteger i = 0; i < dots.count; i++) {
+            UIBezierPath* p = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(12.0 + i * 9.0, 20.0, 7.5, 8.0)];
+            [dots[i] setFill];
+            [p fill];
+        }
+    }];
+}
+
 @interface MoonArcOnboardingViewController () <UIScrollViewDelegate, UIAdaptivePresentationControllerDelegate>
 @property (nonatomic, assign, readwrite) NSInteger pageIndex;
 @property (nonatomic, strong, readwrite) UIScrollView* pagesScrollView;
@@ -83,6 +299,31 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
 @property (nonatomic, strong) UILabel* flowDeviceLabel;
 @property (nonatomic, strong) NSArray<UIScrollView*>* pageScrollViews;
 @property (nonatomic, strong) UIStackView* bottomBar;
+@property (nonatomic, strong, readwrite) UIControl* themeCoquetteButton;
+@property (nonatomic, strong, readwrite) UIControl* themeMonochromeButton;
+@property (nonatomic, strong, readwrite) NSArray<UIControl*>* paletteButtons;
+@property (nonatomic, strong, readwrite) NSArray<UIControl*>* typographyButtons;
+@property (nonatomic, strong, readwrite) UIView* paletteSectionView;
+@property (nonatomic, strong, readwrite) UIView* appearancePreviewCard;
+@property (nonatomic, strong, readwrite) UILabel* appearancePreviewTitleLabel;
+@property (nonatomic, strong, readwrite) UILabel* appearancePreviewSubtitleLabel;
+@property (nonatomic, strong, readwrite) UIButton* appearancePreviewConnectButton;
+@property (nonatomic, strong, readwrite) UISwitch* appearancePreviewSwitch;
+@property (nonatomic, strong, readwrite) NSArray<UILabel*>* appearanceAuxiliaryLabels;
+@property (nonatomic, strong) UILabel* appearancePreviewSwitchLabel;
+@property (nonatomic, strong) UIView* previewIconBadge;
+@property (nonatomic, strong) UIImageView* previewIconView;
+@property (nonatomic, strong) UIStackView* paletteStackContainer;
+@property (nonatomic, strong) UILabel* themeHeaderLabel;
+@property (nonatomic, strong) UILabel* paletteHeaderLabel;
+@property (nonatomic, strong) UILabel* typographyHeaderLabel;
+@property (nonatomic, strong) UILabel* previewHeaderLabel;
+- (UIScrollView*)buildAppearancePage;
+- (void)moRefreshAppearanceControls;
+- (void)moThemeChoiceTapped:(UIControl*)sender;
+- (void)moPaletteChoiceTapped:(UIControl*)sender;
+- (void)moTypographyChoiceTapped:(UIControl*)sender;
+- (void)moRegisterSurface:(UIView*)view baseRadius:(CGFloat)baseRadius;
 @property (nonatomic, assign) BOOL finishing;
 @property (nonatomic, assign) BOOL didAnnounceAppear;
 @property (nonatomic, assign) BOOL programmaticScroll;
@@ -122,6 +363,9 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
     NSMutableArray<UILabel*>* _infoDetailLabelsM;
     NSMutableArray<UIView*>* _surfaceViewsM;
     NSMutableArray<UIImageView*>* _iconViewsM;
+    NSMutableArray<UILabel*>* _appearanceAuxiliaryLabelsM;
+    NSMutableArray<UIImageView*>* _heroIconViewsM;
+    NSMapTable<UIView*, NSNumber*>* _surfaceBaseRadii;
 }
 
 - (instancetype)init {
@@ -162,6 +406,9 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
     _infoDetailLabelsM = [NSMutableArray array];
     _surfaceViewsM = [NSMutableArray array];
     _iconViewsM = [NSMutableArray array];
+    _appearanceAuxiliaryLabelsM = [NSMutableArray array];
+    _heroIconViewsM = [NSMutableArray array];
+    _surfaceBaseRadii = [NSMapTable weakToStrongObjectsMapTable];
 
     [self buildTopBar];
     [self buildPages];
@@ -178,11 +425,16 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
     self.iconViews = [_iconViewsM copy];
     self.pageScrollViews = [_pageScrollViewsM copy];
     self.pageViews = [_pageScrollViewsM copy];
+    self.appearanceAuxiliaryLabels = [_appearanceAuxiliaryLabelsM copy];
     _pageIndex = 0;
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(languageDidChange:)
                                                  name:MoonArcLanguageDidChangeNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(moThemeDidChange:)
+                                                 name:MoonArcThemeDidChangeNotification
                                                object:nil];
 
     [self relocalize];
@@ -198,18 +450,133 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
     [self moUpdateDynamicAppearance];
 }
 
+- (void)moThemeDidChange:(NSNotification*)notification {
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        MoonArcOnboardingViewController* s = weakSelf;
+        if (s == nil || !s.isViewLoaded) return;
+        [s moUpdateDynamicAppearance];
+    });
+}
+
+- (void)moRegisterSurface:(UIView*)view baseRadius:(CGFloat)baseRadius {
+    if (view == nil) return;
+    if ([_surfaceViewsM indexOfObjectIdenticalTo:view] == NSNotFound) {
+        [_surfaceViewsM addObject:view];
+    }
+    if (baseRadius > 0.0) {
+        [_surfaceBaseRadii setObject:@(baseRadius) forKey:view];
+    }
+}
+
+- (void)moRefreshButtonAppearance:(UIButton*)button style:(NSInteger)style title:(NSString*)title weight:(UIFontWeight)weight {
+    if (button == nil) return;
+    UIButtonConfiguration* config = button.configuration ?: [UIButtonConfiguration plainButtonConfiguration];
+    if (style == 0) {
+        config.baseBackgroundColor = MoonArcCoquetteThemeEnabled()
+            ? MoonArcColorForToken(MoonArcColorTokenAccent)
+            : moLabel();
+        config.baseForegroundColor = MoonArcColorForToken(MoonArcColorTokenOnAccent);
+    } else if (style == 1) {
+        config.baseBackgroundColor = MoonArcColorForToken(MoonArcColorTokenControlFill);
+        config.baseForegroundColor = moLabel();
+    } else {
+        config.baseForegroundColor = moLabel();
+    }
+    CGFloat maxSize = (style == 0 || style == 1) ? 24.0 : 22.0;
+    config.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id>* (NSDictionary<NSAttributedStringKey, id>* attrs) {
+        NSMutableDictionary* out = [attrs mutableCopy];
+        out[NSFontAttributeName] = MoonArcFontForStyleWithWeightMaxSize(MoonArcTextStyleCallout, weight, maxSize);
+        return out;
+    };
+    config.title = title ?: @"";
+    button.configuration = config;
+}
+
 - (void)moUpdateDynamicAppearance {
     self.view.backgroundColor = moBackground();
+    BOOL coquette = MoonArcCoquetteThemeEnabled();
     if (self.pageControl != nil) {
-        self.pageControl.currentPageIndicatorTintColor = moLabel();
+        self.pageControl.currentPageIndicatorTintColor = coquette ? MoonArcColorForToken(MoonArcColorTokenAccent) : moLabel();
         self.pageControl.pageIndicatorTintColor = moTertiary();
     }
     CGColorRef border = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
     for (UIView* view in _surfaceViewsM) {
+        view.backgroundColor = moSurface();
+        NSNumber* base = [_surfaceBaseRadii objectForKey:view];
+        if (base != nil) {
+            view.layer.cornerRadius = MoonArcThemeCornerRadius([base doubleValue]);
+        }
         if (view.layer.borderWidth > 0.0) {
             view.layer.borderColor = border;
         }
     }
+    for (UILabel* label in _titleLabelsM) {
+        label.textColor = moLabel();
+        label.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleTitle1, UIFontWeightBold);
+    }
+    for (UILabel* label in _subtitleLabelsM) {
+        label.textColor = moSecondary();
+        label.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleBody, UIFontWeightRegular);
+    }
+    for (UILabel* label in _stepTitleLabelsM) {
+        label.textColor = moLabel();
+        label.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleBody, UIFontWeightSemibold);
+    }
+    for (UILabel* label in _stepDetailLabelsM) {
+        label.textColor = moSecondary();
+        label.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleFootnote, UIFontWeightRegular);
+    }
+    for (UILabel* label in _infoTitleLabelsM) {
+        label.textColor = moLabel();
+        label.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleBody, UIFontWeightSemibold);
+    }
+    for (UILabel* label in _infoDetailLabelsM) {
+        label.textColor = moSecondary();
+        label.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleFootnote, UIFontWeightRegular);
+    }
+    self.flowPcLabel.textColor = moSecondary();
+    self.flowDeviceLabel.textColor = moSecondary();
+    self.flowPcLabel.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleSubheadline, UIFontWeightMedium);
+    self.flowDeviceLabel.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleSubheadline, UIFontWeightMedium);
+    self.brandLabel.textColor = moTertiary();
+    self.brandLabel.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleCaption, UIFontWeightSemibold);
+    for (UIImageView* icon in _iconViewsM) {
+        icon.tintColor = moLabel();
+    }
+    for (UIImageView* heroIcon in _heroIconViewsM) {
+        heroIcon.tintColor = coquette ? MoonArcColorForToken(MoonArcColorTokenAccent) : moLabel();
+    }
+    for (UILabel* label in _appearanceAuxiliaryLabelsM) {
+        label.textColor = moSecondary();
+    }
+    if (self.previewIconBadge != nil) {
+        self.previewIconBadge.backgroundColor = coquette
+            ? MoonArcColorForToken(MoonArcColorTokenAccent)
+            : moLabel();
+        self.previewIconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(10.0);
+    }
+    if (self.previewIconView != nil) {
+        self.previewIconView.tintColor = coquette
+            ? MoonArcColorForToken(MoonArcColorTokenOnAccent)
+            : MoonArcColorForToken(MoonArcColorTokenOnAccent);
+    }
+    [self moRefreshButtonAppearance:self.skipButton style:2
+                              title:self.skipButton.configuration.title
+                             weight:UIFontWeightMedium];
+    [self moRefreshButtonAppearance:self.backButton style:1
+                              title:self.backButton.configuration.title
+                             weight:UIFontWeightSemibold];
+    [self moRefreshButtonAppearance:self.secondaryButton style:1
+                              title:self.secondaryButton.configuration.title
+                             weight:UIFontWeightSemibold];
+    [self moRefreshButtonAppearance:self.primaryButton style:0
+                              title:self.primaryButton.configuration.title
+                             weight:UIFontWeightSemibold];
+    [self moRefreshButtonAppearance:self.sunshineButton style:1
+                              title:self.sunshineButton.configuration.title
+                             weight:UIFontWeightSemibold];
+    [self moRefreshAppearanceControls];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -247,6 +614,7 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
         MoonArcOnboardingViewController* s = weakSelf;
         if (s == nil) return;
         [s relocalize];
+        [s moUpdateDynamicAppearance];
     });
 }
 
@@ -302,6 +670,7 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
     badge.isAccessibilityElement = NO;
     UIColor* iconColor = MoonArcCoquetteThemeEnabled() ? MoonArcColorForToken(MoonArcColorTokenAccent) : moLabel();
     UIImageView* icon = [self iconViewWithSymbol:symbol pointSize:44.0 color:iconColor];
+    [_heroIconViewsM addObject:icon];
     [badge addSubview:icon];
     [NSLayoutConstraint activateConstraints:@[
         [badge.widthAnchor constraintEqualToConstant:104.0],
@@ -311,7 +680,7 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
         [icon.widthAnchor constraintEqualToConstant:56.0],
         [icon.heightAnchor constraintEqualToConstant:56.0],
     ]];
-    [_surfaceViewsM addObject:badge];
+    [self moRegisterSurface:badge baseRadius:30.0];
     return badge;
 }
 
@@ -345,7 +714,7 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
         [icon.widthAnchor constraintEqualToConstant:22.0],
         [icon.heightAnchor constraintEqualToConstant:22.0],
     ]];
-    [_surfaceViewsM addObject:container];
+    [self moRegisterSurface:container baseRadius:10.0];
     return container;
 }
 
@@ -357,7 +726,7 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
     card.layer.cornerCurve = kCACornerCurveContinuous;
     card.layer.borderWidth = 1.0;
     card.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
-    [_surfaceViewsM addObject:card];
+    [self moRegisterSurface:card baseRadius:MoonArcRadiusMedium];
     return card;
 }
 
@@ -514,7 +883,7 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
         numberBadge.backgroundColor = moSurfaceElevated();
         numberBadge.layer.cornerRadius = MoonArcThemeCornerRadius(13.0);
         numberBadge.layer.cornerCurve = kCACornerCurveContinuous;
-        [_surfaceViewsM addObject:numberBadge];
+        [self moRegisterSurface:numberBadge baseRadius:13.0];
         UILabel* numberLabel = [[UILabel alloc] init];
         numberLabel.translatesAutoresizingMaskIntoConstraints = NO;
         numberLabel.text = [NSString stringWithFormat:@"%ld", (long)(i + 1)];
@@ -603,12 +972,12 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
     UIView* hero = [self heroRowWithBadge:[self heroBadgeWithSymbol:addPCSymbol]];
     [stack addArrangedSubview:hero];
 
-    UILabel* title = [self titleLabelAtIndex:2];
+    UILabel* title = [self titleLabelAtIndex:3];
     [stack addArrangedSubview:title];
     [stack setCustomSpacing:20.0 afterView:hero];
     [stack setCustomSpacing:10.0 afterView:title];
 
-    UILabel* subtitle = [self subtitleLabelAtIndex:2];
+    UILabel* subtitle = [self subtitleLabelAtIndex:3];
     [stack addArrangedSubview:subtitle];
     [stack setCustomSpacing:24.0 afterView:subtitle];
 
@@ -681,7 +1050,358 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
     ]];
     [stack addArrangedSubview:card];
 
+    return [self pageScrollWithStack:stack pageIndex:3];
+}
+
+#pragma mark - Page 3 — Appearance (A31.3)
+
+- (UILabel*)moMakeAppearanceHeaderWithIdentifier:(NSString*)identifier {
+    UILabel* label = [[UILabel alloc] init];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleSubheadline, UIFontWeightSemibold);
+    label.adjustsFontForContentSizeCategory = YES;
+    label.numberOfLines = 0;
+    label.accessibilityTraits = UIAccessibilityTraitHeader;
+    label.accessibilityIdentifier = identifier;
+    [_appearanceAuxiliaryLabelsM addObject:label];
+    return label;
+}
+
+- (UIScrollView*)buildAppearancePage {
+    UIStackView* stack = [self pageStack];
+
+    NSString* appearanceSymbol = @"paintpalette";
+    UIView* hero = [self heroRowWithBadge:[self heroBadgeWithSymbol:appearanceSymbol]];
+    [stack addArrangedSubview:hero];
+
+    UILabel* title = [self titleLabelAtIndex:2];
+    [stack addArrangedSubview:title];
+    [stack setCustomSpacing:20.0 afterView:hero];
+    [stack setCustomSpacing:10.0 afterView:title];
+
+    UILabel* subtitle = [self subtitleLabelAtIndex:2];
+    [stack addArrangedSubview:subtitle];
+    [stack setCustomSpacing:22.0 afterView:subtitle];
+
+    // Theme cards.
+    self.themeHeaderLabel = [self moMakeAppearanceHeaderWithIdentifier:@"onboardingAppearanceThemeHeader"];
+    [stack addArrangedSubview:self.themeHeaderLabel];
+    [stack setCustomSpacing:8.0 afterView:self.themeHeaderLabel];
+
+    MoonArcAppearanceOptionControl* coquette = [[MoonArcAppearanceOptionControl alloc] initWithTitle:MoonArcLocalized(@"Coquette")];
+    coquette.tag = 0;
+    coquette.accessibilityIdentifier = @"onboardingThemeCoquette";
+    [coquette addTarget:self action:@selector(moThemeChoiceTapped:) forControlEvents:UIControlEventTouchUpInside];
+    MoonArcAppearanceOptionControl* monochrome = [[MoonArcAppearanceOptionControl alloc] initWithTitle:MoonArcLocalized(@"Monochrome")];
+    monochrome.tag = 1;
+    monochrome.accessibilityIdentifier = @"onboardingThemeMonochrome";
+    [monochrome addTarget:self action:@selector(moThemeChoiceTapped:) forControlEvents:UIControlEventTouchUpInside];
+    self.themeCoquetteButton = coquette;
+    self.themeMonochromeButton = monochrome;
+    [self moRegisterSurface:coquette baseRadius:14.0];
+    [self moRegisterSurface:monochrome baseRadius:14.0];
+
+    UIStackView* themeRow = [[UIStackView alloc] initWithArrangedSubviews:@[coquette, monochrome]];
+    themeRow.translatesAutoresizingMaskIntoConstraints = NO;
+    themeRow.axis = UILayoutConstraintAxisHorizontal;
+    themeRow.distribution = UIStackViewDistributionFillEqually;
+    themeRow.alignment = UIStackViewAlignmentFill;
+    themeRow.spacing = 10.0;
+    [themeRow.heightAnchor constraintGreaterThanOrEqualToConstant:98.0].active = YES;
+    [stack addArrangedSubview:themeRow];
+    [stack setCustomSpacing:18.0 afterView:themeRow];
+
+    // Palette section (shown only in Coquette).
+    self.paletteHeaderLabel = [self moMakeAppearanceHeaderWithIdentifier:@"onboardingAppearancePaletteHeader"];
+    UIStackView* paletteRow = [[UIStackView alloc] init];
+    paletteRow.translatesAutoresizingMaskIntoConstraints = NO;
+    paletteRow.axis = UILayoutConstraintAxisHorizontal;
+    paletteRow.distribution = UIStackViewDistributionFillEqually;
+    paletteRow.alignment = UIStackViewAlignmentFill;
+    paletteRow.spacing = 8.0;
+    NSArray<NSString*>* paletteIds = @[@"onboardingPaletteRose", @"onboardingPaletteLavande",
+                                      @"onboardingPaletteMenthe", @"onboardingPalettePeche"];
+    NSMutableArray<UIControl*>* palettes = [NSMutableArray array];
+    for (NSInteger i = 0; i < MoonArcCoquettePaletteCount; i++) {
+        MoonArcCoquettePalette palette = (MoonArcCoquettePalette)i;
+        MoonArcAppearanceOptionControl* control = [[MoonArcAppearanceOptionControl alloc] initWithTitle:MoonArcCoquettePaletteName(palette)];
+        control.tag = i;
+        control.accessibilityIdentifier = paletteIds[(NSUInteger)i];
+        [control addTarget:self action:@selector(moPaletteChoiceTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [self moRegisterSurface:control baseRadius:14.0];
+        [palettes addObject:control];
+        [paletteRow addArrangedSubview:control];
+    }
+    self.paletteButtons = [palettes copy];
+    [paletteRow.heightAnchor constraintGreaterThanOrEqualToConstant:88.0].active = YES;
+    self.paletteStackContainer = [[UIStackView alloc] initWithArrangedSubviews:@[self.paletteHeaderLabel, paletteRow]];
+    self.paletteStackContainer.translatesAutoresizingMaskIntoConstraints = NO;
+    self.paletteStackContainer.axis = UILayoutConstraintAxisVertical;
+    self.paletteStackContainer.alignment = UIStackViewAlignmentFill;
+    self.paletteStackContainer.spacing = 8.0;
+    self.paletteSectionView = self.paletteStackContainer;
+    [stack addArrangedSubview:self.paletteStackContainer];
+    [stack setCustomSpacing:18.0 afterView:self.paletteStackContainer];
+
+    // Typography choices.
+    self.typographyHeaderLabel = [self moMakeAppearanceHeaderWithIdentifier:@"onboardingAppearanceTypographyHeader"];
+    [stack addArrangedSubview:self.typographyHeaderLabel];
+    [stack setCustomSpacing:8.0 afterView:self.typographyHeaderLabel];
+
+    UIStackView* typographyRow = [[UIStackView alloc] init];
+    typographyRow.translatesAutoresizingMaskIntoConstraints = NO;
+    typographyRow.axis = UILayoutConstraintAxisHorizontal;
+    typographyRow.distribution = UIStackViewDistributionFillEqually;
+    typographyRow.alignment = UIStackViewAlignmentFill;
+    typographyRow.spacing = 8.0;
+    NSArray<NSString*>* typographyIds = @[@"onboardingTypographyRounded",
+                                          @"onboardingTypographyClassic",
+                                          @"onboardingTypographySerif"];
+    NSMutableArray<UIControl*>* typographyControls = [NSMutableArray array];
+    for (NSInteger i = 0; i < 3; i++) {
+        MoonArcTypographyMode mode = (MoonArcTypographyMode)i;
+        MoonArcAppearanceOptionControl* control = [[MoonArcAppearanceOptionControl alloc] initWithTitle:MoonArcTypographyModeName(mode)];
+        control.tag = i;
+        control.accessibilityIdentifier = typographyIds[(NSUInteger)i];
+        control.previewImageView.hidden = YES;
+        control.previewLabel.hidden = NO;
+        [control addTarget:self action:@selector(moTypographyChoiceTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [self moRegisterSurface:control baseRadius:14.0];
+        [typographyControls addObject:control];
+        [typographyRow addArrangedSubview:control];
+    }
+    self.typographyButtons = [typographyControls copy];
+    [typographyRow.heightAnchor constraintGreaterThanOrEqualToConstant:82.0].active = YES;
+    [stack addArrangedSubview:typographyRow];
+    [stack setCustomSpacing:18.0 afterView:typographyRow];
+
+    // Live preview.
+    self.previewHeaderLabel = [self moMakeAppearanceHeaderWithIdentifier:@"onboardingAppearancePreviewHeader"];
+    [stack addArrangedSubview:self.previewHeaderLabel];
+    [stack setCustomSpacing:8.0 afterView:self.previewHeaderLabel];
+
+    UIView* card = [[UIView alloc] init];
+    card.translatesAutoresizingMaskIntoConstraints = NO;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.layer.borderWidth = 1.0;
+    card.accessibilityIdentifier = @"onboardingAppearancePreview";
+    [self moRegisterSurface:card baseRadius:MoonArcRadiusMedium];
+    self.appearancePreviewCard = card;
+
+    self.previewIconBadge = [[UIView alloc] init];
+    self.previewIconBadge.translatesAutoresizingMaskIntoConstraints = NO;
+    self.previewIconBadge.layer.cornerCurve = kCACornerCurveContinuous;
+    self.previewIconBadge.isAccessibilityElement = NO;
+    self.previewIconView = [[UIImageView alloc] init];
+    self.previewIconView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.previewIconView.contentMode = UIViewContentModeScaleAspectFit;
+    self.previewIconView.isAccessibilityElement = NO;
+    [self.previewIconBadge addSubview:self.previewIconView];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.previewIconBadge.widthAnchor constraintEqualToConstant:36.0],
+        [self.previewIconBadge.heightAnchor constraintEqualToConstant:36.0],
+        [self.previewIconView.centerXAnchor constraintEqualToAnchor:self.previewIconBadge.centerXAnchor],
+        [self.previewIconView.centerYAnchor constraintEqualToAnchor:self.previewIconBadge.centerYAnchor],
+        [self.previewIconView.widthAnchor constraintEqualToConstant:20.0],
+        [self.previewIconView.heightAnchor constraintEqualToConstant:20.0],
+    ]];
+
+    self.appearancePreviewTitleLabel = [[UILabel alloc] init];
+    self.appearancePreviewTitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.appearancePreviewTitleLabel.numberOfLines = 0;
+    self.appearancePreviewTitleLabel.adjustsFontForContentSizeCategory = YES;
+    self.appearancePreviewTitleLabel.accessibilityIdentifier = @"onboardingPreviewHost";
+    self.appearancePreviewSubtitleLabel = [[UILabel alloc] init];
+    self.appearancePreviewSubtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.appearancePreviewSubtitleLabel.numberOfLines = 0;
+    self.appearancePreviewSubtitleLabel.adjustsFontForContentSizeCategory = YES;
+    self.appearancePreviewSubtitleLabel.accessibilityIdentifier = @"onboardingPreviewStatus";
+    [_appearanceAuxiliaryLabelsM addObject:self.appearancePreviewTitleLabel];
+    [_appearanceAuxiliaryLabelsM addObject:self.appearancePreviewSubtitleLabel];
+    UIStackView* hostText = [[UIStackView alloc] initWithArrangedSubviews:@[self.appearancePreviewTitleLabel,
+                                                                            self.appearancePreviewSubtitleLabel]];
+    hostText.translatesAutoresizingMaskIntoConstraints = NO;
+    hostText.axis = UILayoutConstraintAxisVertical;
+    hostText.alignment = UIStackViewAlignmentFill;
+    hostText.spacing = 1.0;
+    UIStackView* hostRow = [[UIStackView alloc] initWithArrangedSubviews:@[self.previewIconBadge, hostText]];
+    hostRow.translatesAutoresizingMaskIntoConstraints = NO;
+    hostRow.axis = UILayoutConstraintAxisHorizontal;
+    hostRow.alignment = UIStackViewAlignmentCenter;
+    hostRow.spacing = 10.0;
+
+    UIButton* connect = [UIButton buttonWithType:UIButtonTypeSystem];
+    connect.translatesAutoresizingMaskIntoConstraints = NO;
+    UIButtonConfiguration* connectConfig = [UIButtonConfiguration filledButtonConfiguration];
+    connectConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    connectConfig.contentInsets = NSDirectionalEdgeInsetsMake(9.0, 14.0, 9.0, 14.0);
+    connect.configuration = connectConfig;
+    connect.titleLabel.adjustsFontForContentSizeCategory = YES;
+    connect.accessibilityIdentifier = @"onboardingPreviewConnect";
+    self.appearancePreviewConnectButton = connect;
+    [connect.heightAnchor constraintGreaterThanOrEqualToConstant:40.0].active = YES;
+
+    self.appearancePreviewSwitchLabel = [[UILabel alloc] init];
+    self.appearancePreviewSwitchLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.appearancePreviewSwitchLabel.numberOfLines = 0;
+    self.appearancePreviewSwitchLabel.adjustsFontForContentSizeCategory = YES;
+    self.appearancePreviewSwitchLabel.accessibilityIdentifier = @"onboardingPreviewAutoConnectLabel";
+    [_appearanceAuxiliaryLabelsM addObject:self.appearancePreviewSwitchLabel];
+    self.appearancePreviewSwitch = [[UISwitch alloc] init];
+    self.appearancePreviewSwitch.translatesAutoresizingMaskIntoConstraints = NO;
+    self.appearancePreviewSwitch.on = YES;
+    self.appearancePreviewSwitch.userInteractionEnabled = NO;
+    self.appearancePreviewSwitch.accessibilityIdentifier = @"onboardingPreviewSwitch";
+    UIStackView* switchRow = [[UIStackView alloc] initWithArrangedSubviews:@[self.appearancePreviewSwitchLabel,
+                                                                             self.appearancePreviewSwitch]];
+    switchRow.translatesAutoresizingMaskIntoConstraints = NO;
+    switchRow.axis = UILayoutConstraintAxisHorizontal;
+    switchRow.alignment = UIStackViewAlignmentCenter;
+    switchRow.spacing = 10.0;
+    [self.appearancePreviewSwitchLabel setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+    UIStackView* previewStack = [[UIStackView alloc] initWithArrangedSubviews:@[hostRow, connect, switchRow]];
+    previewStack.translatesAutoresizingMaskIntoConstraints = NO;
+    previewStack.axis = UILayoutConstraintAxisVertical;
+    previewStack.alignment = UIStackViewAlignmentFill;
+    previewStack.spacing = 12.0;
+    [card addSubview:previewStack];
+    [NSLayoutConstraint activateConstraints:@[
+        [previewStack.topAnchor constraintEqualToAnchor:card.topAnchor constant:14.0],
+        [previewStack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14.0],
+        [previewStack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14.0],
+        [previewStack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14.0],
+    ]];
+    [stack addArrangedSubview:card];
+
     return [self pageScrollWithStack:stack pageIndex:2];
+}
+
+- (void)moRefreshAppearanceControls {
+    if (self.themeCoquetteButton == nil) return;
+    UITraitCollection* traits = self.traitCollection ?: [UITraitCollection currentTraitCollection];
+    UIView* loadedView = self.viewIfLoaded;
+    if (loadedView.window != nil) {
+        traits = [UITraitCollection traitCollectionWithTraitsFromCollections:@[traits, loadedView.window.traitCollection]];
+    }
+    BOOL coquette = MoonArcCoquetteThemeEnabled();
+    MoonArcCoquettePalette palette = MoonArcCoquettePaletteValue();
+    MoonArcThemeMode mode = MoonArcThemeModeValue();
+    MoonArcTypographyMode typo = MoonArcTypographyModeValue();
+    UIColor* accent = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, traits);
+    UIColor* label = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenLabel, traits);
+    UIColor* surface = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSurface, traits);
+    UIColor* separator = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, traits);
+    UIColor* onAccent = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenOnAccent, traits);
+    UIColor* secondary = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSecondaryLabel, traits);
+    if (!coquette) accent = label;
+    CGFloat cardRadius = MoonArcThemeCornerRadius(14.0);
+
+    self.themeHeaderLabel.text = MoonArcLocalized(@"Theme");
+    self.paletteHeaderLabel.text = MoonArcLocalized(@"Palette");
+    self.typographyHeaderLabel.text = MoonArcLocalized(@"Typography");
+    self.previewHeaderLabel.text = MoonArcLocalized(@"Live Preview");
+    for (UILabel* header in @[self.themeHeaderLabel, self.paletteHeaderLabel,
+                              self.typographyHeaderLabel, self.previewHeaderLabel]) {
+        header.textColor = secondary;
+        header.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleSubheadline, UIFontWeightSemibold);
+    }
+
+    MoonArcAppearanceOptionControl* coquetteControl = (MoonArcAppearanceOptionControl*)self.themeCoquetteButton;
+    MoonArcAppearanceOptionControl* monoControl = (MoonArcAppearanceOptionControl*)self.themeMonochromeButton;
+    coquetteControl.localizedTitle = MoonArcLocalized(@"Coquette");
+    coquetteControl.titleLabel.text = coquetteControl.localizedTitle;
+    coquetteControl.previewImageView.image = moRenderThemePreview(NO, palette, traits);
+    monoControl.localizedTitle = MoonArcLocalized(@"Monochrome");
+    monoControl.titleLabel.text = monoControl.localizedTitle;
+    monoControl.previewImageView.image = moRenderThemePreview(YES, MoonArcCoquettePaletteRose, traits);
+    [coquetteControl applySelected:(mode == MoonArcThemeModeCoquette) accent:accent label:label card:surface border:separator cornerRadius:cardRadius];
+    [monoControl applySelected:(mode == MoonArcThemeModeMonochrome) accent:accent label:label card:surface border:separator cornerRadius:cardRadius];
+
+    for (NSInteger i = 0; i < (NSInteger)self.paletteButtons.count && i < MoonArcCoquettePaletteCount; i++) {
+        MoonArcAppearanceOptionControl* control = (MoonArcAppearanceOptionControl*)self.paletteButtons[(NSUInteger)i];
+        MoonArcCoquettePalette p = (MoonArcCoquettePalette)i;
+        control.localizedTitle = MoonArcCoquettePaletteName(p);
+        control.titleLabel.text = control.localizedTitle;
+        control.previewImageView.image = moRenderPaletteSwatch(p, traits);
+        control.hidden = !coquette;
+        [control applySelected:(p == palette) accent:accent label:label card:surface border:separator cornerRadius:cardRadius];
+    }
+    self.paletteSectionView.hidden = !coquette;
+
+    for (NSInteger i = 0; i < (NSInteger)self.typographyButtons.count && i < 3; i++) {
+        MoonArcAppearanceOptionControl* control = (MoonArcAppearanceOptionControl*)self.typographyButtons[(NSUInteger)i];
+        MoonArcTypographyMode m = (MoonArcTypographyMode)i;
+        control.localizedTitle = MoonArcTypographyModeName(m);
+        control.titleLabel.text = control.localizedTitle;
+        control.previewLabel.font = MoonArcFontWithTypographyMode(m, 23.0, UIFontWeightSemibold);
+        [control applySelected:(m == typo) accent:accent label:label card:surface border:separator cornerRadius:cardRadius];
+    }
+
+    // Preview card.
+    self.appearancePreviewCard.backgroundColor = surface;
+    self.appearancePreviewCard.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusMedium);
+    self.appearancePreviewCard.layer.borderColor = separator.CGColor;
+    self.previewIconBadge.backgroundColor = accent;
+    self.previewIconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(10.0);
+    self.previewIconView.image = [UIImage systemImageNamed:(coquette ? @"heart.fill" : @"desktopcomputer")
+                                         withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold]];
+    self.previewIconView.tintColor = onAccent;
+    self.appearancePreviewTitleLabel.text = MoonArcLocalized(@"Living Room PC");
+    self.appearancePreviewTitleLabel.textColor = label;
+    self.appearancePreviewTitleLabel.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleHeadline, UIFontWeightSemibold);
+    self.appearancePreviewSubtitleLabel.text = [NSString stringWithFormat:@"%@ · 12 ms", MoonArcLocalized(@"Online")];
+    self.appearancePreviewSubtitleLabel.textColor = secondary;
+    self.appearancePreviewSubtitleLabel.font = MoonArcFontForStyle(MoonArcTextStyleFootnote);
+    UIButtonConfiguration* connectConfig = self.appearancePreviewConnectButton.configuration ?: [UIButtonConfiguration filledButtonConfiguration];
+    connectConfig.title = MoonArcLocalized(@"Connect");
+    connectConfig.baseBackgroundColor = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, traits);
+    connectConfig.baseForegroundColor = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenOnAccent, traits);
+    connectConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    connectConfig.contentInsets = NSDirectionalEdgeInsetsMake(9.0, 14.0, 9.0, 14.0);
+    connectConfig.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id>* (NSDictionary<NSAttributedStringKey, id>* attrs) {
+        NSMutableDictionary* out = [attrs mutableCopy];
+        out[NSFontAttributeName] = MoonArcFontForStyleWithWeight(MoonArcTextStyleCallout, UIFontWeightSemibold);
+        return out;
+    };
+    self.appearancePreviewConnectButton.configuration = connectConfig;
+    self.appearancePreviewSwitchLabel.text = MoonArcLocalized(@"Auto-connect");
+    self.appearancePreviewSwitchLabel.textColor = label;
+    self.appearancePreviewSwitchLabel.font = MoonArcFontForStyle(MoonArcTextStyleSubheadline);
+    self.appearancePreviewSwitch.onTintColor = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSwitchOn, traits);
+    self.appearancePreviewSwitch.thumbTintColor = onAccent;
+    self.appearancePreviewSwitch.backgroundColor = [UIColor clearColor];
+    self.appearancePreviewSwitch.accessibilityLabel = MoonArcLocalized(@"Auto-connect");
+    self.appearancePreviewSwitch.accessibilityValue = MoonArcLocalized(@"On");
+}
+
+- (void)moThemeChoiceTapped:(UIControl*)sender {
+    MoonArcThemeMode mode = (sender.tag == 1) ? MoonArcThemeModeMonochrome : MoonArcThemeModeCoquette;
+    MoonArcSetThemeMode(mode);
+    [[MoonArcDiagnostics shared] log:@"Onboarding theme set to %@",
+                                  mode == MoonArcThemeModeMonochrome ? @"Monochrome" : @"Coquette"];
+    [[MoonArcCloudSync sharedSync] scheduleSync];
+    [self moUpdateDynamicAppearance];
+}
+
+- (void)moPaletteChoiceTapped:(UIControl*)sender {
+    NSInteger idx = sender.tag;
+    if (idx < 0 || idx >= MoonArcCoquettePaletteCount) return;
+    MoonArcCoquettePalette palette = (MoonArcCoquettePalette)idx;
+    MoonArcSetCoquettePalette(palette);
+    [[MoonArcDiagnostics shared] log:@"Onboarding palette set to %@", MoonArcCoquettePaletteName(palette)];
+    [[MoonArcCloudSync sharedSync] scheduleSync];
+    [self moUpdateDynamicAppearance];
+}
+
+- (void)moTypographyChoiceTapped:(UIControl*)sender {
+    NSInteger idx = sender.tag;
+    if (idx < 0 || idx > MoonArcTypographyModeSerif) return;
+    MoonArcTypographyMode mode = (MoonArcTypographyMode)idx;
+    MoonArcSetTypographyMode(mode);
+    [[MoonArcDiagnostics shared] log:@"Onboarding typography set to %@", MoonArcTypographyModeName(mode)];
+    [[MoonArcCloudSync sharedSync] scheduleSync];
+    [self moUpdateDynamicAppearance];
 }
 
 #pragma mark - Top & bottom chrome
@@ -741,8 +1461,9 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
 
     UIScrollView* welcome = [self buildWelcomePage];
     UIScrollView* sunshine = [self buildSunshinePage];
+    UIScrollView* appearance = [self buildAppearancePage];
     UIScrollView* addPC = [self buildAddPCPage];
-    [_pageScrollViewsM addObjectsFromArray:@[welcome, sunshine, addPC]];
+    [_pageScrollViewsM addObjectsFromArray:@[welcome, sunshine, appearance, addPC]];
     for (UIScrollView* page in _pageScrollViewsM) {
         [self.pagesScrollView addSubview:page];
     }
@@ -878,10 +1599,12 @@ static UIColor* moTertiary(void) { return MoonArcColorForToken(MoonArcColorToken
 - (void)relocalize {
     self.brandLabel.text = @"MoonArc";
 
-    NSArray<NSString*>* titleKeys = @[@"Welcome to MoonArc", @"Install Sunshine on your PC", @"Add your PC"];
+    NSArray<NSString*>* titleKeys = @[@"Welcome to MoonArc", @"Install Sunshine on your PC",
+                                      @"Make it yours", @"Add your PC"];
     NSArray<NSString*>* subtitleKeys = @[
         @"Stream games and apps from your PC to your iPhone or iPad, with low latency on your local network.",
         @"Sunshine is the free, open-source host app that streams your PC to MoonArc.",
+        @"Choose a theme, palette and typography. You can change these anytime in Settings.",
         @"MoonArc finds PCs running Sunshine on your network automatically, or you can add one manually by IP address."
     ];
     for (NSUInteger i = 0; i < _titleLabelsM.count && i < titleKeys.count; i++) {

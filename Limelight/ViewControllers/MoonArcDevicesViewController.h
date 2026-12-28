@@ -33,6 +33,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)showRenameAlertForHost:(TemporaryHost*)host;
 - (void)showRevokeConfirmationForHost:(TemporaryHost*)host;
 - (void)showCertificateDetailsForHost:(TemporaryHost*)host;
+/// A32 — presents the host customization editor (name, emoji or SF Symbol).
+- (void)presentCustomizationForHost:(TemporaryHost*)host;
 
 @end
 

@@ -148,29 +148,43 @@ static NSString* MoonArcDeepLinkURLString(NSString* action, NSString* host, NSSt
 
 + (void)maShowAlertTitle:(NSString*)title message:(NSString*)message root:(UIViewController*)root {
     if (root == nil) return;
-    UIViewController* presenter = root;
-    for (NSInteger i = 0; i < 8; i++) {
-        if ([presenter isKindOfClass:[UINavigationController class]]) {
-            UIViewController* top = ((UINavigationController*)presenter).topViewController;
-            if (top == nil || top == presenter) break;
-            presenter = top;
-        } else if ([presenter isKindOfClass:[UITabBarController class]]) {
-            UIViewController* selected = ((UITabBarController*)presenter).selectedViewController;
-            if (selected == nil || selected == presenter) break;
-            presenter = selected;
-        } else {
-            break;
+    __block void (^show)(NSInteger);
+    show = ^(NSInteger attempts) {
+        UIViewController* presenter = root;
+        for (NSInteger i = 0; i < 8; i++) {
+            if ([presenter isKindOfClass:[UINavigationController class]]) {
+                UIViewController* top = ((UINavigationController*)presenter).topViewController;
+                if (top == nil || top == presenter) break;
+                presenter = top;
+            } else if ([presenter isKindOfClass:[UITabBarController class]]) {
+                UIViewController* selected = ((UITabBarController*)presenter).selectedViewController;
+                if (selected == nil || selected == presenter) break;
+                presenter = selected;
+            } else {
+                break;
+            }
         }
-    }
-    while (presenter.presentedViewController != nil) {
-        presenter = presenter.presentedViewController;
-    }
-    UIAlertController* alert = [UIAlertController alertControllerWithTitle:title
-                                                                   message:message
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    alert.view.accessibilityIdentifier = @"deepLinkAlert";
-    [alert addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"OK") style:UIAlertActionStyleDefault handler:nil]];
-    [presenter presentViewController:alert animated:MoonArcAnimationsEnabled() completion:nil];
+        while (presenter.presentedViewController != nil) {
+            presenter = presenter.presentedViewController;
+        }
+        if (presenter == nil || presenter.view.window == nil ||
+            [presenter isKindOfClass:[UIAlertController class]] ||
+            presenter.isBeingDismissed || presenter.isBeingPresented) {
+            if (attempts > 0) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    show(attempts - 1);
+                });
+            }
+            return;
+        }
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:title
+                                                                       message:message
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        alert.view.accessibilityIdentifier = @"deepLinkAlert";
+        [alert addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"OK") style:UIAlertActionStyleDefault handler:nil]];
+        [presenter presentViewController:alert animated:MoonArcAnimationsEnabled() completion:nil];
+    };
+    show(30);
 }
 
 + (MoonArcRootTabBarController*)maTabBarInRoot:(UIViewController*)root {
@@ -193,9 +207,36 @@ static NSString* MoonArcDeepLinkURLString(NSString* action, NSString* host, NSSt
     return nil;
 }
 
+static BOOL MoonArcDeepLinkIdentifierMatches(NSString* candidate, NSString* identifier) {
+    NSString* needle = MoonArcDeepLinkTrimmed(identifier);
+    if (needle.length == 0 || ![candidate isKindOfClass:[NSString class]]) return NO;
+    NSString* trimmed = MoonArcDeepLinkTrimmed(candidate);
+    if (trimmed.length == 0) return NO;
+    if ([trimmed caseInsensitiveCompare:needle] == NSOrderedSame) return YES;
+    NSString* normCandidate = [MoonArcPairLink normalizedUUID:trimmed];
+    NSString* normNeedle = [MoonArcPairLink normalizedUUID:needle];
+    if (normCandidate.length > 0 && normNeedle.length > 0 &&
+        [normCandidate caseInsensitiveCompare:normNeedle] == NSOrderedSame) {
+        return YES;
+    }
+    NSString* strippedCandidate = [[trimmed lowercaseString] stringByReplacingOccurrencesOfString:@"-" withString:@""];
+    NSString* strippedNeedle = [[needle lowercaseString] stringByReplacingOccurrencesOfString:@"-" withString:@""];
+    if (strippedCandidate.length > 0 && strippedCandidate.length == strippedNeedle.length &&
+        [strippedCandidate isEqualToString:strippedNeedle]) {
+        return YES;
+    }
+    return NO;
+}
+
 + (TemporaryHost* _Nullable)hostMatchingIdentifier:(NSString*)identifier inHosts:(NSArray<TemporaryHost*>*)hosts {
-    NSString* needle = [MoonArcDeepLinkTrimmed(identifier) lowercaseString];
+    NSString* needle = MoonArcDeepLinkTrimmed(identifier);
     if (needle.length == 0) return nil;
+    // A34.1 — legacyUniqueId first, then uuid/serverId/name/displayName.
+    for (id raw in hosts) {
+        if (![raw isKindOfClass:[TemporaryHost class]]) continue;
+        TemporaryHost* host = (TemporaryHost*)raw;
+        if (MoonArcDeepLinkIdentifierMatches(host.legacyUniqueId, needle)) return host;
+    }
     for (id raw in hosts) {
         if (![raw isKindOfClass:[TemporaryHost class]]) continue;
         TemporaryHost* host = (TemporaryHost*)raw;
@@ -207,7 +248,7 @@ static NSString* MoonArcDeepLinkURLString(NSString* action, NSString* host, NSSt
             [host moonarcKey] ?: @"",
         ];
         for (NSString* candidate in candidates) {
-            if (candidate.length > 0 && [candidate.lowercaseString isEqualToString:needle]) {
+            if (MoonArcDeepLinkIdentifierMatches(candidate, needle)) {
                 return host;
             }
         }
@@ -285,10 +326,216 @@ static NSString* MoonArcDeepLinkURLString(NSString* action, NSString* host, NSSt
     return YES;
 }
 
++ (void)showArtLaunchErrorWithTitle:(NSString*)title
+                            message:(NSString*)message
+                               root:(UIViewController*)root {
+    if (root == nil) return;
+    [self maShowAlertTitle:title
+                   message:message.length > 0 ? message : MoonArcLocalized(@"The launch link or .art file is invalid.")
+                      root:root];
+}
+
++ (TemporaryHost* _Nullable)hostMatchingArtLaunchLink:(MoonArcArtLaunchLink*)link
+                                             inHosts:(NSArray<TemporaryHost*>*)hosts {
+    if (link == nil || !link.isValid) return nil;
+    NSString* hostUUID = link.hostUUID;
+    NSString* hostName = link.hostName;
+    if (hostUUID.length > 0) {
+        for (id raw in hosts) {
+            if (![raw isKindOfClass:[TemporaryHost class]]) continue;
+            TemporaryHost* host = (TemporaryHost*)raw;
+            if (MoonArcDeepLinkIdentifierMatches(host.legacyUniqueId, hostUUID)) return host;
+        }
+        for (id raw in hosts) {
+            if (![raw isKindOfClass:[TemporaryHost class]]) continue;
+            TemporaryHost* host = (TemporaryHost*)raw;
+            if (MoonArcDeepLinkIdentifierMatches(host.uuid, hostUUID)) return host;
+            if (MoonArcDeepLinkIdentifierMatches(host.serverId, hostUUID)) return host;
+        }
+    }
+    if (hostName.length > 0) {
+        for (id raw in hosts) {
+            if (![raw isKindOfClass:[TemporaryHost class]]) continue;
+            TemporaryHost* host = (TemporaryHost*)raw;
+            if (MoonArcDeepLinkIdentifierMatches(host.name, hostName)) return host;
+            if (MoonArcDeepLinkIdentifierMatches([host displayName], hostName)) return host;
+        }
+    }
+    return nil;
+}
+
++ (TemporaryApp* _Nullable)appMatchingArtLaunchLink:(MoonArcArtLaunchLink*)link
+                                            inHost:(TemporaryHost*)host {
+    if (link == nil || !link.isValid || host == nil) return nil;
+    if (link.appUUID.length > 0) {
+        for (id raw in host.appList) {
+            if (![raw isKindOfClass:[TemporaryApp class]]) continue;
+            TemporaryApp* app = (TemporaryApp*)raw;
+            if (MoonArcDeepLinkIdentifierMatches(app.uuid, link.appUUID)) return app;
+        }
+    }
+    if (link.appID.length > 0) {
+        for (id raw in host.appList) {
+            if (![raw isKindOfClass:[TemporaryApp class]]) continue;
+            TemporaryApp* app = (TemporaryApp*)raw;
+            if (MoonArcDeepLinkIdentifierMatches(app.id, link.appID)) return app;
+        }
+    }
+    if (link.appName.length > 0) {
+        for (id raw in host.appList) {
+            if (![raw isKindOfClass:[TemporaryApp class]]) continue;
+            TemporaryApp* app = (TemporaryApp*)raw;
+            if (MoonArcDeepLinkIdentifierMatches(app.name, link.appName)) return app;
+            if (MoonArcDeepLinkIdentifierMatches([app displayName], link.appName)) return app;
+        }
+    }
+    return nil;
+}
+
++ (BOOL)routeArtLaunchURL:(NSURL*)url
+      inRootViewController:(UIViewController*)root
+                   animated:(BOOL)animated {
+    (void)animated;
+    if (url == nil || root == nil) return NO;
+    MoonArcArtLaunchLink* link = [MoonArcArtLaunchLink parseURL:url];
+    if (!link.isValid) {
+        [[MoonArcDiagnostics shared] log:@"Art launch rejected: %ld field=%@", (long)link.error, link.errorField ?: @"-"];
+        NSString* message = link.errorMessage;
+        if (link.errorField.length > 0) {
+            message = [NSString stringWithFormat:@"%@ (%@)", message, link.errorField];
+        }
+        [self showArtLaunchErrorWithTitle:MoonArcLocalized(@"Invalid launch link") message:message root:root];
+        return NO;
+    }
+    return [self routeArtLaunchLink:link inRootViewController:root animated:animated];
+}
+
++ (BOOL)routeArtLaunchFileData:(NSData*)data
+           inRootViewController:(UIViewController*)root
+                        animated:(BOOL)animated {
+    (void)animated;
+    if (root == nil) return NO;
+    MoonArcArtLaunchLink* link = [MoonArcArtLaunchLink parseFileData:data ?: [NSData data]];
+    if (!link.isValid) {
+        [[MoonArcDiagnostics shared] log:@"Art file rejected: %ld field=%@", (long)link.error, link.errorField ?: @"-"];
+        NSString* message = link.errorMessage;
+        if (link.errorField.length > 0) {
+            message = [NSString stringWithFormat:@"%@ (%@)", message, link.errorField];
+        }
+        [self showArtLaunchErrorWithTitle:MoonArcLocalized(@"Invalid .art file") message:message root:root];
+        return NO;
+    }
+    return [self routeArtLaunchLink:link inRootViewController:root animated:animated];
+}
+
++ (BOOL)routeArtLaunchLink:(MoonArcArtLaunchLink*)link
+       inRootViewController:(UIViewController*)root
+                    animated:(BOOL)animated {
+    if (link == nil || !link.isValid || root == nil) return NO;
+    MoonArcRootTabBarController* tabs = [self maTabBarInRoot:root];
+    if (tabs == nil) return NO;
+    MainFrameViewController* main = tabs.mainFrameViewController;
+    if (main == nil) return NO;
+    [tabs selectTab:MoonArcTabIndexPCs animated:NO];
+    if (tabs.pcsNavigationController.viewControllers.count > 1) {
+        [tabs.pcsNavigationController popToRootViewControllerAnimated:NO];
+    }
+    [main loadViewIfNeeded];
+    [[MoonArcDiagnostics shared] log:@"Art launch: host_uuid=%@ host_name=%@ app_uuid=%@ app_id=%@ app_name=%@",
+     link.hostUUID ?: @"-", link.hostName ?: @"-", link.appUUID ?: @"-", link.appID ?: @"-", link.appName ?: @"-"];
+
+    NSArray<TemporaryHost*>* hosts = [main knownHostsForFavorites];
+    if (hosts.count == 0) {
+        hosts = [[[DataManager alloc] init] getHosts] ?: @[];
+    }
+    TemporaryHost* host = [self hostMatchingArtLaunchLink:link inHosts:hosts];
+    if (host == nil) {
+        [[MoonArcDiagnostics shared] log:@"Art launch: host not found (no host added)"];
+        NSString* identifier = link.hostName.length > 0 ? link.hostName : (link.hostUUID ?: @"");
+        [self showArtLaunchErrorWithTitle:MoonArcLocalized(@"PC not found")
+                                  message:MoonArcLocalizedFormat(@"No PC matches “%@”. Check the name or UUID and try again.", identifier)
+                                     root:root];
+        return NO;
+    }
+    if (host.state != StateOnline) {
+        [[MoonArcDiagnostics shared] log:@"Art launch: host %@ is offline", [host displayName] ?: @"?"];
+        [self showArtLaunchErrorWithTitle:MoonArcLocalized(@"PC offline")
+                                  message:MoonArcLocalizedFormat(@"%@ is offline. Wake it up, then open the link again.", [host displayName] ?: [host name] ?: @"PC")
+                                     root:root];
+        return NO;
+    }
+    if (host.pairState != PairStatePaired) {
+        [[MoonArcDiagnostics shared] log:@"Art launch: host %@ is not paired", [host displayName] ?: @"?"];
+        [self showArtLaunchErrorWithTitle:MoonArcLocalized(@"PC not paired")
+                                  message:MoonArcLocalizedFormat(@"%@ is not paired with MoonArc. Pair it first, then open the link again.", [host displayName] ?: [host name] ?: @"PC")
+                                     root:root];
+        return NO;
+    }
+
+    TemporaryApp* app = [self appMatchingArtLaunchLink:link inHost:host];
+    if (app == nil) {
+        if (link.appUUID.length > 0) {
+            app = [[TemporaryApp alloc] init];
+            app.uuid = link.appUUID;
+            app.id = link.appID.length > 0 ? link.appID : @"0";
+            app.name = link.appName.length > 0 ? link.appName : MoonArcLocalized(@"App");
+            app.host = host;
+            [[MoonArcDiagnostics shared] log:@"Art launch: app not cached; using appuuid %@ appid %@", app.uuid, app.id];
+        } else {
+            [[MoonArcDiagnostics shared] log:@"Art launch: app not found on %@", [host displayName] ?: @"host"];
+            [self showArtLaunchErrorWithTitle:MoonArcLocalized(@"App not found")
+                                      message:MoonArcLocalizedFormat(@"No app matches “%@” on %@. Open this PC once to refresh its app list, then try again.",
+                                                                     link.appName.length > 0 ? link.appName : (link.appID ?: @""),
+                                                                     [host displayName] ?: @"PC")
+                                         root:root];
+            return NO;
+        }
+    }
+
+    TemporaryApp* running = [main findRunningAppForHost:host];
+    BOOL sameApp = NO;
+    if (running != nil) {
+        if (app.uuid.length > 0 && running.uuid.length > 0) {
+            sameApp = MoonArcDeepLinkIdentifierMatches(app.uuid, running.uuid);
+        } else if (app.id.length > 0 && running.id.length > 0) {
+            sameApp = [app.id isEqualToString:running.id];
+        }
+    }
+    if (running != nil && !sameApp) {
+        [[MoonArcDiagnostics shared] log:@"Art launch: confirmation required (%@ is running)", running.displayName ?: running.name ?: @"?"];
+        UIViewController* presenter = [self maTopPresenterInRoot:root] ?: root;
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:MoonArcLocalized(@"App already running")
+                                                                       message:MoonArcLocalizedFormat(@"%@ is currently running on %@. Quit it and launch %@?",
+                                                                                                      running.displayName ?: running.name ?: MoonArcLocalized(@"App"),
+                                                                                                      [host displayName] ?: @"PC",
+                                                                                                      app.displayName ?: app.name ?: MoonArcLocalized(@"App"))
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        alert.view.accessibilityIdentifier = @"artLaunchConflictAlert";
+        __weak MainFrameViewController* weakMain = main;
+        [alert addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"Quit & Launch") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+            (void)action;
+            [weakMain quitRunningApp:running thenStartApp:app];
+        }]];
+        [presenter presentViewController:alert animated:MoonArcAnimationsEnabled() completion:nil];
+        return YES;
+    }
+
+    [[MoonArcDiagnostics shared] log:@"Art launch: %@ on %@", app.displayName ?: app.name ?: @"?", [host displayName] ?: @"?"];
+    UIViewController* source = [self maTopPresenterInRoot:root] ?: main;
+    [main launchStreamForApp:app fromViewController:source];
+    return YES;
+}
+
 + (BOOL)routeURL:(NSURL*)url
         inRootViewController:(UIViewController*)root
                      animated:(BOOL)animated {
     if (url != nil && [url.scheme.lowercaseString isEqualToString:MoonArcPairURLScheme]) {
+        BOOL launchAction = [url.host.lowercaseString isEqualToString:@"launch"] ||
+            [url.path.lowercaseString isEqualToString:@"/launch"];
+        if (launchAction) {
+            return [self routeArtLaunchURL:url inRootViewController:root animated:animated];
+        }
         return [self routePairURL:url inRootViewController:root animated:animated];
     }
     MoonArcDeepLink* link = [MoonArcDeepLink deepLinkWithURL:url];

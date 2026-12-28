@@ -308,6 +308,10 @@ BOOL MoonArcQuickMenuHoldUpdate(MoonArcQuickMenuHoldState* state,
                                                  selector:@selector(languageDidChange:)
                                                      name:MoonArcLanguageDidChangeNotification
                                                    object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(maThemeDidChange:)
+                                                     name:MoonArcThemeDidChangeNotification
+                                                   object:nil];
         if (@available(iOS 17.0, *)) {
             [self registerForTraitChanges:@[[UITraitUserInterfaceStyle class], [UITraitAccessibilityContrast class]]
                                withAction:@selector(maUpdateDynamicAppearance)];
@@ -398,6 +402,13 @@ BOOL MoonArcQuickMenuHoldUpdate(MoonArcQuickMenuHoldState* state,
 
 - (void)languageDidChange:(NSNotification*)notification {
     dispatch_async(dispatch_get_main_queue(), ^{
+        [self maRelocalize];
+    });
+}
+
+- (void)maThemeDidChange:(NSNotification*)notification {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self maUpdateDynamicAppearance];
         [self maRelocalize];
     });
 }
@@ -602,6 +613,10 @@ BOOL MoonArcQuickMenuHoldUpdate(MoonArcQuickMenuHoldState* state,
         self.layer.borderWidth = 0.5;
         self.layer.masksToBounds = YES;
         self.alpha = 0.82;
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(maThemeChanged:)
+                                                     name:MoonArcThemeDidChangeNotification
+                                                   object:nil];
         if (@available(iOS 17.0, *)) {
             [self registerForTraitChanges:@[[UITraitUserInterfaceStyle class], [UITraitAccessibilityContrast class]]
                                withAction:@selector(refreshAppearance)];
@@ -609,6 +624,16 @@ BOOL MoonArcQuickMenuHoldUpdate(MoonArcQuickMenuHoldState* state,
         [self refreshAppearance];
     }
     return self;
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)maThemeChanged:(NSNotification*)notification {
+    void (^apply)(void) = ^{ [self refreshAppearance]; };
+    if ([NSThread isMainThread]) apply();
+    else dispatch_async(dispatch_get_main_queue(), apply);
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection*)previousTraitCollection {

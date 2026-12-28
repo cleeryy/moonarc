@@ -94,11 +94,13 @@
     self.onscreenControls = settings.onscreenControls;
     self.absoluteTouchMode = settings.absoluteTouchMode;
     self.fractionalRefresh = MoonArcFractionalRefreshEnabled();
+    self.customRefreshRateMilliHz = MoonArcCustomRefreshRateMilliHz();
     self.statsOverlay = settings.statsOverlay;
     self.videoScalingMode = (typeof(self.videoScalingMode))settings.videoScalingMode;
 #endif
 #if TARGET_OS_TV
     self.fractionalRefresh = MoonArcFractionalRefreshEnabled();
+    self.customRefreshRateMilliHz = MoonArcCustomRefreshRateMilliHz();
 #endif
     
     return self;

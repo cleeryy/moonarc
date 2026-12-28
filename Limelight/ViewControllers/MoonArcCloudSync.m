@@ -186,6 +186,10 @@ static NSArray<NSString*>* MoonArcSyncPrefKeys(void) {
         @"MoonArcUseVirtualDisplay",
         @"MoonArcResolutionScale",
         MoonArcFractionalRefreshKey,
+        MoonArcCustomRefreshRateKey,
+        MoonArcSmartClipboardSyncKey,
+        MoonArcClipboardSyncToastKey,
+        MoonArcAutoSendClipboardKey,
         @"MoonArcOSCLayoutStore",
         @"MoonArcTouchSensitivityX",
         @"MoonArcTouchSensitivityY",
@@ -204,6 +208,9 @@ static NSArray<NSString*>* MoonArcSyncPrefKeys(void) {
         @"MoonArcQuickMenuFiveFinger",
         @"MoonArcQuickMenuControllerHold",
         MoonArcThemeModeKey,
+        MoonArcCoquettePaletteKey,
+        MoonArcTypographyModeKey,
+        MoonArcCleanHostCardsKey,
     ];
 }
 
@@ -257,6 +264,8 @@ static NSDictionary* MoonArcSyncSanitizeHostEntry(NSDictionary* raw) {
     h[@"hidden"] = @(MoonArcSyncBool(raw[@"hidden"]));
     h[@"revoked"] = @(MoonArcSyncBool(raw[@"revoked"]));
     h[@"customName"] = MoonArcSyncString(raw[@"customName"]);
+    h[@"customEmoji"] = MoonArcSyncString(raw[@"customEmoji"]);
+    h[@"customSymbolName"] = MoonArcSyncString(raw[@"customSymbolName"]);
     h[@"lastAccess"] = @(MoonArcSyncNumber(raw[@"lastAccess"], 0));
     h[@"lastApp"] = MoonArcSyncString(raw[@"lastApp"]);
     h[@"deleted"] = @(MoonArcSyncBool(raw[@"deleted"]));
@@ -286,6 +295,8 @@ static NSDictionary* MoonArcSyncHostEntryFromHost(TemporaryHost* host, double ti
     h[@"hidden"] = @(host.hidden);
     h[@"revoked"] = @(host.revoked);
     h[@"customName"] = host.customName ?: @"";
+    h[@"customEmoji"] = host.customEmoji ?: @"";
+    h[@"customSymbolName"] = host.customSymbolName ?: @"";
     h[@"lastAccess"] = @(host.lastAccessDate != nil ? [host.lastAccessDate timeIntervalSince1970] : 0.0);
     h[@"lastApp"] = host.lastPlayedAppName ?: @"";
     h[@"deleted"] = @NO;
@@ -1123,6 +1134,11 @@ static NSNumber* MoonArcSyncEntryNumber(NSDictionary* entries, NSString* key, do
         host.lastPlayedAppName = lastApp.length > 0 ? lastApp : nil;
         NSString* customName = MoonArcSyncString(entry[@"customName"]);
         host.customName = customName.length > 0 ? customName : nil;
+        NSString* customEmoji = [TemporaryHost moonArcNormalizedEmoji:MoonArcSyncString(entry[@"customEmoji"])];
+        host.customEmoji = customEmoji;
+        host.customSymbolName = customEmoji.length > 0
+            ? nil
+            : [TemporaryHost moonArcValidatedSymbolName:MoonArcSyncString(entry[@"customSymbolName"])];
         [host saveMoonArcPreferences];
         [dm updateHost:host];
         NSString* hostKey = MoonArcSyncHostKeyForHost(host);
@@ -1182,6 +1198,7 @@ static NSNumber* MoonArcSyncEntryNumber(NSDictionary* entries, NSString* key, do
     // Preference keys.
     NSDictionary* mergedPrefs = merged[@"prefs"];
     BOOL themeChanged = NO;
+    BOOL cleanHostCardsChanged = NO;
     for (NSString* key in mergedPrefs) {
         NSDictionary* entry = mergedPrefs[key];
         id value = entry[@"value"];
@@ -1201,6 +1218,27 @@ static NSNumber* MoonArcSyncEntryNumber(NSDictionary* entries, NSString* key, do
                 continue;
             }
         }
+        if ([key isEqualToString:MoonArcCoquettePaletteKey] && newValue != nil) {
+            if (![newValue isKindOfClass:[NSNumber class]] ||
+                [newValue integerValue] < MoonArcCoquettePaletteRose ||
+                [newValue integerValue] >= MoonArcCoquettePaletteCount) {
+                continue;
+            }
+        }
+        if ([key isEqualToString:MoonArcTypographyModeKey] && newValue != nil) {
+            if (![newValue isKindOfClass:[NSNumber class]] ||
+                !([newValue integerValue] == MoonArcTypographyModeRounded ||
+                  [newValue integerValue] == MoonArcTypographyModeClassic ||
+                  [newValue integerValue] == MoonArcTypographyModeSerif)) {
+                continue;
+            }
+        }
+        if ([key isEqualToString:MoonArcCleanHostCardsKey] && newValue != nil) {
+            if (![newValue isKindOfClass:[NSNumber class]]) {
+                continue;
+            }
+            newValue = [newValue boolValue] ? @YES : nil;
+        }
         id oldValue = [defaults objectForKey:key];
         if (MoonArcSyncValueEqual(oldValue ?: [NSNull null], newValue ?: [NSNull null])) {
             continue;
@@ -1214,8 +1252,13 @@ static NSNumber* MoonArcSyncEntryNumber(NSDictionary* entries, NSString* key, do
         if ([key isEqualToString:@"MoonArcLanguage"]) {
             languageChanged = YES;
         }
-        if ([key isEqualToString:MoonArcThemeModeKey]) {
+        if ([key isEqualToString:MoonArcThemeModeKey] ||
+            [key isEqualToString:MoonArcCoquettePaletteKey] ||
+            [key isEqualToString:MoonArcTypographyModeKey]) {
             themeChanged = YES;
+        }
+        if ([key isEqualToString:MoonArcCleanHostCardsKey]) {
+            cleanHostCardsChanged = YES;
         }
     }
 
@@ -1311,6 +1354,9 @@ static NSNumber* MoonArcSyncEntryNumber(NSDictionary* entries, NSString* key, do
     }
     if (themeChanged) {
         [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcThemeDidChangeNotification object:nil];
+    }
+    if (cleanHostCardsChanged) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcHostPreferencesDidChangeNotification object:nil];
     }
     [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcCloudSyncDidChangeNotification object:self];
     return YES;

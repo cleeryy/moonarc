@@ -30,6 +30,7 @@ NSString* const MoonArcHostPreferencesDidChangeNotification = @"MoonArcHostPrefe
     self = [super init];
     self.appList = [[NSMutableSet alloc] init];
     self.currentGame = @"0";
+    self.currentGameUUID = @"0";
     self.state = StateUnknown;
     self.isNvidiaServerSoftware = YES;
     self.apolloServerCommands = @[];
@@ -99,6 +100,8 @@ static NSString* const kMoonArcHostPrefsPrefix = @"MoonArcHostPrefs.";
     self.lastAccessDate = nil;
     self.lastPlayedAppName = nil;
     self.customName = nil;
+    self.customEmoji = nil;
+    self.customSymbolName = nil;
     self.virtualDisplayCapable = NO;
     self.virtualDisplayDriverReady = NO;
     self.apolloPermissionKnown = NO;
@@ -129,6 +132,14 @@ static NSString* const kMoonArcHostPrefsPrefix = @"MoonArcHostPrefs.";
     self.lastPlayedAppName = [lastApp isKindOfClass:[NSString class]] ? lastApp : nil;
     NSString* customName = prefs[@"customName"];
     self.customName = [customName isKindOfClass:[NSString class]] ? customName : nil;
+    id customEmoji = prefs[@"customEmoji"];
+    id customSymbol = prefs[@"customSymbolName"];
+    self.customEmoji = [TemporaryHost moonArcNormalizedEmoji:[customEmoji isKindOfClass:[NSString class]] ? customEmoji : nil];
+    // Only one icon mode is ever active: emoji wins if a corrupted prefs
+    // dictionary contains both.
+    self.customSymbolName = self.customEmoji.length > 0
+        ? nil
+        : [TemporaryHost moonArcValidatedSymbolName:[customSymbol isKindOfClass:[NSString class]] ? customSymbol : nil];
     self.virtualDisplayCapable = [prefs[@"virtualDisplayCapable"] boolValue];
     self.virtualDisplayDriverReady = [prefs[@"virtualDisplayDriverReady"] boolValue];
     self.apolloPermissionKnown = [prefs[@"apolloPermissionKnown"] boolValue];
@@ -154,6 +165,14 @@ static NSString* const kMoonArcHostPrefsPrefix = @"MoonArcHostPrefs.";
     }
     if (self.customName.length > 0) {
         prefs[@"customName"] = self.customName;
+    }
+    NSString* normalizedEmoji = [TemporaryHost moonArcNormalizedEmoji:self.customEmoji];
+    NSString* validatedSymbol = normalizedEmoji.length > 0 ? nil : [TemporaryHost moonArcValidatedSymbolName:self.customSymbolName];
+    if (normalizedEmoji.length > 0) {
+        prefs[@"customEmoji"] = normalizedEmoji;
+    }
+    if (validatedSymbol.length > 0) {
+        prefs[@"customSymbolName"] = validatedSymbol;
     }
     prefs[@"virtualDisplayCapable"] = @(self.virtualDisplayCapable);
     prefs[@"virtualDisplayDriverReady"] = @(self.virtualDisplayDriverReady);
@@ -292,6 +311,52 @@ static NSString* const kMoonArcHostPrefsPrefix = @"MoonArcHostPrefs.";
     return self.customName.length > 0 ? self.customName : (self.name ?: @"");
 }
 
+#pragma mark - A32 custom icon validation
+
++ (NSString*)moonArcNormalizedEmoji:(NSString*)raw {
+    if (![raw isKindOfClass:[NSString class]]) {
+        return nil;
+    }
+    NSString* trimmed = [(NSString*)raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length == 0 || trimmed.length > 16) {
+        return nil;
+    }
+    if ([trimmed rangeOfCharacterFromSet:[NSCharacterSet newlineCharacterSet]].location != NSNotFound ||
+        [trimmed rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].location != NSNotFound ||
+        [trimmed rangeOfCharacterFromSet:[NSCharacterSet whitespaceCharacterSet]].location != NSNotFound) {
+        return nil;
+    }
+    return trimmed;
+}
+
++ (NSString*)moonArcValidatedSymbolName:(NSString*)raw {
+    if (![raw isKindOfClass:[NSString class]]) {
+        return nil;
+    }
+    NSString* trimmed = [(NSString*)raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length == 0 || trimmed.length > 64) {
+        return nil;
+    }
+    if ([trimmed rangeOfCharacterFromSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].location != NSNotFound) {
+        return nil;
+    }
+    return [UIImage systemImageNamed:trimmed] != nil ? trimmed : nil;
+}
+
+- (BOOL)hasCustomIcon {
+    return self.customEmoji.length > 0 || self.customSymbolName.length > 0;
+}
+
+- (NSString*)customIconAccessibilityLabel {
+    if (self.customEmoji.length > 0) {
+        return self.customEmoji;
+    }
+    if (self.customSymbolName.length > 0) {
+        return MoonArcLocalized(@"Custom icon");
+    }
+    return @"";
+}
+
 #pragma mark - A23.3 Apollo permissions
 
 - (BOOL)canLaunch {
@@ -318,6 +383,21 @@ static NSString* const kMoonArcHostPrefsPrefix = @"MoonArcHostPrefs.";
     if (!self.apolloPermissionKnown) return NO;
     if ((self.apolloPermissionMask & MoonArcApolloPermissionServerCommand) == 0) return NO;
     return self.apolloServerCommands.count > 0;
+}
+
+- (BOOL)apolloAllowsClipboardSend {
+    if (!self.apolloPermissionKnown) return YES;
+    return (self.apolloPermissionMask & MoonArcApolloPermissionClipboardSet) != 0;
+}
+
+- (BOOL)apolloAllowsClipboardFetch {
+    if (!self.apolloPermissionKnown) return YES;
+    return (self.apolloPermissionMask & MoonArcApolloPermissionClipboardRead) != 0;
+}
+
+- (void)clearCurrentGame {
+    self.currentGame = @"0";
+    self.currentGameUUID = @"0";
 }
 
 - (NSString*)permissionSummary {

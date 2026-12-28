@@ -64,16 +64,49 @@ typedef NS_ENUM(NSInteger, MoonArcThemeMode) {
     MoonArcThemeModeCoquette = 0,
     MoonArcThemeModeMonochrome = 1
 };
+// A31.1 — Coquette palettes: Rose (default), Lavande, Menthe, Peche.
+typedef NS_ENUM(NSInteger, MoonArcCoquettePalette) {
+    MoonArcCoquettePaletteRose = 0,
+    MoonArcCoquettePaletteLavande = 1,
+    MoonArcCoquettePaletteMenthe = 2,
+    MoonArcCoquettePalettePeche = 3,
+    MoonArcCoquettePaletteCount = 4
+};
+// A31.2 — Typography: Rounded (default SF Rounded), Classic (SF Pro), Serif.
+typedef NS_ENUM(NSInteger, MoonArcTypographyMode) {
+    MoonArcTypographyModeRounded = 0,
+    MoonArcTypographyModeClassic = 1,
+    MoonArcTypographyModeSerif = 2
+};
 FOUNDATION_EXPORT NSString* const MoonArcThemeDidChangeNotification;
 FOUNDATION_EXPORT NSString* const MoonArcThemeModeKey;
+FOUNDATION_EXPORT NSString* const MoonArcCoquettePaletteKey;
+FOUNDATION_EXPORT NSString* const MoonArcTypographyModeKey;
 FOUNDATION_EXPORT MoonArcThemeMode MoonArcThemeModeValue(void);
 FOUNDATION_EXPORT void MoonArcSetThemeMode(MoonArcThemeMode mode);
 FOUNDATION_EXPORT BOOL MoonArcCoquetteThemeEnabled(void);
+FOUNDATION_EXPORT MoonArcCoquettePalette MoonArcCoquettePaletteValue(void);
+FOUNDATION_EXPORT void MoonArcSetCoquettePalette(MoonArcCoquettePalette palette);
+FOUNDATION_EXPORT NSString* MoonArcCoquettePaletteName(MoonArcCoquettePalette palette);
+FOUNDATION_EXPORT MoonArcTypographyMode MoonArcTypographyModeValue(void);
+FOUNDATION_EXPORT void MoonArcSetTypographyMode(MoonArcTypographyMode mode);
+FOUNDATION_EXPORT NSString* MoonArcTypographyModeName(MoonArcTypographyMode mode);
 FOUNDATION_EXPORT BOOL MoonArcThemeForcedMonochromeForSelftest(void);
 FOUNDATION_EXPORT CGFloat MoonArcThemeRadiusScale(void);
 FOUNDATION_EXPORT CGFloat MoonArcThemeCornerRadius(CGFloat baseRadius);
 
 FOUNDATION_EXPORT UIColor* MoonArcColorForToken(MoonArcColorToken token);
+// A31.1 — Resolve a token (or derived icon tone) for a specific Coquette palette.
+FOUNDATION_EXPORT UIColor* MoonArcCoquettePaletteColor(MoonArcCoquettePalette palette,
+                                                       MoonArcColorToken token,
+                                                       UITraitCollection* traits);
+FOUNDATION_EXPORT UIColor* MoonArcCoquettePaletteToneColor(MoonArcCoquettePalette palette,
+                                                           NSUInteger toneIndex,
+                                                           UITraitCollection* traits);
+// A31.2 — Font for an arbitrary size/weight using an explicit typography mode.
+FOUNDATION_EXPORT UIFont* MoonArcFontWithTypographyMode(MoonArcTypographyMode mode,
+                                                        CGFloat size,
+                                                        UIFontWeight weight);
 FOUNDATION_EXPORT UIColor* MoonArcColorForTokenInTraitCollection(MoonArcColorToken token, UITraitCollection* traits);
 FOUNDATION_EXPORT CGFloat MoonArcColorGrayValueForToken(MoonArcColorToken token);
 FOUNDATION_EXPORT NSString* MoonArcColorTokenName(MoonArcColorToken token);
@@ -96,6 +129,17 @@ FOUNDATION_EXPORT NSInteger MoonArcHostAccentIndex(TemporaryHost* host);
 FOUNDATION_EXPORT CGFloat MoonArcHostAccentGrayForIndex(NSInteger index);
 FOUNDATION_EXPORT CGFloat MoonArcHostAccentGray(TemporaryHost* host);
 FOUNDATION_EXPORT UIColor* MoonArcHostAccentColor(TemporaryHost* host);
+
+// A32 — per-host custom icon rendering helpers and Clean Host Cards preference.
+FOUNDATION_EXPORT NSString* const MoonArcCleanHostCardsKey; // @"MoonArcCleanHostCards"
+FOUNDATION_EXPORT BOOL MoonArcCleanHostCardsEnabled(void);
+FOUNDATION_EXPORT void MoonArcSetCleanHostCardsEnabled(BOOL enabled);
+/// Returns an attributed "icon + name" string when the host has a custom emoji
+/// or SF Symbol; nil when the host uses the default icon (callers keep plain text).
+FOUNDATION_EXPORT NSAttributedString* _Nullable MoonArcHostAttributedDisplayName(TemporaryHost* host,
+                                                                                UIFont* font,
+                                                                                UIColor* textColor,
+                                                                                UIColor* iconColor);
 
 FOUNDATION_EXPORT NSTimeInterval MoonArcTransitionDuration(void);
 FOUNDATION_EXPORT UIViewAnimationOptions MoonArcTransitionCurve(void);
@@ -135,6 +179,18 @@ FOUNDATION_EXPORT NSString* MoonArcCauseForConnectionError(NSString* detail);
 // nil when the status/message is not a known Apollo launch error so callers
 // keep their existing generic handling.
 FOUNDATION_EXPORT NSString* MoonArcApolloLaunchFailureMessage(NSInteger statusCode, NSString* statusMessage);
+// A34.2 — Apollo Terminate App (HTTP 410 "App terminated.") and 400 already-running.
+FOUNDATION_EXPORT BOOL MoonArcApolloLaunchResponseIsTerminated(NSInteger statusCode, NSString* statusMessage);
+typedef NS_ENUM(NSInteger, MoonArcApolloLaunchOutcome) {
+    MoonArcApolloLaunchOutcomeProceed = 0,
+    MoonArcApolloLaunchOutcomeTerminated,
+    MoonArcApolloLaunchOutcomeAlreadyRunning,
+    MoonArcApolloLaunchOutcomeFailure,
+};
+FOUNDATION_EXPORT MoonArcApolloLaunchOutcome MoonArcApolloLaunchOutcomeForResponse(NSInteger statusCode, NSString* statusMessage);
+FOUNDATION_EXPORT NSString* const MoonArcStreamAppTerminatedNotification;
+FOUNDATION_EXPORT NSString* const MoonArcStreamAppTerminatedServerIdKey;
+FOUNDATION_EXPORT NSString* const MoonArcStreamAppTerminatedHostKey;
 FOUNDATION_EXPORT BOOL MoonArcControllerAvailable(void);
 FOUNDATION_EXPORT NSString* MoonArcControllerDisplayName(void);
 FOUNDATION_EXPORT BOOL MoonArcControllerTouchZonesNeutralized(void);
@@ -271,6 +327,43 @@ FOUNDATION_EXPORT int MoonArcEffectiveMilliFPS(NSInteger fps, BOOL fractional);
 FOUNDATION_EXPORT int MoonArcClampFrameRateForDisplay(int requestedFPS, BOOL fractional,
                                                       NSInteger maxRefreshRate, BOOL* outFractional);
 
+// A34.4 — custom refresh rates (15..500 Hz, integer or decimal with . or ,).
+// Stored in milliHz in a dedicated NSUserDefaults key while Core Data keeps the
+// nominal integer framerate (so existing settings/profiles stay compatible).
+FOUNDATION_EXPORT NSString* const MoonArcCustomRefreshRateKey; // @"MoonArcCustomRefreshMilliHz"
+typedef NS_ENUM(NSInteger, MoonArcCustomRefreshRateStatus) {
+    MoonArcCustomRefreshRateStatusOK = 0,
+    MoonArcCustomRefreshRateStatusEmpty,
+    MoonArcCustomRefreshRateStatusNotANumber,
+    MoonArcCustomRefreshRateStatusTooPrecise,
+    MoonArcCustomRefreshRateStatusOutOfRangeLow,
+    MoonArcCustomRefreshRateStatusOutOfRangeHigh,
+};
+FOUNDATION_EXPORT MoonArcCustomRefreshRateStatus MoonArcValidateCustomRefreshRate(NSString* _Nullable input, int* _Nullable outMilliHz);
+FOUNDATION_EXPORT NSString* MoonArcCustomRefreshRateErrorMessage(MoonArcCustomRefreshRateStatus status);
+FOUNDATION_EXPORT int MoonArcCustomRefreshRateMilliHz(void);
+FOUNDATION_EXPORT void MoonArcSetCustomRefreshRateMilliHz(int milliHz);
+FOUNDATION_EXPORT int MoonArcNominalFPSForMilliHz(int milliHz);
+FOUNDATION_EXPORT NSString* MoonArcCustomRefreshRateLabel(int milliHz);
+FOUNDATION_EXPORT int MoonArcEffectiveMilliFPSWithCustom(NSInteger fps, BOOL fractional, int customMilliHz);
+FOUNDATION_EXPORT int MoonArcEffectiveMilliHzForResolvedRate(int requestedFPS,
+                                                             BOOL requestedFractional,
+                                                             int requestedMilliHz,
+                                                             MoonArcResolvedVideoSettings resolved,
+                                                             BOOL* _Nullable outFractional);
+FOUNDATION_EXPORT NSString* MoonArcRefreshRateLabelForMilliHz(NSInteger fps, BOOL fractional, int milliHz, BOOL custom);
+
+// A34.3 — Smart Clipboard Sync preferences (defaults: Smart OFF, Toast ON, Auto-send OFF).
+FOUNDATION_EXPORT NSString* const MoonArcSmartClipboardSyncKey;
+FOUNDATION_EXPORT NSString* const MoonArcClipboardSyncToastKey;
+FOUNDATION_EXPORT NSString* const MoonArcAutoSendClipboardKey;
+FOUNDATION_EXPORT BOOL MoonArcSmartClipboardEnabled(void);
+FOUNDATION_EXPORT void MoonArcSetSmartClipboardEnabled(BOOL enabled);
+FOUNDATION_EXPORT BOOL MoonArcClipboardSyncToastEnabled(void);
+FOUNDATION_EXPORT void MoonArcSetClipboardSyncToastEnabled(BOOL enabled);
+FOUNDATION_EXPORT BOOL MoonArcAutoSendClipboardEnabled(void);
+FOUNDATION_EXPORT void MoonArcSetAutoSendClipboardEnabled(BOOL enabled);
+
 // A24.3 — Picture in Picture support decision and Now Playing metadata.
 #if !TARGET_OS_TV
 FOUNDATION_EXPORT BOOL MoonArcPictureInPictureSupported(void);
@@ -295,6 +388,9 @@ FOUNDATION_EXPORT NSDictionary* MoonArcPictureInPictureNowPlayingInfo(NSString* 
 @property (nonatomic, assign, readonly) BOOL pictureInPictureAvailable;
 @property (nonatomic, assign, readonly) BOOL pictureInPictureActive;
 @property (nonatomic, assign, readonly) BOOL serverCommandsAvailable;
+// A34.2 — Apollo clipboard permission clipping (defaults YES for Sunshine/unknown).
+@property (nonatomic, assign, readonly) BOOL clipboardSendAvailable;
+@property (nonatomic, assign, readonly) BOOL clipboardFetchAvailable;
 @property (nonatomic, assign, readonly) BOOL isVisible;
 @property (nonatomic, assign, readonly, getter=isClipboardBusy) BOOL clipboardBusy;
 @property (nonatomic, copy, readonly) NSString* titleText;
@@ -303,6 +399,7 @@ FOUNDATION_EXPORT NSDictionary* MoonArcPictureInPictureNowPlayingInfo(NSString* 
 - (void)setClipboardBusy:(BOOL)busy;
 - (void)setPictureInPictureAvailable:(BOOL)available active:(BOOL)active;
 - (void)setServerCommandsAvailable:(BOOL)available;
+- (void)setClipboardSendAvailable:(BOOL)sendAvailable fetchAvailable:(BOOL)fetchAvailable;
 - (NSArray<UIButton*>*)actionButtons;
 - (NSArray<UIButton*>*)clipboardButtons;
 - (UIButton*)pictureInPictureButton;

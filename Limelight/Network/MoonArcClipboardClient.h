@@ -46,6 +46,8 @@ typedef NSData* (^MoonArcClipboardTransport)(MoonArcClipboardRequest* request,
 @property (nonatomic, copy) NSString* uniqueId;
 @property (nonatomic, copy, readonly) NSString* deviceName;
 @property (nonatomic, copy) MoonArcClipboardTransport transport;
+// A34.3 — request timeout in ms (default 7000; disconnect sync uses a short one).
+@property (nonatomic, assign) uint32_t timeoutMs;
 
 - (instancetype)initWithHostAddress:(NSString*)hostAddress
                           httpsPort:(unsigned short)httpsPort
@@ -66,4 +68,6 @@ typedef NSData* (^MoonArcClipboardTransport)(MoonArcClipboardRequest* request,
 
 + (NSString*)clipboardPath;
 + (NSString*)messageForStatus:(MoonArcClipboardStatus)status;
+/// A34.3 — content fingerprint (SHA-256 + byte length) for loop prevention.
++ (NSString*)fingerprintForText:(nullable NSString*)text;
 @end

@@ -17,6 +17,10 @@
 @property (strong, nonatomic) NSString *pendingDeepLinkString;
 @property (strong, nonatomic) NSString *pendingQuickActionType;
 @property (strong, nonatomic) NSDictionary *pendingQuickActionUserInfo;
+// A34.1 — queued .art document opened from Files/Share sheet.
+@property (strong, nonatomic) NSData *pendingArtFileData;
+@property (strong, nonatomic) NSString *pendingArtFileName;
+@property (strong, nonatomic) NSString *pendingArtFileError;
 - (BOOL)handleOpenURL:(NSURL*)url;
 - (void)handleQuickActionType:(NSString*)type
                      userInfo:(NSDictionary*)userInfo

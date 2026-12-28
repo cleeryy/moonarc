@@ -224,6 +224,40 @@ static BOOL MoonArcRootTabBarReady(UIViewController* root) {
 
 - (BOOL)handleOpenURL:(NSURL*)url {
     if (url == nil) return NO;
+#if !TARGET_OS_TV
+    if (url.isFileURL) {
+        if (![url.pathExtension.lowercaseString isEqualToString:@"art"]) {
+            return NO;
+        }
+        BOOL scoped = [url startAccessingSecurityScopedResource];
+        NSError* readError = nil;
+        NSNumber* fileSize = nil;
+        [url getResourceValue:&fileSize forKey:NSURLFileSizeKey error:nil];
+        NSData* data = nil;
+        NSString* errorMessage = nil;
+        if (fileSize != nil && [fileSize unsignedLongLongValue] > MoonArcArtLaunchMaxFileBytes) {
+            errorMessage = MoonArcLocalized(@"The .art file is too large.");
+        } else {
+            data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:&readError];
+            if (data == nil) {
+                errorMessage = readError.localizedDescription.length > 0
+                    ? readError.localizedDescription
+                    : MoonArcLocalized(@"The .art file could not be read.");
+            } else if (data.length > MoonArcArtLaunchMaxFileBytes) {
+                data = nil;
+                errorMessage = MoonArcLocalized(@"The .art file is too large.");
+            }
+        }
+        if (scoped) {
+            [url stopAccessingSecurityScopedResource];
+        }
+        self.pendingArtFileData = data;
+        self.pendingArtFileName = url.lastPathComponent;
+        self.pendingArtFileError = errorMessage;
+        [self processPendingRequests];
+        return YES;
+    }
+#endif
     NSString* scheme = url.scheme.lowercaseString;
     if (![scheme isEqualToString:MoonArcURLScheme] &&
         ![scheme isEqualToString:MoonArcPairURLScheme]) {
@@ -268,6 +302,23 @@ static BOOL MoonArcRootTabBarReady(UIViewController* root) {
         NSURL* url = [NSURL URLWithString:raw];
         if (url != nil) {
             [MoonArcDeepLinkRouter routeURL:url inRootViewController:root animated:NO];
+        }
+    }
+    if (self.pendingArtFileData != nil || self.pendingArtFileError.length > 0) {
+        NSData* data = self.pendingArtFileData;
+        NSString* error = self.pendingArtFileError;
+        NSString* fileName = self.pendingArtFileName;
+        self.pendingArtFileData = nil;
+        self.pendingArtFileError = nil;
+        self.pendingArtFileName = nil;
+        if (error.length > 0) {
+            [[MoonArcDiagnostics shared] log:@"Art file open failed: %@", fileName ?: @"?"];
+            [MoonArcDeepLinkRouter showArtLaunchErrorWithTitle:MoonArcLocalized(@"Invalid .art file")
+                                                       message:error
+                                                          root:root];
+        } else {
+            [[MoonArcDiagnostics shared] log:@"Art file opened: %@", fileName ?: @"?"];
+            [MoonArcDeepLinkRouter routeArtLaunchFileData:data inRootViewController:root animated:NO];
         }
     }
     if (self.pendingQuickActionType.length > 0) {

@@ -17,6 +17,7 @@
 @class MoonArcNetworkStatus;
 @class MoonArcHostAppsViewController;
 @class MoonArcPairLink;
+@class MoonArcHostCustomizationViewController;
 
 @interface MainFrameViewController : UICollectionViewController <DiscoveryCallback, PairCallback, HostCallback, AppCallback, AppAssetCallback, NSURLConnectionDelegate>
 
@@ -82,9 +83,18 @@
 - (void)updateAppEntry:(TemporaryApp*)app forHost:(TemporaryHost*)host;
 - (void)prefetchBoxArtForHost:(TemporaryHost*)host priorityApps:(NSArray<TemporaryApp*>*)priorityApps;
 - (void)launchStreamForApp:(TemporaryApp*)app fromViewController:(UIViewController*)source;
+/// A34.2 — running app resolution (currentGameUUID first, then currentGame).
+- (nullable TemporaryApp*)findRunningAppForHost:(nullable TemporaryHost*)host;
+/// A34.1 — .art export helpers (exact Apollo format) and share sheet.
+- (nullable NSString*)artFileStringForApp:(TemporaryApp*)app;
+- (nullable NSURL*)writeArtFileForApp:(TemporaryApp*)app;
+- (void)shareArtFileForApp:(TemporaryApp*)app fromView:(nullable UIView*)view;
 - (void)refreshHandoffActivity;
 - (MoonArcHostAppsViewController*)presentHostAppsForHost:(TemporaryHost*)host animated:(BOOL)animated;
 - (void)hostAppsDidClose:(MoonArcHostAppsViewController*)hostApps;
+/// A32 — presents the host customization sheet (name, emoji/SF Symbol icon).
+- (MoonArcHostCustomizationViewController*)presentCustomizationForHost:(TemporaryHost*)host;
+- (UIMenu*)hostContextMenuForHost:(TemporaryHost*)host;
 /// A23.4 — executes a confirmed art:// pairing link (host discovery then
 /// normal PairManager flow, optionally using the link OTP and cert pin).
 - (void)confirmPairingWithLink:(MoonArcPairLink*)link;

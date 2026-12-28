@@ -18,6 +18,7 @@
 #import "HttpRequest.h"
 #import "IdManager.h"
 #import "TemporaryHost.h"
+#import "TemporaryApp.h"
 
 #include <math.h>
 #include <Limelight.h>
@@ -119,7 +120,9 @@
     BOOL serverBusy = [serverState hasSuffix:@"_SERVER_BUSY"];
     // A23.5 — Remote Input always launches with the special UUID, even when
     // another app is running, so Apollo attaches to the running app.
-    if (MoonArcStreamShouldUseResume(serverBusy, _config.inputOnly)) {
+    // A34.2 — Terminate App must always hit /launch with its UUID (never /resume).
+    BOOL terminateApp = MoonArcIsTerminateAppUUID(_config.appUUID);
+    if (MoonArcStreamShouldUseResume(serverBusy, _config.inputOnly) && !terminateApp) {
         // App already running, resume it
         if (![self resumeApp:hMan receiveSessionUrl:&sessionUrl]) {
             return;
@@ -154,9 +157,22 @@
     [hMan executeRequestSynchronously:[HttpRequest requestForResponse:launchResp withUrlRequest:[hMan newLaunchOrResumeRequest:@"launch" config:_config]]];
     NSString *gameSession = [launchResp getStringTag:@"gamesession"];
     if (![launchResp isStatusOk]) {
+        MoonArcApolloLaunchOutcome outcome = MoonArcApolloLaunchOutcomeForResponse(launchResp.statusCode, launchResp.statusMessage);
+        if (outcome == MoonArcApolloLaunchOutcomeTerminated) {
+            [[MoonArcDiagnostics shared] log:@"Apollo launch: app terminated (status=%ld)", (long)launchResp.statusCode];
+            Log(LOG_I, @"App terminated on host (%ld)", (long)launchResp.statusCode);
+            if ([_callbacks respondsToSelector:@selector(launchTerminated:)]) {
+                [_callbacks launchTerminated:MoonArcLocalized(@"App terminated")];
+            } else {
+                [_callbacks launchFailed:MoonArcLocalized(@"App terminated")];
+            }
+            return FALSE;
+        }
         NSString* mapped = MoonArcApolloLaunchFailureMessage(launchResp.statusCode, launchResp.statusMessage);
         NSString* failure = mapped ?: launchResp.statusMessage;
-        if (mapped != nil) {
+        if (outcome == MoonArcApolloLaunchOutcomeAlreadyRunning) {
+            [[MoonArcDiagnostics shared] log:@"Apollo launch: app already running (status=%ld) %@", (long)launchResp.statusCode, launchResp.statusMessage ?: @""];
+        } else if (mapped != nil) {
             [[MoonArcDiagnostics shared] log:@"Apollo launch failed: status=%ld message=%@", (long)launchResp.statusCode, launchResp.statusMessage ?: @""];
         }
         [_callbacks launchFailed:failure];
@@ -177,9 +193,21 @@
     [hMan executeRequestSynchronously:[HttpRequest requestForResponse:resumeResp withUrlRequest:[hMan newLaunchOrResumeRequest:@"resume" config:_config]]];
     NSString* resume = [resumeResp getStringTag:@"resume"];
     if (![resumeResp isStatusOk]) {
+        MoonArcApolloLaunchOutcome outcome = MoonArcApolloLaunchOutcomeForResponse(resumeResp.statusCode, resumeResp.statusMessage);
+        if (outcome == MoonArcApolloLaunchOutcomeTerminated) {
+            [[MoonArcDiagnostics shared] log:@"Apollo resume: app terminated (status=%ld)", (long)resumeResp.statusCode];
+            if ([_callbacks respondsToSelector:@selector(launchTerminated:)]) {
+                [_callbacks launchTerminated:MoonArcLocalized(@"App terminated")];
+            } else {
+                [_callbacks launchFailed:MoonArcLocalized(@"App terminated")];
+            }
+            return FALSE;
+        }
         NSString* mapped = MoonArcApolloLaunchFailureMessage(resumeResp.statusCode, resumeResp.statusMessage);
         NSString* failure = mapped ?: resumeResp.statusMessage;
-        if (mapped != nil) {
+        if (outcome == MoonArcApolloLaunchOutcomeAlreadyRunning) {
+            [[MoonArcDiagnostics shared] log:@"Apollo resume: app already running (status=%ld) %@", (long)resumeResp.statusCode, resumeResp.statusMessage ?: @""];
+        } else if (mapped != nil) {
             [[MoonArcDiagnostics shared] log:@"Apollo resume failed: status=%ld message=%@", (long)resumeResp.statusCode, resumeResp.statusMessage ?: @""];
         }
         [_callbacks launchFailed:failure];
@@ -238,6 +266,8 @@
         out.lossPercent = 0.0;
         out.fecFailedDelta = 0;
         out.pendingVideoFrames = MAX(0, LiGetPendingVideoFrames());
+        out.targetRefreshMilliHz = _config.refreshRateMilliHz;
+        out.customRefreshRate = _config.customRefreshRate;
         if (_hasPrevRtpVideoStats && _prevRtpSampleTime > 0.0) {
             NSTimeInterval rtpInterval = now - _prevRtpSampleTime;
             if (rtpInterval >= 0.2) {
@@ -302,6 +332,10 @@ NSString* MoonArcFormatStatsOverlay(MoonArcStreamStatsSample sample, NSString* c
     NSString* codec = codecName.length > 0 ? codecName : MoonArcLocalized(@"Unknown");
     NSMutableArray<NSString*>* lines = [NSMutableArray array];
     [lines addObject:MoonArcStatsLine(MoonArcLocalized(@"Resolution"), [NSString stringWithFormat:@"%dx%d", sample.width, sample.height])];
+    if (sample.customRefreshRate && sample.targetRefreshMilliHz > 0) {
+        [lines addObject:MoonArcStatsLine(MoonArcLocalized(@"Refresh rate"),
+                                          MoonArcCustomRefreshRateLabel(sample.targetRefreshMilliHz))];
+    }
     [lines addObject:MoonArcStatsLine(MoonArcLocalized(@"FPS"), [NSString stringWithFormat:@"%.1f", sample.fps])];
     [lines addObject:MoonArcStatsLine(MoonArcLocalized(@"Codec"), codec)];
     [lines addObject:MoonArcStatsLine(MoonArcLocalized(@"Bitrate"), [NSString stringWithFormat:@"%.1f Mbps", sample.bitrateMbps])];
@@ -339,6 +373,9 @@ NSString* MoonArcFormatStatsAccessibilityLabel(MoonArcStreamStatsSample sample, 
     NSString* codec = codecName.length > 0 ? codecName : MoonArcLocalized(@"Unknown codec");
     NSMutableArray<NSString*>* parts = [NSMutableArray array];
     [parts addObject:MoonArcLocalizedFormat(@"Stream statistics. Resolution %d by %d", sample.width, sample.height)];
+    if (sample.customRefreshRate && sample.targetRefreshMilliHz > 0) {
+        [parts addObject:MoonArcLocalizedFormat(@"Target refresh rate %@", MoonArcCustomRefreshRateLabel(sample.targetRefreshMilliHz))];
+    }
     [parts addObject:MoonArcLocalizedFormat(@"%.1f frames per second", sample.fps)];
     [parts addObject:MoonArcLocalizedFormat(@"Codec %@", codec)];
     [parts addObject:MoonArcLocalizedFormat(@"Bitrate %.1f megabits per second", sample.bitrateMbps)];

@@ -10,6 +10,8 @@
 //
 
 #import "MoonArcDevicesViewController.h"
+#import "MoonArcHostCustomizationViewController.h"
+#import "SettingsViewController.h"
 #import "TemporaryHost.h"
 #import "DataManager.h"
 #import "LoadingFrameViewController.h"
@@ -177,7 +179,15 @@ static UIFont* mdMonospacedSubheadlineFont(void) {
     if (displayName.length == 0) {
         displayName = MoonArcLocalized(@"Unknown");
     }
-    self.nameLabel.text = displayName;
+    self.nameLabel.font = MoonArcFontForStyle(MoonArcTextStyleHeadline);
+    self.nameLabel.textColor = mdLabel();
+    NSAttributedString* iconName = MoonArcHostAttributedDisplayName(host, self.nameLabel.font, mdLabel(), mdLabel());
+    if (iconName != nil) {
+        self.nameLabel.attributedText = iconName;
+    } else {
+        self.nameLabel.attributedText = nil;
+        self.nameLabel.text = displayName;
+    }
 
     NSString* status = [host deviceStatusLabel];
     NSString* cert = [host certificateTypeLabel];
@@ -219,6 +229,10 @@ static UIFont* mdMonospacedSubheadlineFont(void) {
     self.iconView.tintColor = trusted ? mdLabel() : mdSecondary();
 
     NSMutableArray<NSString*>* parts = [NSMutableArray array];
+    NSString* iconA11y = [host customIconAccessibilityLabel];
+    if (iconA11y.length > 0) {
+        [parts addObject:iconA11y];
+    }
     [parts addObject:displayName];
     [parts addObject:status];
     [parts addObject:cert];
@@ -433,7 +447,18 @@ static UIFont* mdMonospacedSubheadlineFont(void) {
                                              selector:@selector(languageDidChange:)
                                                  name:MoonArcLanguageDidChangeNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(hostPreferencesDidChange:)
+                                                 name:MoonArcHostPreferencesDidChangeNotification
+                                               object:nil];
     [self reloadHosts];
+}
+
+- (void)hostPreferencesDidChange:(NSNotification*)notification {
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf reloadHosts];
+    });
 }
 
 - (void)dealloc {
@@ -598,6 +623,14 @@ static UIFont* mdMonospacedSubheadlineFont(void) {
 - (UIMenu*)contextMenuForHost:(TemporaryHost*)host {
     __weak typeof(self) weakSelf = self;
     NSMutableArray<UIMenuElement*>* actions = [NSMutableArray array];
+    [actions addObject:[UIAction actionWithTitle:MoonArcLocalized(@"Customize…")
+                                           image:[UIImage systemImageNamed:@"paintbrush"]
+                                      identifier:nil
+                                         handler:^(UIAction* action) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf presentCustomizationForHost:host];
+        });
+    }]];
     [actions addObject:[UIAction actionWithTitle:MoonArcLocalized(@"Rename")
                                            image:[UIImage systemImageNamed:@"pencil"]
                                       identifier:nil
@@ -638,6 +671,17 @@ static UIFont* mdMonospacedSubheadlineFont(void) {
     TemporaryHost* host = self.displayedHosts[(NSUInteger)indexPath.row];
     __weak typeof(self) weakSelf = self;
 
+    UIContextualAction* customize = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
+                                                                            title:MoonArcLocalized(@"Customize")
+                                                                          handler:^(UIContextualAction* action, UIView* sourceView, void (^completion)(BOOL)) {
+        completion(YES);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf presentCustomizationForHost:host];
+        });
+    }];
+    customize.image = [UIImage systemImageNamed:@"paintbrush"];
+    customize.backgroundColor = mdSwipeColor(0.38f, 0.32f);
+
     UIContextualAction* rename = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
                                                                          title:MoonArcLocalized(@"Rename")
                                                                        handler:^(UIContextualAction* action, UIView* sourceView, void (^completion)(BOOL)) {
@@ -670,7 +714,7 @@ static UIFont* mdMonospacedSubheadlineFont(void) {
     revoke.image = [UIImage systemImageNamed:@"xmark.shield"];
     revoke.backgroundColor = mdSwipeColor(0.22f, 0.20f);
 
-    UISwipeActionsConfiguration* config = [UISwipeActionsConfiguration configurationWithActions:@[revoke, visibility, rename]];
+    UISwipeActionsConfiguration* config = [UISwipeActionsConfiguration configurationWithActions:@[revoke, visibility, customize, rename]];
     config.performsFirstActionWithFullSwipe = NO;
     return config;
 }
@@ -724,6 +768,11 @@ static UIFont* mdMonospacedSubheadlineFont(void) {
                                                                    message:[NSString stringWithFormat:@"%@ · %@", [host deviceStatusLabel], [host certificateTypeLabel]]
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"Customize…") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf presentCustomizationForHost:host];
+        });
+    }]];
     [sheet addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"Rename") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [weakSelf showRenameAlertForHost:host];
@@ -786,6 +835,29 @@ static UIFont* mdMonospacedSubheadlineFont(void) {
     [alert addAction:revoke];
     alert.preferredAction = revoke;
     [self presentViewController:alert animated:MoonArcAnimationsEnabled() completion:nil];
+}
+
+- (void)presentCustomizationForHost:(TemporaryHost*)host {
+    if (host == nil || self.presentedViewController != nil) return;
+    MoonArcHostCustomizationViewController* vc = [[MoonArcHostCustomizationViewController alloc] initWithHost:host];
+    __weak typeof(self) weakSelf = self;
+    vc.onSave = ^(TemporaryHost* savedHost) {
+        (void)savedHost;
+        [weakSelf reloadHosts];
+    };
+    UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+    [SettingsViewController styleNavigationController:nav];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+#if !TARGET_OS_TV
+    if (@available(iOS 15.0, *)) {
+        UISheetPresentationController* sheet = nav.sheetPresentationController;
+        sheet.detents = @[[UISheetPresentationControllerDetent largeDetent]];
+        sheet.prefersGrabberVisible = YES;
+        sheet.preferredCornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
+    }
+#endif
+    [self presentViewController:nav animated:MoonArcAnimationsEnabled() completion:nil];
 }
 
 - (void)showCertificateDetailsForHost:(TemporaryHost*)host {

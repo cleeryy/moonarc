@@ -39,6 +39,8 @@ FOUNDATION_EXPORT BOOL MoonArcStreamShouldUseResume(BOOL serverBusy, BOOL inputO
 @property int frameRate;
 @property BOOL fractionalRefreshRate;
 @property int refreshRateMilliHz;
+// A34.4 — custom refresh rate selected in Settings (exact milliHz in refreshRateMilliHz).
+@property BOOL customRefreshRate;
 @property int bitRate;
 @property int riKeyId;
 @property NSData* riKey;
@@ -63,5 +65,8 @@ FOUNDATION_EXPORT BOOL MoonArcStreamShouldUseResume(BOOL serverBusy, BOOL inputO
 // known on /serverinfo and a non-empty list was returned (fail-closed).
 @property NSArray<NSString*>* serverCommands;
 @property BOOL serverCommandsAvailable;
+// A34.2 — Apollo clipboard permission clipping (YES when unknown/Sunshine).
+@property BOOL apolloClipboardSendAllowed;
+@property BOOL apolloClipboardFetchAllowed;
 
 @end

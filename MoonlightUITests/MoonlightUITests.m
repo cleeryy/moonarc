@@ -128,14 +128,33 @@
     XCUIElement *settings = [self settingsTabButtonInApp:app];
     XCTAssertTrue([settings waitForExistenceWithTimeout:8.0], @"Settings tab should exist");
     [settings tap];
-    XCTAssertTrue([app.tables.firstMatch waitForExistenceWithTimeout:8.0], @"Settings tab should show its grouped list");
+    XCUIElement *dashboard = app.collectionViews[@"settingsDashboardCollection"];
+    if (![dashboard waitForExistenceWithTimeout:8.0]) {
+        dashboard = app.collectionViews.firstMatch;
+    }
+    XCTAssertTrue([dashboard waitForExistenceWithTimeout:8.0], @"Settings tab should show the category dashboard");
     XCTAssertTrue([self waitForAnyStaticText:(@[@"Settings", @"Réglages"]) inApp:app timeout:5.0],
                   @"Settings navigation title should be visible");
     XCTAssertFalse(app.buttons[@"settingsDoneButton"].exists, @"Settings root should not show a redundant Done button");
 }
 
+- (BOOL)openAppearanceCategoryInApp:(XCUIApplication *)app {
+    XCUIElement *card = app.descendants(matching:XCUIElementTypeAny)[@"settingsCategoryAppearance"];
+    if (![card waitForExistenceWithTimeout:8.0]) return NO;
+    if (!card.hittable) {
+        XCUIElement *dashboard = app.collectionViews.firstMatch;
+        if (dashboard.exists) [dashboard swipeUp];
+    }
+    if (!card.hittable) return NO;
+    [card tap];
+    return YES;
+}
+
 - (BOOL)scrollToAndTapLanguageRowInApp:(XCUIApplication *)app {
     XCUIElement *cell = app.cells[@"languageRow"];
+    if (![cell waitForExistenceWithTimeout:3.0]) {
+        if (![self openAppearanceCategoryInApp:app]) return NO;
+    }
     XCUIElement *table = app.tables.firstMatch;
     for (int i = 0; i < 10; i++) {
         if (cell.exists && cell.hittable) {
@@ -156,6 +175,17 @@
         [table swipeUp];
     }
     return NO;
+}
+
+- (void)returnToSettingsRootInApp:(XCUIApplication *)app {
+    // Language page -> Appearance category -> Settings dashboard.
+    for (int i = 0; i < 3; i++) {
+        if ([self waitForAnyStaticText:(@[@"Settings", @"Réglages"]) inApp:app timeout:0.8] &&
+            ![self anyStaticTextExists:@[@"Appearance", @"Apparence", @"Language", @"Langue"] inApp:app]) {
+            return;
+        }
+        [self tapBackInApp:app];
+    }
 }
 
 - (BOOL)tapStaticText:(NSString *)label inApp:(XCUIApplication *)app {
@@ -318,7 +348,7 @@
         XCTAssertTrue([self scrollToAndTapLanguageRowInApp:app], @"Language row should be reachable");
         XCTAssertTrue([self tapStaticText:@"Anglais" inApp:app], @"French language page should offer Anglais");
         XCTAssertTrue([self waitForAnyStaticText:(@[@"Language"]) inApp:app timeout:5.0], @"Language page should switch to English");
-        [self tapBackInApp:app];
+        [self returnToSettingsRootInApp:app];
         XCTAssertTrue([self waitForAnyStaticText:(@[@"Settings"]) inApp:app timeout:5.0], @"Settings root should be in English");
     }
 
@@ -326,7 +356,7 @@
     XCTAssertTrue([self scrollToAndTapLanguageRowInApp:app], @"Language row should be reachable");
     XCTAssertTrue([self tapStaticText:@"Français" inApp:app], @"Language page should offer Français");
     XCTAssertTrue([self waitForAnyStaticText:(@[@"Langue"]) inApp:app timeout:5.0], @"Language page title should switch to Langue");
-    [self tapBackInApp:app];
+    [self returnToSettingsRootInApp:app];
     XCTAssertTrue([self waitForAnyStaticText:(@[@"Réglages"]) inApp:app timeout:5.0], @"Settings root title should switch to Réglages");
     [self attachScreenshotNamed:@"ui_04_settings_fr" app:app];
 
@@ -334,7 +364,7 @@
     XCTAssertTrue([self scrollToAndTapLanguageRowInApp:app], @"Language row should be reachable in French");
     XCTAssertTrue([self tapStaticText:@"Anglais" inApp:app], @"French language page should offer Anglais");
     XCTAssertTrue([self waitForAnyStaticText:(@[@"Language"]) inApp:app timeout:5.0], @"Language page title should switch back to Language");
-    [self tapBackInApp:app];
+    [self returnToSettingsRootInApp:app];
     XCTAssertTrue([self waitForAnyStaticText:(@[@"Settings"]) inApp:app timeout:5.0], @"Settings root title should switch back to Settings");
     [self attachScreenshotNamed:@"ui_05_settings_en" app:app];
 

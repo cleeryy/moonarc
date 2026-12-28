@@ -53,6 +53,11 @@ typedef NS_ENUM(NSInteger, UIComputerViewGroupPosition) {
 - (UIColor*)hostAccentColor;
 - (NSString*)detailsText;
 - (UIImageView*)pinIndicator;
+- (UILabel*)iconEmojiLabel;
+- (UIImageView*)hostIconView;
+- (UIView*)iconBadgeView;
+- (UIImageView*)statusDotView;
+- (BOOL)isCleanCard;
 #if !TARGET_OS_TV
 - (void)setDefaultHost:(BOOL)isDefault;
 - (UILabel*)defaultBadgeLabel;

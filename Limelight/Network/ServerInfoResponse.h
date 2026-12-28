@@ -18,6 +18,8 @@
 #define TAG_PAIR_STATUS @"PairStatus"
 #define TAG_STATE @"state"
 #define TAG_CURRENT_GAME @"currentgame"
+// A34.2 — Apollo current running app UUID (runtime <currentgameuuid>).
+#define TAG_CURRENT_GAME_UUID @"currentgameuuid"
 
 // Sunshine extension
 #define TAG_EXTERNAL_PORT @"ExternalPort"

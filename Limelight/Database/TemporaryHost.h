@@ -31,6 +31,8 @@ typedef NS_OPTIONS(uint32_t, MoonArcApolloPermission) {
 @property (atomic) PairState pairState;
 @property (atomic, nullable, retain) NSString * activeAddress;
 @property (atomic, nullable, retain) NSString * currentGame;
+// A34.2 — Apollo <currentgameuuid> (runtime only, @"0" when idle; cleared with currentGame).
+@property (atomic, copy) NSString *currentGameUUID;
 @property (atomic) unsigned short httpsPort;
 @property (atomic) BOOL isNvidiaServerSoftware;
 
@@ -70,6 +72,11 @@ typedef NS_OPTIONS(uint32_t, MoonArcApolloPermission) {
 /// A23.6 — fail-closed: requires known Apollo permissions with server_cmd and
 /// at least one command name (unknown/Sunshine/permission absent => NO).
 - (BOOL)apolloServerCommandsAvailable;
+// A34.2 — clipboard permission clipping (unknown/Sunshine => allowed).
+- (BOOL)apolloAllowsClipboardSend;
+- (BOOL)apolloAllowsClipboardFetch;
+/// A34.2 — clears currentGame/currentGameUUID after termination/quit.
+- (void)clearCurrentGame;
 
 // MoonArc per-host preferences (persisted in NSUserDefaults, no CoreData migration needed).
 @property (atomic) BOOL pinned;
@@ -79,6 +86,9 @@ typedef NS_OPTIONS(uint32_t, MoonArcApolloPermission) {
 @property (atomic, nullable, retain) NSDate *lastAccessDate;
 @property (atomic, nullable, copy) NSString *lastPlayedAppName;
 @property (atomic, nullable, copy) NSString *customName;
+// A32 — per-host custom icon (one mode at a time; emoji takes priority on read).
+@property (atomic, nullable, copy) NSString *customEmoji;
+@property (atomic, nullable, copy) NSString *customSymbolName;
 @property (atomic) BOOL revoked;
 
 // Transient host stats / probes.
@@ -116,6 +126,15 @@ NS_ASSUME_NONNULL_BEGIN
 // A18 — device security helpers (name, certificate, pairing state).
 /// customName when set, otherwise the original host name.
 - (NSString*)displayName;
+// A32 — custom icon helpers (emoji or validated SF Symbol).
+/// Returns a trimmed, non-empty single-line emoji string (max 16 chars), or nil.
++ (nullable NSString*)moonArcNormalizedEmoji:(nullable NSString*)raw;
+/// Returns a trimmed SF Symbol name that exists on this OS, or nil.
++ (nullable NSString*)moonArcValidatedSymbolName:(nullable NSString*)raw;
+/// YES when a custom emoji or SF Symbol is set.
+- (BOOL)hasCustomIcon;
+/// Emoji (if set) or a localized "Custom icon" description for accessibility.
+- (NSString*)customIconAccessibilityLabel;
 /// YES when the host is CA-trusted or has a pinned self-signed certificate.
 - (BOOL)hasTrustedIdentity;
 - (NSString*)deviceStatusLabel;

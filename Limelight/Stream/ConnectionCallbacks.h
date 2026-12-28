@@ -22,4 +22,8 @@
 - (void) setControllerLed:(uint16_t)controllerNumber r:(uint8_t)r g:(uint8_t)g b:(uint8_t)b;
 - (void) videoContentShown;
 
+@optional
+// A34.2 — Apollo launched the Terminate App pseudo-app (HTTP 410).
+- (void) launchTerminated:(NSString*)message;
+
 @end

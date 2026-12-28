@@ -115,6 +115,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     CGSize _labelSize;
 #if !TARGET_OS_TV
     UIView* _iconBadge;
+    UILabel* _hostEmojiLabel;
     UIColor* _accentColor;
     UIView* _statusDot;
     UILabel* _statusLabel;
@@ -218,6 +219,17 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     _hostIcon.tintColor = mlAccentColor();
     _hostIcon.contentMode = UIViewContentModeScaleAspectFit;
     [_iconBadge addSubview:_hostIcon];
+
+    _hostEmojiLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _hostEmojiLabel.textAlignment = NSTextAlignmentCenter;
+    _hostEmojiLabel.textColor = mlPrimaryTextColor();
+    _hostEmojiLabel.font = [UIFont fontWithName:@"AppleColorEmoji" size:21.0] ?: [UIFont systemFontOfSize:21.0];
+    _hostEmojiLabel.adjustsFontForContentSizeCategory = NO;
+    _hostEmojiLabel.lineBreakMode = NSLineBreakByClipping;
+    _hostEmojiLabel.userInteractionEnabled = NO;
+    _hostEmojiLabel.isAccessibilityElement = NO;
+    _hostEmojiLabel.hidden = YES;
+    [_iconBadge addSubview:_hostEmojiLabel];
 
     _hostLabel = [[UILabel alloc] init];
     _hostLabel.textColor = mlPrimaryTextColor();
@@ -349,29 +361,71 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
 
 #endif
 
+- (void)applyHostIconAppearance {
+#if !TARGET_OS_TV
+    if (_iconBadge == nil || _hostIcon == nil) {
+        return;
+    }
+    _hostIcon.tintColor = mlAccentColor();
+    if (_host == nil) {
+        BOOL coquette = MoonArcCoquetteThemeEnabled();
+        if (_hostEmojiLabel != nil) {
+            _hostEmojiLabel.hidden = YES;
+            _hostEmojiLabel.text = nil;
+        }
+        _hostIcon.hidden = NO;
+        NSString* hostSymbol = coquette ? @"sparkles" : @"plus";
+        UIImage* hostImage = [UIImage systemImageNamed:hostSymbol
+                                   withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightSemibold]];
+        if (hostImage != nil) {
+            _hostIcon.image = hostImage;
+        }
+        return;
+    }
+    BOOL coquette = MoonArcCoquetteThemeEnabled();
+    if (_host.customEmoji.length > 0) {
+        _hostEmojiLabel.hidden = NO;
+        _hostEmojiLabel.text = _host.customEmoji;
+        _hostEmojiLabel.textColor = mlPrimaryTextColor();
+        _hostIcon.hidden = YES;
+        _hostIcon.image = nil;
+        return;
+    }
+    _hostEmojiLabel.hidden = YES;
+    _hostEmojiLabel.text = nil;
+    _hostIcon.hidden = NO;
+    _hostIcon.tintColor = MoonArcCoquetteThemeEnabled()
+        ? MoonArcColorForToken(MoonArcColorTokenOnAccent)
+        : MoonArcColorForToken(MoonArcColorTokenAccent);
+    BOOL customSymbol = _host.customSymbolName.length > 0;
+    NSString* hostSymbol = customSymbol ? _host.customSymbolName : (coquette ? @"heart.fill" : @"desktopcomputer");
+    UIImageSymbolConfiguration* symbolConfig;
+    if (customSymbol) {
+        symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightMedium];
+    } else {
+        symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:(coquette ? 20 : 21)
+                                                                      weight:(coquette ? UIImageSymbolWeightSemibold : UIImageSymbolWeightMedium)];
+    }
+    UIImage* hostImage = [UIImage systemImageNamed:hostSymbol withConfiguration:symbolConfig];
+    if (hostImage == nil) {
+        hostSymbol = coquette ? @"heart.fill" : @"desktopcomputer";
+        hostImage = [UIImage systemImageNamed:hostSymbol withConfiguration:symbolConfig];
+    }
+    if (hostImage == nil) {
+        hostImage = [UIImage imageNamed:@"Computer"];
+    }
+    if (hostImage != nil) {
+        _hostIcon.image = hostImage;
+    }
+#endif
+}
+
 - (void)mlUpdateDynamicAppearance {
 #if !TARGET_OS_TV
     if (_iconBadge != nil) {
         _iconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusSmall);
         _iconBadge.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
-        if (_hostIcon != nil) {
-            BOOL coquette = MoonArcCoquetteThemeEnabled();
-            _hostIcon.tintColor = mlAccentColor();
-            NSString* hostSymbol;
-            UIImageSymbolConfiguration* symbolConfig;
-            if (_host == nil) {
-                hostSymbol = coquette ? @"sparkles" : @"plus";
-                symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightSemibold];
-            } else {
-                hostSymbol = coquette ? @"heart.fill" : @"desktopcomputer";
-                symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:(coquette ? 20 : 21)
-                                                                              weight:(coquette ? UIImageSymbolWeightSemibold : UIImageSymbolWeightMedium)];
-            }
-            UIImage* hostImage = [UIImage systemImageNamed:hostSymbol withConfiguration:symbolConfig];
-            if (hostImage != nil) {
-                _hostIcon.image = hostImage;
-            }
-        }
+        [self applyHostIconAppearance];
     }
     self.layer.cornerRadius = kMLCardCornerRadius;
     if (_hostLabel != nil) {
@@ -521,17 +575,25 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
 + (CGFloat)preferredCardHeightForLandscape:(BOOL)landscape contentSizeCategory:(UIContentSizeCategory)category {
     // Compact native row: name + status/latency (2 main lines) and a discreet
     // last-played footnote. Network info stays in accessibility/details.
+    // A32 Clean Host Cards hides the footnote and keeps only name + status.
     UIContentSizeCategory cat = category.length > 0 ? category : UIContentSizeCategoryLarge;
     BOOL ax = UIContentSizeCategoryIsAccessibilityCategory(cat);
+    BOOL clean = MoonArcCleanHostCardsEnabled();
     CGFloat gap = ax ? 5.0 : 2.0;
     UIFont* nameFont = MoonArcFontForStyleInCategory(MoonArcTextStyleHeadline, cat);
     UIFont* statusFont = MoonArcFontForStyleInCategory(MoonArcTextStyleSubheadline, cat);
     UIFont* lastFont = MoonArcFontForStyleInCategory(MoonArcTextStyleCaption2, cat);
-    CGFloat block = ceil(nameFont.lineHeight) + gap + ceil(statusFont.lineHeight) + gap + ceil(lastFont.lineHeight);
+    CGFloat block = ceil(nameFont.lineHeight) + gap + ceil(statusFont.lineHeight);
+    if (!clean) {
+        block += gap + ceil(lastFont.lineHeight);
+    }
     CGFloat padding = 14.0;
     CGFloat h = ceil(block + padding * 2.0);
     if (ax) {
-        return MAX(120.0, h);
+        return MAX(clean ? 96.0 : 120.0, h);
+    }
+    if (clean) {
+        return MAX(64.0, MIN(84.0, h));
     }
     return MAX(90.0, MIN(96.0, h));
 }
@@ -593,6 +655,8 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
         _statusLabel.lineBreakMode = NSLineBreakByWordWrapping;
         _iconBadge.frame = CGRectMake(pad, pad, badgeSize, badgeSize);
         _hostIcon.frame = CGRectMake((badgeSize - 20.0) / 2.0, (badgeSize - 20.0) / 2.0, 20.0, 20.0);
+        _hostEmojiLabel.frame = CGRectMake(0.0, 0.0, badgeSize, badgeSize);
+        _hostEmojiLabel.hidden = YES;
         _hostSpinner.center = CGPointMake(CGRectGetMidX(_iconBadge.frame), CGRectGetMidY(_iconBadge.frame));
         CGFloat nameX = pad + badgeSize + 12.0;
         CGFloat textW = MAX(80.0, w - pad - nameX);
@@ -623,6 +687,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     CGFloat iconY = pad + MAX(0.0, (MIN(nameH, firstLineH) - badgeSize) / 2.0);
     _iconBadge.frame = CGRectMake(pad, iconY, badgeSize, badgeSize);
     _hostIcon.frame = CGRectMake((badgeSize - 20.0) / 2.0, (badgeSize - 20.0) / 2.0, 20.0, 20.0);
+    _hostEmojiLabel.frame = CGRectMake(0.0, 0.0, badgeSize, badgeSize);
     _hostSpinner.center = CGPointMake(CGRectGetMidX(_iconBadge.frame), CGRectGetMidY(_iconBadge.frame));
 
     _hostLabel.numberOfLines = 0;
@@ -672,13 +737,17 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     _addressButton.hidden = YES;
     _addressButton.frame = CGRectZero;
 
-    // Last played line.
+    // Last played line (hidden in Clean Host Cards mode).
     CGFloat contentW = MAX(80.0, w - pad * 2.0);
     _lastAccessLabel.numberOfLines = 0;
     _lastAccessLabel.lineBreakMode = NSLineBreakByWordWrapping;
-    CGFloat lastH = mlMeasuredLineHeight(_lastAccessLabel.text ?: @"", lastFont, contentW);
-    _lastAccessLabel.frame = CGRectMake(pad, cursor, contentW, lastH);
-    cursor += lastH + gap;
+    if (!_lastAccessLabel.hidden) {
+        CGFloat lastH = mlMeasuredLineHeight(_lastAccessLabel.text ?: @"", lastFont, contentW);
+        _lastAccessLabel.frame = CGRectMake(pad, cursor, contentW, lastH);
+        cursor += lastH + gap;
+    } else {
+        _lastAccessLabel.frame = CGRectZero;
+    }
 
     // Host stats (Sunshine version / OS).
     _statsLabel.hidden = YES;
@@ -728,6 +797,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     CGFloat badgeSize = kMLIconBadgeSize;
     _iconBadge.frame = CGRectMake(kMLCardPaddingX, (h - badgeSize) / 2.0, badgeSize, badgeSize);
     _hostIcon.frame = CGRectMake((badgeSize - 20.0) / 2.0, (badgeSize - 20.0) / 2.0, 20.0, 20.0);
+    _hostEmojiLabel.frame = CGRectMake(0.0, 0.0, badgeSize, badgeSize);
     _hostSpinner.center = CGPointMake(CGRectGetMidX(_iconBadge.frame), CGRectGetMidY(_iconBadge.frame));
 
     CGFloat gap = kMLCardGap;
@@ -756,6 +826,8 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
         _statusLabel.numberOfLines = 1;
         _hostLabel.frame = CGRectMake(textX, y0, MAX(40.0, w - textX - rightPad), nameH);
         _statusLabel.frame = CGRectMake(textX, y0 + nameH + gap, MAX(40.0, w - textX - rightPad), statusH);
+        _hostEmojiLabel.hidden = YES;
+        _hostEmojiLabel.frame = CGRectZero;
         _separator.hidden = YES;
         return;
     }
@@ -794,7 +866,8 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     CGFloat nameH = ceil(nameFont.lineHeight);
     CGFloat statusH = ceil(statusFont.lineHeight);
     CGFloat lastH = ceil(lastFont.lineHeight);
-    CGFloat blockH = nameH + gapTight + statusH + gapTight + lastH;
+    BOOL lastVisible = !_lastAccessLabel.hidden;
+    CGFloat blockH = nameH + gapTight + statusH + (lastVisible ? (gapTight + lastH) : 0.0);
     CGFloat y0 = MAX(10.0, (h - blockH) / 2.0);
 
     _hostLabel.numberOfLines = 1;
@@ -831,7 +904,11 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     _statusLabel.frame = CGRectMake(textX + 14.0, y, MAX(30.0, statusW), statusH);
     y += statusH + gapTight;
 
-    _lastAccessLabel.frame = CGRectMake(textX, y, textWidth, lastH);
+    if (lastVisible) {
+        _lastAccessLabel.frame = CGRectMake(textX, y, textWidth, lastH);
+    } else {
+        _lastAccessLabel.frame = CGRectZero;
+    }
     _statsLabel.frame = CGRectZero;
 
     if (wakeVisible) {
@@ -938,6 +1015,8 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     _lastAccessLabel.font = MoonArcFontForStyle(MoonArcTextStyleCaption2);
     _statsLabel.font = MoonArcFontForStyle(MoonArcTextStyleCaption);
     _hostLabel.text = displayName;
+    [self applyHostIconAppearance];
+    BOOL clean = MoonArcCleanHostCardsEnabled();
 
     NSString* status;
     UIColor* color;
@@ -980,7 +1059,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     // Latency (quiet, right-aligned detail next to the status)
     NSString* quality = [host latencyQualityLabel];
     if (host.state == StateOnline && host.latencyMs > 0) {
-        _latencyBadge.hidden = NO;
+        _latencyBadge.hidden = clean;
         _latencyBadge.text = MoonArcLocalizedFormat(@"%ld ms · %@", (long)host.latencyMs, quality);
         UIColor* latencyColor;
         if ([quality isEqualToString:MoonArcLocalized(@"Excellent")]) {
@@ -1003,6 +1082,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     _lastAccessLabel.text = host.lastAccessDate != nil
         ? MoonArcLocalizedFormat(@"Last played %@", [host relativeLastAccessText])
         : MoonArcLocalized(@"Never played");
+    _lastAccessLabel.hidden = clean;
 
     // Host stats (Sunshine version / OS): kept in accessibility/menus, visually quiet.
     NSString* stats = [host hostStatsText];
@@ -1022,15 +1102,21 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     _defaultBadge.hidden = !_isDefaultHost;
 
     NSMutableArray<NSString*>* labelParts = [NSMutableArray array];
+    NSString* iconA11y = [host customIconAccessibilityLabel];
+    if (iconA11y.length > 0) {
+        [labelParts addObject:iconA11y];
+    }
     [labelParts addObject:displayName];
     [labelParts addObject:status];
-    [labelParts addObject:[NSString stringWithFormat:@"%@ %@", path, address]];
-    if (host.state == StateOnline && host.latencyMs > 0) {
-        [labelParts addObject:MoonArcLocalizedFormat(@"latency %ld milliseconds, %@", (long)host.latencyMs, quality)];
-    }
-    [labelParts addObject:_lastAccessLabel.text];
-    if (stats.length > 0) {
-        [labelParts addObject:stats];
+    if (!clean) {
+        [labelParts addObject:[NSString stringWithFormat:@"%@ %@", path, address]];
+        if (host.state == StateOnline && host.latencyMs > 0) {
+            [labelParts addObject:MoonArcLocalizedFormat(@"latency %ld milliseconds, %@", (long)host.latencyMs, quality)];
+        }
+        [labelParts addObject:_lastAccessLabel.text];
+        if (stats.length > 0) {
+            [labelParts addObject:stats];
+        }
     }
     if (host.pinned) {
         [labelParts addObject:MoonArcLocalized(@"Pinned")];
@@ -1078,6 +1164,11 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
 - (UIColor*)hostAccentColor { return _accentColor; }
 - (UIImageView*)pinIndicator { return _pinView; }
 - (UILabel*)defaultBadgeLabel { return _defaultBadge; }
+- (UILabel*)iconEmojiLabel { return _hostEmojiLabel; }
+- (UIImageView*)hostIconView { return _hostIcon; }
+- (UIView*)iconBadgeView { return _iconBadge; }
+- (UIImageView*)statusDotView { return _statusDot; }
+- (BOOL)isCleanCard { return MoonArcCleanHostCardsEnabled(); }
 - (void)setDefaultHost:(BOOL)isDefault {
     _isDefaultHost = isDefault;
     _defaultBadge.hidden = !isDefault;
@@ -1098,6 +1189,11 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
 - (UIColor*)hostAccentColor { return nil; }
 - (NSString*)detailsText { return nil; }
 - (UIImageView*)pinIndicator { return nil; }
+- (UILabel*)iconEmojiLabel { return nil; }
+- (UIImageView*)hostIconView { return nil; }
+- (UIView*)iconBadgeView { return nil; }
+- (UIImageView*)statusDotView { return nil; }
+- (BOOL)isCleanCard { return NO; }
 #endif
 
 #if !TARGET_OS_TV

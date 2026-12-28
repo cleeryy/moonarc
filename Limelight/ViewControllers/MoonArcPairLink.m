@@ -8,6 +8,8 @@
 
 #import "MoonArcPairLink.h"
 #import "LoadingFrameViewController.h"
+#import "TemporaryHost.h"
+#import "TemporaryApp.h"
 
 #include <math.h>
 
@@ -587,6 +589,480 @@ static BOOL MoonArcPairLabelAllDigits(NSString* label) {
         case MoonArcPairLinkErrorInvalidPassphrase: return MoonArcLocalized(@"The passphrase must contain 4 to 64 letters or digits.");
     }
     return MoonArcLocalized(@"The link is invalid.");
+}
+
+@end
+
+#pragma mark - A34.1 Artemis launch links / .art files
+
+NSUInteger const MoonArcArtLaunchMaxFileBytes = 65536;
+NSUInteger const MoonArcArtLaunchMaxURLLength = 1024;
+
+static BOOL MoonArcArtAllHexRange(NSString* value, NSUInteger minLen, NSUInteger maxLen) {
+    if (![value isKindOfClass:[NSString class]]) return NO;
+    if (value.length < minLen || value.length > maxLen) return NO;
+    for (NSUInteger i = 0; i < value.length; i++) {
+        if (!MoonArcPairIsHexChar([value characterAtIndex:i])) return NO;
+    }
+    return YES;
+}
+
+@implementation MoonArcArtLaunchLink
+
+@synthesize error = _error;
+@synthesize errorField = _errorField;
+@synthesize rawString = _rawString;
+@synthesize hostUUID = _hostUUID;
+@synthesize hostName = _hostName;
+@synthesize appUUID = _appUUID;
+@synthesize appID = _appID;
+@synthesize appName = _appName;
+@synthesize fromFile = _fromFile;
+
+- (BOOL)isValid {
+    return _error == MoonArcArtLaunchErrorNone;
+}
+
+- (NSString*)errorMessage {
+    if (_error == MoonArcArtLaunchErrorNone) return @"";
+    return [MoonArcArtLaunchLink localizedMessageForError:_error];
+}
+
++ (BOOL)isValidHostUUID:(NSString*)raw {
+    return [self normalizedHostUUID:raw] != nil;
+}
+
++ (NSString*)normalizedHostUUID:(NSString*)raw {
+    if (![raw isKindOfClass:[NSString class]]) return nil;
+    NSString* value = MoonArcPairTrim(raw);
+    if (value.length == 0) return nil;
+    if (value.length == 32 || value.length == 36) {
+        NSString* uuid = [MoonArcPairLink normalizedUUID:value];
+        if (uuid != nil) return uuid;
+    }
+    if (MoonArcArtAllHexRange(value, 8, 64)) {
+        return value.lowercaseString;
+    }
+    return nil;
+}
+
+static MoonArcArtLaunchError MoonArcArtValidateValues(NSString* hostUUIDRaw,
+                                                     NSString* hostNameRaw,
+                                                     NSString* appUUIDRaw,
+                                                     NSString* appIDRaw,
+                                                     NSString* appNameRaw,
+                                                     NSString** outField,
+                                                     NSString** outHostUUID,
+                                                     NSString** outHostName,
+                                                     NSString** outAppUUID,
+                                                     NSString** outAppID,
+                                                     NSString** outAppName) {
+    NSString* hostUUID = nil;
+    if (hostUUIDRaw != nil) {
+        hostUUID = [MoonArcArtLaunchLink normalizedHostUUID:hostUUIDRaw];
+        if (hostUUID == nil) {
+            if (outField != NULL) *outField = @"host_uuid";
+            return MoonArcArtLaunchErrorInvalidUUID;
+        }
+    }
+    NSString* hostName = nil;
+    if (hostNameRaw != nil) {
+        hostName = MoonArcPairTrim(hostNameRaw);
+        if (hostName.length == 0) {
+            hostName = nil;
+        } else if (hostName.length > 128 || MoonArcPairHasControlOrNewline(hostName)) {
+            if (outField != NULL) *outField = @"host_name";
+            return MoonArcArtLaunchErrorInvalidName;
+        }
+    }
+    if (hostUUID.length == 0 && hostName.length == 0) {
+        if (outField != NULL) *outField = @"host_uuid";
+        return MoonArcArtLaunchErrorMissingHost;
+    }
+
+    NSString* appUUID = nil;
+    if (appUUIDRaw != nil) {
+        appUUID = [MoonArcPairLink normalizedUUID:appUUIDRaw];
+        if (appUUID == nil) {
+            if (outField != NULL) *outField = @"app_uuid";
+            return MoonArcArtLaunchErrorInvalidUUID;
+        }
+    }
+    NSString* appID = nil;
+    if (appIDRaw != nil) {
+        appID = MoonArcPairTrim(appIDRaw);
+        if (appID.length == 0) {
+            appID = nil;
+        } else if (appID.length > 10 || !MoonArcPairAllDigits(appID)) {
+            if (outField != NULL) *outField = @"app_id";
+            return MoonArcArtLaunchErrorInvalidAppID;
+        }
+    }
+    NSString* appName = nil;
+    if (appNameRaw != nil) {
+        appName = MoonArcPairTrim(appNameRaw);
+        if (appName.length == 0) {
+            appName = nil;
+        } else if (appName.length > 128 || MoonArcPairHasControlOrNewline(appName)) {
+            if (outField != NULL) *outField = @"app_name";
+            return MoonArcArtLaunchErrorInvalidName;
+        }
+    }
+    if (appUUID.length == 0 && appID.length == 0) {
+        if (outField != NULL) *outField = @"app_uuid";
+        return MoonArcArtLaunchErrorMissingApp;
+    }
+
+    if (outHostUUID != NULL) *outHostUUID = hostUUID;
+    if (outHostName != NULL) *outHostName = hostName;
+    if (outAppUUID != NULL) *outAppUUID = appUUID;
+    if (outAppID != NULL) *outAppID = appID;
+    if (outAppName != NULL) *outAppName = appName;
+    return MoonArcArtLaunchErrorNone;
+}
+
+- (void)applyHostUUID:(NSString*)hostUUID
+             hostName:(NSString*)hostName
+              appUUID:(NSString*)appUUID
+                appID:(NSString*)appID
+              appName:(NSString*)appName
+                error:(MoonArcArtLaunchError)error
+           errorField:(NSString*)field {
+    _error = error;
+    _errorField = [field copy];
+    _hostUUID = [hostUUID copy];
+    _hostName = [hostName copy];
+    _appUUID = [appUUID copy];
+    _appID = [appID copy];
+    _appName = [appName copy];
+}
+
++ (instancetype)parseURLString:(NSString*)string {
+    MoonArcArtLaunchLink* link = [[MoonArcArtLaunchLink alloc] init];
+    NSString* trimmed = MoonArcPairTrim(string);
+    link->_rawString = [trimmed copy];
+    if (trimmed.length == 0) {
+        link->_error = MoonArcArtLaunchErrorEmpty;
+        return link;
+    }
+    if (trimmed.length > MoonArcArtLaunchMaxURLLength) {
+        link->_error = MoonArcArtLaunchErrorTooLong;
+        return link;
+    }
+    if (MoonArcPairHasControlOrNewline(trimmed)) {
+        link->_error = MoonArcArtLaunchErrorUnsafeComponents;
+        return link;
+    }
+    NSURLComponents* comps = [NSURLComponents componentsWithString:trimmed];
+    if (comps == nil) {
+        link->_error = MoonArcArtLaunchErrorMalformed;
+        return link;
+    }
+    if (comps.scheme.length == 0) {
+        link->_error = MoonArcArtLaunchErrorMalformed;
+        return link;
+    }
+    if (![comps.scheme.lowercaseString isEqualToString:MoonArcPairURLScheme]) {
+        link->_error = MoonArcArtLaunchErrorWrongScheme;
+        return link;
+    }
+    if (![comps.host.lowercaseString isEqualToString:@"launch"]) {
+        link->_error = MoonArcArtLaunchErrorInvalidAction;
+        return link;
+    }
+    if (comps.user != nil || comps.password != nil || comps.port != nil || comps.fragment != nil) {
+        link->_error = MoonArcArtLaunchErrorUnsafeComponents;
+        return link;
+    }
+    NSString* path = comps.percentEncodedPath ?: comps.path ?: @"";
+    if (path.length > 0 && ![path isEqualToString:@"/"]) {
+        link->_error = MoonArcArtLaunchErrorInvalidAction;
+        return link;
+    }
+    if (comps.percentEncodedQuery.length > 0 && comps.queryItems == nil) {
+        link->_error = MoonArcArtLaunchErrorMalformed;
+        return link;
+    }
+
+    NSString* hostUUIDRaw = nil;
+    NSString* hostNameRaw = nil;
+    NSString* appUUIDRaw = nil;
+    NSString* appIDRaw = nil;
+    NSString* appNameRaw = nil;
+    BOOL hostUUIDSeen = NO, hostNameSeen = NO, appUUIDSeen = NO, appIDSeen = NO, appNameSeen = NO;
+    for (NSURLQueryItem* item in comps.queryItems) {
+        NSString* rawName = item.name;
+        if (![rawName isKindOfClass:[NSString class]] || rawName.length == 0) {
+            link->_error = MoonArcArtLaunchErrorMalformed;
+            return link;
+        }
+        if (MoonArcPairHasControlOrNewline(rawName)) {
+            link->_error = MoonArcArtLaunchErrorUnsafeComponents;
+            return link;
+        }
+        NSString* key = rawName.lowercaseString;
+        NSString* value = [item.value isKindOfClass:[NSString class]] ? item.value : @"";
+        if (MoonArcPairHasControlOrNewline(value)) {
+            link->_error = MoonArcArtLaunchErrorUnsafeComponents;
+            link->_errorField = [key copy];
+            return link;
+        }
+        if ([key isEqualToString:@"host_uuid"]) {
+            if (hostUUIDSeen) { link->_error = MoonArcArtLaunchErrorDuplicateField; link->_errorField = @"host_uuid"; return link; }
+            hostUUIDSeen = YES; hostUUIDRaw = value;
+        } else if ([key isEqualToString:@"host_name"]) {
+            if (hostNameSeen) { link->_error = MoonArcArtLaunchErrorDuplicateField; link->_errorField = @"host_name"; return link; }
+            hostNameSeen = YES; hostNameRaw = value;
+        } else if ([key isEqualToString:@"app_uuid"]) {
+            if (appUUIDSeen) { link->_error = MoonArcArtLaunchErrorDuplicateField; link->_errorField = @"app_uuid"; return link; }
+            appUUIDSeen = YES; appUUIDRaw = value;
+        } else if ([key isEqualToString:@"app_id"]) {
+            if (appIDSeen) { link->_error = MoonArcArtLaunchErrorDuplicateField; link->_errorField = @"app_id"; return link; }
+            appIDSeen = YES; appIDRaw = value;
+        } else if ([key isEqualToString:@"app_name"]) {
+            if (appNameSeen) { link->_error = MoonArcArtLaunchErrorDuplicateField; link->_errorField = @"app_name"; return link; }
+            appNameSeen = YES; appNameRaw = value;
+        } else {
+            link->_error = MoonArcArtLaunchErrorUnknownField;
+            link->_errorField = [key copy];
+            return link;
+        }
+    }
+
+    NSString* field = nil;
+    NSString* hostUUID = nil;
+    NSString* hostName = nil;
+    NSString* appUUID = nil;
+    NSString* appID = nil;
+    NSString* appName = nil;
+    MoonArcArtLaunchError error = MoonArcArtValidateValues(hostUUIDRaw, hostNameRaw, appUUIDRaw, appIDRaw, appNameRaw,
+                                                         &field, &hostUUID, &hostName, &appUUID, &appID, &appName);
+    [link applyHostUUID:hostUUID hostName:hostName appUUID:appUUID appID:appID appName:appName error:error errorField:field];
+    return link;
+}
+
++ (instancetype)parseURL:(NSURL*)url {
+    if (url == nil) {
+        MoonArcArtLaunchLink* link = [[MoonArcArtLaunchLink alloc] init];
+        link->_error = MoonArcArtLaunchErrorEmpty;
+        return link;
+    }
+    return [self parseURLString:url.absoluteString];
+}
+
++ (instancetype)parseFileString:(NSString*)string {
+    if (string == nil) {
+        MoonArcArtLaunchLink* link = [[MoonArcArtLaunchLink alloc] init];
+        link->_error = MoonArcArtLaunchErrorEmpty;
+        return link;
+    }
+    return [self parseFileData:[string dataUsingEncoding:NSUTF8StringEncoding]];
+}
+
++ (instancetype)parseFileData:(NSData*)data {
+    MoonArcArtLaunchLink* link = [[MoonArcArtLaunchLink alloc] init];
+    link->_fromFile = YES;
+    if (data.length == 0) {
+        link->_error = MoonArcArtLaunchErrorEmpty;
+        return link;
+    }
+    if (data.length > MoonArcArtLaunchMaxFileBytes) {
+        link->_error = MoonArcArtLaunchErrorFileTooLarge;
+        return link;
+    }
+    const uint8_t* bytes = (const uint8_t*)data.bytes;
+    for (NSUInteger i = 0; i < data.length; i++) {
+        if (bytes[i] == 0) {
+            link->_error = MoonArcArtLaunchErrorBinary;
+            return link;
+        }
+    }
+    NSString* text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (text == nil) {
+        link->_error = MoonArcArtLaunchErrorBinary;
+        return link;
+    }
+    if ([text hasPrefix:@"\uFEFF"]) {
+        text = [text substringFromIndex:1];
+    }
+    link->_rawString = [text copy];
+
+    NSString* hostUUIDRaw = nil;
+    NSString* hostNameRaw = nil;
+    NSString* appUUIDRaw = nil;
+    NSString* appIDRaw = nil;
+    NSString* appNameRaw = nil;
+    BOOL hostUUIDSeen = NO, hostNameSeen = NO, appUUIDSeen = NO, appIDSeen = NO, appNameSeen = NO;
+    NSUInteger fieldCount = 0;
+    NSArray<NSString*>* lines = [text componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
+    for (NSUInteger lineIndex = 0; lineIndex < lines.count; lineIndex++) {
+        NSString* line = MoonArcPairTrim(lines[lineIndex]);
+        if (line.length == 0) continue;
+        if ([line hasPrefix:@"#"]) continue;
+        NSString* where = [NSString stringWithFormat:@"line %lu", (unsigned long)(lineIndex + 1)];
+        if (![line hasPrefix:@"["]) {
+            link->_error = MoonArcArtLaunchErrorMalformed;
+            link->_errorField = where;
+            return link;
+        }
+        NSRange close = [line rangeOfString:@"]"];
+        if (close.location == NSNotFound || close.location < 2) {
+            link->_error = MoonArcArtLaunchErrorMalformed;
+            link->_errorField = where;
+            return link;
+        }
+        NSString* key = MoonArcPairTrim([line substringWithRange:NSMakeRange(1, close.location - 1)]).lowercaseString;
+        NSString* value = MoonArcPairTrim([line substringFromIndex:NSMaxRange(close)]);
+        if (key.length == 0) {
+            link->_error = MoonArcArtLaunchErrorMalformed;
+            link->_errorField = where;
+            return link;
+        }
+        if (MoonArcPairHasControlOrNewline(value)) {
+            link->_error = MoonArcArtLaunchErrorUnsafeComponents;
+            link->_errorField = key;
+            return link;
+        }
+        if ([key isEqualToString:@"host_uuid"]) {
+            if (hostUUIDSeen) { link->_error = MoonArcArtLaunchErrorDuplicateField; link->_errorField = @"host_uuid"; return link; }
+            hostUUIDSeen = YES; hostUUIDRaw = value; fieldCount++;
+        } else if ([key isEqualToString:@"host_name"]) {
+            if (hostNameSeen) { link->_error = MoonArcArtLaunchErrorDuplicateField; link->_errorField = @"host_name"; return link; }
+            hostNameSeen = YES; hostNameRaw = value; fieldCount++;
+        } else if ([key isEqualToString:@"app_uuid"]) {
+            if (appUUIDSeen) { link->_error = MoonArcArtLaunchErrorDuplicateField; link->_errorField = @"app_uuid"; return link; }
+            appUUIDSeen = YES; appUUIDRaw = value; fieldCount++;
+        } else if ([key isEqualToString:@"app_id"]) {
+            if (appIDSeen) { link->_error = MoonArcArtLaunchErrorDuplicateField; link->_errorField = @"app_id"; return link; }
+            appIDSeen = YES; appIDRaw = value; fieldCount++;
+        } else if ([key isEqualToString:@"app_name"]) {
+            if (appNameSeen) { link->_error = MoonArcArtLaunchErrorDuplicateField; link->_errorField = @"app_name"; return link; }
+            appNameSeen = YES; appNameRaw = value; fieldCount++;
+        } else {
+            link->_error = MoonArcArtLaunchErrorUnknownField;
+            link->_errorField = key;
+            return link;
+        }
+    }
+    if (fieldCount == 0) {
+        link->_error = MoonArcArtLaunchErrorEmpty;
+        return link;
+    }
+
+    NSString* field = nil;
+    NSString* hostUUID = nil;
+    NSString* hostName = nil;
+    NSString* appUUID = nil;
+    NSString* appID = nil;
+    NSString* appName = nil;
+    MoonArcArtLaunchError error = MoonArcArtValidateValues(hostUUIDRaw, hostNameRaw, appUUIDRaw, appIDRaw, appNameRaw,
+                                                         &field, &hostUUID, &hostName, &appUUID, &appID, &appName);
+    [link applyHostUUID:hostUUID hostName:hostName appUUID:appUUID appID:appID appName:appName error:error errorField:field];
+    return link;
+}
+
++ (instancetype)linkWithURLString:(NSString*)string {
+    MoonArcArtLaunchLink* link = [self parseURLString:string];
+    return link.isValid ? link : nil;
+}
+
++ (instancetype)linkWithURL:(NSURL*)url {
+    if (url == nil) return nil;
+    MoonArcArtLaunchLink* link = [self parseURL:url];
+    return link.isValid ? link : nil;
+}
+
++ (instancetype)linkWithFileData:(NSData*)data {
+    MoonArcArtLaunchLink* link = [self parseFileData:data];
+    return link.isValid ? link : nil;
+}
+
+static NSString* MoonArcArtSingleLine(NSString* value) {
+    if (![value isKindOfClass:[NSString class]]) return @"";
+    NSString* trimmed = MoonArcPairTrim(value);
+    if (trimmed.length == 0) return @"";
+    NSMutableString* clean = [NSMutableString stringWithCapacity:trimmed.length];
+    NSCharacterSet* bad = [NSCharacterSet controlCharacterSet];
+    for (NSUInteger i = 0; i < trimmed.length; i++) {
+        unichar ch = [trimmed characterAtIndex:i];
+        if ([bad characterIsMember:ch]) {
+            [clean appendString:@" "];
+        } else {
+            [clean appendFormat:@"%C", ch];
+        }
+    }
+    return [clean copy];
+}
+
++ (NSString*)artFileStringWithHostUUID:(NSString*)hostUUID
+                              hostName:(NSString*)hostName
+                               appUUID:(NSString*)appUUID
+                               appName:(NSString*)appName
+                                 appID:(NSString*)appID {
+    NSMutableString* out = [NSMutableString stringWithString:@"# Artemis app entry\n"];
+    NSString* hUUID = MoonArcArtSingleLine(hostUUID);
+    NSString* hName = MoonArcArtSingleLine(hostName);
+    NSString* aUUID = MoonArcArtSingleLine(appUUID);
+    NSString* aName = MoonArcArtSingleLine(appName);
+    NSString* aID = MoonArcArtSingleLine(appID);
+    if (hUUID.length > 0) [out appendFormat:@"[host_uuid] %@\n", hUUID];
+    if (hName.length > 0) [out appendFormat:@"[host_name] %@\n", hName];
+    if (aUUID.length > 0) [out appendFormat:@"[app_uuid] %@\n", aUUID];
+    if (aName.length > 0) [out appendFormat:@"[app_name] %@\n", aName];
+    if (aID.length > 0) [out appendFormat:@"[app_id] %@\n", aID];
+    return [out copy];
+}
+
++ (NSString*)launchURLStringWithHostUUID:(NSString*)hostUUID
+                                hostName:(NSString*)hostName
+                                 appUUID:(NSString*)appUUID
+                                 appName:(NSString*)appName
+                                   appID:(NSString*)appID {
+    NSURLComponents* comps = [[NSURLComponents alloc] init];
+    comps.scheme = @"art";
+    comps.host = @"launch";
+    NSMutableArray<NSURLQueryItem*>* items = [NSMutableArray array];
+    if (hostUUID.length > 0) [items addObject:[NSURLQueryItem queryItemWithName:@"host_uuid" value:hostUUID]];
+    if (hostName.length > 0) [items addObject:[NSURLQueryItem queryItemWithName:@"host_name" value:hostName]];
+    if (appUUID.length > 0) [items addObject:[NSURLQueryItem queryItemWithName:@"app_uuid" value:appUUID]];
+    if (appName.length > 0) [items addObject:[NSURLQueryItem queryItemWithName:@"app_name" value:appName]];
+    if (appID.length > 0) [items addObject:[NSURLQueryItem queryItemWithName:@"app_id" value:appID]];
+    comps.queryItems = items;
+    return comps.URL.absoluteString ?: @"";
+}
+
++ (NSString*)artFileStringForHost:(TemporaryHost*)host app:(TemporaryApp*)app {
+    if (host == nil || app == nil) return @"";
+    NSString* hostUUID = host.legacyUniqueId.length > 0 ? host.legacyUniqueId
+        : (host.uuid.length > 0 ? host.uuid : (host.serverId ?: @""));
+    NSString* hostName = host.displayName.length > 0 ? host.displayName : (host.name ?: @"");
+    NSString* appUUID = app.uuid ?: @"";
+    NSString* appName = app.displayName.length > 0 ? app.displayName : (app.name ?: @"");
+    NSString* appID = app.id ?: @"";
+    return [self artFileStringWithHostUUID:hostUUID hostName:hostName appUUID:appUUID appName:appName appID:appID];
+}
+
++ (NSString*)localizedMessageForError:(MoonArcArtLaunchError)error {
+    switch (error) {
+        case MoonArcArtLaunchErrorNone: return @"";
+        case MoonArcArtLaunchErrorEmpty: return MoonArcLocalized(@"The launch link is empty.");
+        case MoonArcArtLaunchErrorTooLong: return MoonArcLocalized(@"The launch link is too long.");
+        case MoonArcArtLaunchErrorFileTooLarge: return MoonArcLocalized(@"The .art file is too large.");
+        case MoonArcArtLaunchErrorBinary: return MoonArcLocalized(@"The .art file is not a valid UTF-8 text file.");
+        case MoonArcArtLaunchErrorMalformed: return MoonArcLocalized(@"The launch link or .art file is invalid.");
+        case MoonArcArtLaunchErrorWrongScheme: return MoonArcLocalized(@"The link must start with art://launch.");
+        case MoonArcArtLaunchErrorInvalidAction: return MoonArcLocalized(@"Only art://launch links are supported.");
+        case MoonArcArtLaunchErrorUnsafeComponents: return MoonArcLocalized(@"The link contains characters that are not allowed.");
+        case MoonArcArtLaunchErrorUnknownField: return MoonArcLocalized(@"The link contains an unsupported field.");
+        case MoonArcArtLaunchErrorDuplicateField: return MoonArcLocalized(@"The link contains a duplicate field.");
+        case MoonArcArtLaunchErrorMissingHost: return MoonArcLocalized(@"The link is missing a PC identifier.");
+        case MoonArcArtLaunchErrorMissingApp: return MoonArcLocalized(@"The link is missing an app identifier.");
+        case MoonArcArtLaunchErrorInvalidHost: return MoonArcLocalized(@"The PC name is invalid.");
+        case MoonArcArtLaunchErrorInvalidAppID: return MoonArcLocalized(@"The app ID must be a number.");
+        case MoonArcArtLaunchErrorInvalidUUID: return MoonArcLocalized(@"The identifier is invalid.");
+        case MoonArcArtLaunchErrorInvalidName: return MoonArcLocalized(@"The name is invalid.");
+    }
+    return MoonArcLocalized(@"The launch link or .art file is invalid.");
 }
 
 @end

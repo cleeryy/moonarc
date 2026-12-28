@@ -19,30 +19,8 @@ static const CGFloat kMLDerivedToneLightWhites[10] = {0.84f, 0.79f, 0.88f, 0.78f
 static const CGFloat kMLDerivedToneDarkHighContrast[10] = {0.08f, 0.10f, 0.06f, 0.11f, 0.07f, 0.09f, 0.12f, 0.05f, 0.08f, 0.10f};
 static const CGFloat kMLDerivedToneLightHighContrast[10] = {0.90f, 0.86f, 0.94f, 0.85f, 0.92f, 0.88f, 0.93f, 0.87f, 0.91f, 0.89f};
 
-static const uint32_t kMLCoquetteToneLight[10] = {0xF9C9DC, 0xE2D3FA, 0xFBE8C8, 0xF7D3E3, 0xDCCBF7, 0xFAD9E8, 0xF5D0DC, 0xE6D6FA, 0xF9DDC9, 0xF3C9DF};
-static const uint32_t kMLCoquetteToneLightHC[10] = {0xF2B8D1, 0xD7C3F7, 0xF7DDB0, 0xEFC0D6, 0xD1BDF4, 0xF5CBE0, 0xEBC1D1, 0xDCC9F5, 0xF5D2B7, 0xEEBAD4};
-static const uint32_t kMLCoquetteToneDark[10] = {0x5A3350, 0x47335E, 0x5C4630, 0x553247, 0x40305E, 0x5A3650, 0x4D2E45, 0x4A3863, 0x5A4038, 0x532E4A};
-static const uint32_t kMLCoquetteToneDarkHC[10] = {0x2A1A2E, 0x251A33, 0x2E2118, 0x2A1A27, 0x201830, 0x2A1B29, 0x261824, 0x241A32, 0x2C201A, 0x281725};
-
-static UIColor* mlColorFromHex(uint32_t hex) {
-    return [UIColor colorWithRed:((hex >> 16) & 0xFF) / 255.0f
-                           green:((hex >> 8) & 0xFF) / 255.0f
-                            blue:(hex & 0xFF) / 255.0f
-                           alpha:1.0f];
-}
-
 static UIColor* mlCoquetteDerivedToneColor(NSUInteger idx, UITraitCollection* traits) {
-    BOOL dark = NO;
-    if (@available(iOS 13.0, *)) {
-        dark = traits != nil && traits.userInterfaceStyle == UIUserInterfaceStyleDark;
-    }
-    BOOL high = MoonArcHighContrastForTraitCollection(traits);
-    uint32_t hex;
-    if (dark && high) hex = kMLCoquetteToneDarkHC[idx];
-    else if (dark) hex = kMLCoquetteToneDark[idx];
-    else if (high) hex = kMLCoquetteToneLightHC[idx];
-    else hex = kMLCoquetteToneLight[idx];
-    return mlColorFromHex(hex);
+    return MoonArcCoquettePaletteToneColor(MoonArcCoquettePaletteValue(), idx, traits);
 }
 
 static UIColor* mlDerivedToneColor(NSUInteger tone) {
@@ -163,12 +141,28 @@ static uint64_t mlStableHash(NSString* string) {
             [self addSubview:_symbolImageView];
             _initialsLabel.hidden = YES;
         }
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(mlThemeDidChange:)
+                                                     name:MoonArcThemeDidChangeNotification
+                                                   object:nil];
         if (@available(iOS 17.0, *)) {
             [self registerForTraitChanges:@[[UITraitUserInterfaceStyle class], [UITraitAccessibilityContrast class]]
                                withAction:@selector(mlUpdateDynamicAppearance)];
         }
     }
     return self;
+}
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+- (void)mlThemeDidChange:(NSNotification*)notification {
+    void (^apply)(void) = ^{
+        [self mlUpdateDynamicAppearance];
+        [self setNeedsLayout];
+        [self setNeedsDisplay];
+    };
+    if ([NSThread isMainThread]) apply();
+    else dispatch_async(dispatch_get_main_queue(), apply);
 }
 - (void)traitCollectionDidChange:(UITraitCollection*)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
@@ -183,6 +177,11 @@ static uint64_t mlStableHash(NSString* string) {
     _patternLayer.strokeColor = [mlDerivedPatternColor(self.traitCollection) CGColor];
     _initialsLabel.textColor = MoonArcColorForToken(MoonArcColorTokenLabel);
     _symbolImageView.tintColor = MoonArcColorForToken(MoonArcColorTokenLabel);
+    CGFloat side = MIN(self.bounds.size.width, self.bounds.size.height);
+    if (side > 0.0f) {
+        CGFloat fontSize = MAX(11.0f, side * 0.38f);
+        _initialsLabel.font = MoonArcFontWithTypographyMode(MoonArcTypographyModeValue(), fontSize, UIFontWeightBold);
+    }
 }
 
 - (void)layoutSubviews {
@@ -206,9 +205,7 @@ static uint64_t mlStableHash(NSString* string) {
                                                                                                  weight:UIImageSymbolWeightSemibold]];
     }
     CGFloat fontSize = MAX(11.0f, side * 0.38f);
-    UIFont* base = [UIFont systemFontOfSize:fontSize weight:UIFontWeightBold];
-    UIFontDescriptor* descriptor = [base.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
-    _initialsLabel.font = descriptor != nil ? [UIFont fontWithDescriptor:descriptor size:fontSize] : base;
+    _initialsLabel.font = MoonArcFontWithTypographyMode(MoonArcTypographyModeValue(), fontSize, UIFontWeightBold);
 
     CGFloat w = self.bounds.size.width;
     CGFloat h = self.bounds.size.height;

@@ -30,6 +30,7 @@ static NSString* const kSpHeight = @"height";
 static NSString* const kSpResolutionMode = @"resolutionMode";
 static NSString* const kSpFramerate = @"framerate";
 static NSString* const kSpFractional = @"fractionalRefresh";
+static NSString* const kSpCustomMilliHz = @"customRefreshMilliHz";
 static NSString* const kSpBitrate = @"bitrate";
 static NSString* const kSpAudioConfig = @"audioConfig";
 static NSString* const kSpPreferredCodec = @"preferredCodec";
@@ -140,8 +141,16 @@ NSString* MoonArcStreamPresetHostKeyForHost(TemporaryHost* host) {
     resolutionMode = MAX(RESOLUTION_MODE_FIXED, MIN(RESOLUTION_MODE_FULL, resolutionMode));
 
     NSInteger framerate = (NSInteger)lround(SpNumber(dict[kSpFramerate], 60));
-    if (framerate != 30 && framerate != 60 && framerate != 90 && framerate != 100 && framerate != 120) framerate = 60;
-    BOOL fractional = SpBool(dict[kSpFractional], NO) && framerate == 60;
+    NSInteger customMilli = (NSInteger)lround(SpNumber(dict[kSpCustomMilliHz], 0));
+    if (customMilli < 15000 || customMilli > 500000) customMilli = 0;
+    BOOL fractional = NO;
+    if (customMilli > 0) {
+        framerate = MoonArcNominalFPSForMilliHz((int)customMilli);
+        fractional = (customMilli == 59940);
+    } else {
+        if (framerate != 30 && framerate != 60 && framerate != 90 && framerate != 100 && framerate != 120) framerate = 60;
+        fractional = SpBool(dict[kSpFractional], NO) && framerate == 60;
+    }
 
     NSInteger bitrate = (NSInteger)lround(SpNumber(dict[kSpBitrate], 15000));
     bitrate = MAX(500, MIN(150000, bitrate));
@@ -166,6 +175,7 @@ NSString* MoonArcStreamPresetHostKeyForHost(TemporaryHost* host) {
         kSpResolutionMode: @(resolutionMode),
         kSpFramerate: @(framerate),
         kSpFractional: @(fractional),
+        kSpCustomMilliHz: @(customMilli),
         kSpBitrate: @(bitrate),
         kSpAudioConfig: @(audioConfig),
         kSpPreferredCodec: @(codec),
@@ -186,6 +196,7 @@ NSString* MoonArcStreamPresetHostKeyForHost(TemporaryHost* host) {
         raw[kSpResolutionMode] = @((NSInteger)settings.resolutionMode);
         raw[kSpFramerate] = settings.framerate ?: @60;
         raw[kSpFractional] = @(settings.fractionalRefresh);
+        raw[kSpCustomMilliHz] = @(settings.customRefreshRateMilliHz);
         raw[kSpBitrate] = settings.bitrate ?: @15000;
         raw[kSpAudioConfig] = settings.audioConfig ?: @2;
         raw[kSpPreferredCodec] = @((NSInteger)settings.preferredCodec);
@@ -403,6 +414,7 @@ NSString* MoonArcStreamPresetHostKeyForHost(TemporaryHost* host) {
     settingsCopy.resolutionMode = (ResolutionMode)[values[kSpResolutionMode] integerValue];
     settingsCopy.framerate = @([values[kSpFramerate] integerValue]);
     settingsCopy.fractionalRefresh = [values[kSpFractional] boolValue];
+    settingsCopy.customRefreshRateMilliHz = [values[kSpCustomMilliHz] integerValue];
     settingsCopy.bitrate = @([values[kSpBitrate] integerValue]);
     settingsCopy.audioConfig = @([values[kSpAudioConfig] integerValue]);
     settingsCopy.preferredCodec = (typeof(settingsCopy.preferredCodec))[values[kSpPreferredCodec] integerValue];
@@ -429,6 +441,7 @@ NSString* MoonArcStreamPresetHostKeyForHost(TemporaryHost* host) {
     NSInteger height = [v[kSpHeight] integerValue];
     NSInteger fps = [v[kSpFramerate] integerValue];
     BOOL fractional = [v[kSpFractional] boolValue];
+    int customMilli = (int)[v[kSpCustomMilliHz] integerValue];
     NSInteger bitrate = [v[kSpBitrate] integerValue];
     NSInteger codec = [v[kSpPreferredCodec] integerValue];
     NSString* codecName = @"Auto";
@@ -436,7 +449,7 @@ NSString* MoonArcStreamPresetHostKeyForHost(TemporaryHost* host) {
     else if (codec == CODEC_PREF_HEVC) codecName = @"HEVC";
     else if (codec == CODEC_PREF_AV1) codecName = @"AV1";
     return [NSString stringWithFormat:@"%ld × %ld · %@ · %.1f Mbps · %@",
-            (long)width, (long)height, MoonArcRefreshRateLabel(fps, fractional), bitrate / 1000.0, codecName];
+            (long)width, (long)height, MoonArcRefreshRateLabelForMilliHz(fps, fractional, customMilli, customMilli > 0), bitrate / 1000.0, codecName];
 }
 
 @end

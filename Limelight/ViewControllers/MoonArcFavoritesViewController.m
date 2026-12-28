@@ -303,7 +303,6 @@ static BOOL faAnimationsEnabled(void) {
     (void)favorite;
     _artCache = cache;
     self.appNameLabel.text = entry.appName ?: @"";
-    self.metaLabel.text = MoonArcLocalizedFormat(@"%@ · %@", entry.hostName ?: @"", entry.statusText ?: @"");
     self.metaLabel.textColor = faSecondary();
     self.appNameLabel.textColor = faLabel();
     self.backgroundColor = faSurface();
@@ -313,6 +312,22 @@ static BOOL faAnimationsEnabled(void) {
     _chevronView.tintColor = faTertiary();
 
     TemporaryHost* host = entry.host;
+    NSString* metaTail = MoonArcLocalizedFormat(@"%@ · %@", entry.hostName ?: @"", entry.statusText ?: @"");
+    NSAttributedString* iconMeta = MoonArcHostAttributedDisplayName(host, self.metaLabel.font, faSecondary(), faSecondary());
+    if (iconMeta != nil) {
+        NSMutableAttributedString* full = [iconMeta mutableCopy];
+        NSDictionary<NSAttributedStringKey, id>* tailAttrs = @{
+            NSFontAttributeName: self.metaLabel.font,
+            NSForegroundColorAttributeName: faSecondary(),
+        };
+        NSString* tail = [NSString stringWithFormat:@" · %@", entry.statusText ?: @""];
+        (void)metaTail;
+        [full appendAttributedString:[[NSAttributedString alloc] initWithString:tail attributes:tailAttrs]];
+        self.metaLabel.attributedText = full;
+    } else {
+        self.metaLabel.attributedText = nil;
+        self.metaLabel.text = metaTail;
+    }
     if (MoonArcCoquetteThemeEnabled()) {
         if (host.state == StateOnline && host.pairState == PairStatePaired) {
             _statusDot.backgroundColor = faAccent();
@@ -372,8 +387,12 @@ static BOOL faAnimationsEnabled(void) {
         _showingDerivedIcon = YES;
     }
 
+    NSString* iconA11y = [host customIconAccessibilityLabel];
+    NSString* hostLabel = iconA11y.length > 0
+        ? [NSString stringWithFormat:@"%@, %@", iconA11y, entry.hostName ?: @""]
+        : (entry.hostName ?: @"");
     NSString* label = [NSString stringWithFormat:@"%@, %@, %@",
-                       entry.appName ?: @"", entry.hostName ?: @"", entry.statusText ?: @""];
+                       entry.appName ?: @"", hostLabel, entry.statusText ?: @""];
     self.accessibilityLabel = label;
     self.accessibilityHint = MoonArcLocalized(@"Opens this PC");
     self.accessibilityTraits = UIAccessibilityTraitButton;

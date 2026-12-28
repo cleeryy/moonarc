@@ -35,7 +35,7 @@ RESULTS_DIR="${RESULTS_DIR:-./selftest-results}"
 MODES=(
     main settings landscape connect hosts controller accessibility
     addpc pairing discovery apps favorites streaming theme responsive ipad
-    i18n onboarding devices sync perf lightmode keyboard network navigation haptics sticks virtualdisplay apollo remoteinput clipboard adaptivebitrate displayfeatures externaldisplay oscinput shortcuts absolutemouse controllerdebug textcommit profiles presets poststream quickmenu perflogs appshortcuts coquette servercmds snapshots
+    i18n onboarding devices sync perf lightmode keyboard network navigation haptics sticks virtualdisplay apollo remoteinput clipboard smartclipboard adaptivebitrate displayfeatures externaldisplay oscinput shortcuts absolutemouse controllerdebug textcommit profiles presets poststream quickmenu perflogs appshortcuts coquette hostcustom servercmds apollolinks snapshots
 )
 
 shquote() {
@@ -141,7 +141,8 @@ results_file() {
 wait_timeout() {
     case "$1" in
         settings|devices|sync|virtualdisplay|clipboard|adaptivebitrate|sticks) echo 30 ;;
-        responsive|ipad|i18n|onboarding|perf|lightmode|keyboard|network) echo 30 ;;
+        responsive|ipad|i18n|perf|lightmode|keyboard|network) echo 30 ;;
+        onboarding) echo 45 ;;
         apollo) echo 35 ;;
         remoteinput) echo 45 ;;
         displayfeatures) echo 40 ;;
@@ -153,8 +154,11 @@ wait_timeout() {
         quickmenu|perflogs) echo 45 ;;
         appshortcuts) echo 55 ;;
         pairing) echo 55 ;;
-        coquette) echo 50 ;;
+        coquette) echo 65 ;;
+        hostcustom) echo 50 ;;
         servercmds) echo 55 ;;
+        smartclipboard) echo 65 ;;
+        apollolinks) echo 80 ;;
         navigation) echo 40 ;;
         haptics) echo 25 ;;
         connect|controller|discovery|apps|favorites|streaming) echo 20 ;;
@@ -173,10 +177,10 @@ run_mode() {
     if [ "$mode" = "settings" ]; then
         env SIMCTL_CHILD_SHADOW_PREVIEW_SETTINGS=1 SIMCTL_CHILD_SHADOW_SELFTEST="$mode" \
             xcrun simctl launch "$UDID" "$BUNDLE_ID" >&2
-    elif [ "$mode" = "remoteinput" ] || [ "$mode" = "externaldisplay" ] || [ "$mode" = "servercmds" ]; then
-        # A23.5/A24.4/A23.6: the harness verifies both Coquette (non-gray tokens)
-        # and Monochrome; SHADOW_PREVIEW_COQUETTE=1 disables the selftest mono
-        # forcing so the live theme switch can be exercised.
+    elif [ "$mode" = "remoteinput" ] || [ "$mode" = "externaldisplay" ] || [ "$mode" = "servercmds" ] || [ "$mode" = "onboarding" ] || [ "$mode" = "smartclipboard" ] || [ "$mode" = "apollolinks" ] || [ "$mode" = "hostcustom" ]; then
+        # A23.5/A24.4/A23.6/A31: the harness verifies Coquette (non-gray tokens,
+        # palettes, appearance step) and Monochrome; SHADOW_PREVIEW_COQUETTE=1
+        # disables the selftest mono forcing so the live switch can be exercised.
         env SIMCTL_CHILD_SHADOW_PREVIEW_COQUETTE=1 SIMCTL_CHILD_SHADOW_SELFTEST="$mode" \
             xcrun simctl launch "$UDID" "$BUNDLE_ID" >&2
     else
@@ -249,6 +253,7 @@ run_mode virtualdisplay
 run_mode apollo
 run_mode remoteinput
 run_mode clipboard
+run_mode smartclipboard
 run_mode adaptivebitrate
 run_mode displayfeatures
 run_mode externaldisplay
@@ -264,7 +269,9 @@ run_mode quickmenu
 run_mode perflogs
 run_mode appshortcuts
 run_mode coquette
+run_mode hostcustom
 run_mode servercmds
+run_mode apollolinks
 
 # A21.4 — try an iPad simulator for a real sidebar capture (150_ipad_sidebar.png).
 # The phone `ipad` run above already produced the iPhone tab bar fallback; when

@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class TemporaryHost;
 @class TemporaryApp;
+@class MoonArcArtLaunchLink;
 
 FOUNDATION_EXPORT NSString* const MoonArcURLScheme; // @"moonarc"
 FOUNDATION_EXPORT NSString* const MoonArcQuickActionTypeLaunchLast;
@@ -55,6 +56,23 @@ typedef NS_ENUM(NSInteger, MoonArcDeepLinkAction) {
 + (BOOL)routePairURL:(NSURL*)url
   inRootViewController:(nullable UIViewController*)root
                animated:(BOOL)animated;
+/// A34.1 — art://launch links and .art files (never adds/pairs a host silently).
++ (BOOL)routeArtLaunchURL:(NSURL*)url
+      inRootViewController:(nullable UIViewController*)root
+                   animated:(BOOL)animated;
++ (BOOL)routeArtLaunchLink:(MoonArcArtLaunchLink*)link
+       inRootViewController:(nullable UIViewController*)root
+                    animated:(BOOL)animated;
++ (BOOL)routeArtLaunchFileData:(nullable NSData*)data
+           inRootViewController:(nullable UIViewController*)root
+                        animated:(BOOL)animated;
++ (void)showArtLaunchErrorWithTitle:(NSString*)title
+                            message:(nullable NSString*)message
+                               root:(nullable UIViewController*)root;
++ (nullable TemporaryHost*)hostMatchingArtLaunchLink:(MoonArcArtLaunchLink*)link
+                                             inHosts:(NSArray<TemporaryHost*>*)hosts;
++ (nullable TemporaryApp*)appMatchingArtLaunchLink:(MoonArcArtLaunchLink*)link
+                                            inHost:(TemporaryHost*)host;
 + (BOOL)routeDeepLink:(MoonArcDeepLink*)link
         inRootViewController:(nullable UIViewController*)root
                      animated:(BOOL)animated;

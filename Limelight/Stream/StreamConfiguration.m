@@ -28,7 +28,7 @@ BOOL MoonArcStreamShouldUseResume(BOOL serverBusy, BOOL inputOnly) {
 }
 
 @implementation StreamConfiguration
-@synthesize host, hostName, httpsPort, appID, appUUID, width, height, frameRate, fractionalRefreshRate, refreshRateMilliHz, bitRate, riKeyId, riKey, gamepadMask, appName, optimizeGameSettings, playAudioOnPC, swapABXYButtons, audioConfiguration, supportedVideoFormats, multiController, serverCert, serverId, rtspSessionUrl, serverCodecModeSupport, virtualDisplayCapable, virtualDisplay, scaleFactor, inputOnly, serverCommands, serverCommandsAvailable;
+@synthesize host, hostName, httpsPort, appID, appUUID, width, height, frameRate, fractionalRefreshRate, refreshRateMilliHz, customRefreshRate, bitRate, riKeyId, riKey, gamepadMask, appName, optimizeGameSettings, playAudioOnPC, swapABXYButtons, audioConfiguration, supportedVideoFormats, multiController, serverCert, serverId, rtspSessionUrl, serverCodecModeSupport, virtualDisplayCapable, virtualDisplay, scaleFactor, inputOnly, serverCommands, serverCommandsAvailable, apolloClipboardSendAllowed, apolloClipboardFetchAllowed;
 
 - (instancetype)init {
     self = [super init];
@@ -37,6 +37,9 @@ BOOL MoonArcStreamShouldUseResume(BOOL serverBusy, BOOL inputOnly) {
         self.inputOnly = NO;
         self.serverCommands = @[];
         self.serverCommandsAvailable = NO;
+        self.customRefreshRate = NO;
+        self.apolloClipboardSendAllowed = YES;
+        self.apolloClipboardFetchAllowed = YES;
     }
     return self;
 }

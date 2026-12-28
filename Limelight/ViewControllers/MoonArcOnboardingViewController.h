@@ -61,6 +61,19 @@ FOUNDATION_EXPORT NSString* MoonArcOnboardingFinishReasonName(MoonArcOnboardingF
 @property (nonatomic, strong, readonly) NSArray<UIView*>* surfaceViews;
 @property (nonatomic, strong, readonly) NSArray<UIImageView*>* iconViews;
 
+// A31.3 — Appearance step controls (theme, palette and typography choices).
+@property (nonatomic, strong, readonly) UIControl* themeCoquetteButton;
+@property (nonatomic, strong, readonly) UIControl* themeMonochromeButton;
+@property (nonatomic, strong, readonly) NSArray<UIControl*>* paletteButtons;
+@property (nonatomic, strong, readonly) NSArray<UIControl*>* typographyButtons;
+@property (nonatomic, strong, readonly) UIView* paletteSectionView;
+@property (nonatomic, strong, readonly) UIView* appearancePreviewCard;
+@property (nonatomic, strong, readonly) UILabel* appearancePreviewTitleLabel;
+@property (nonatomic, strong, readonly) UILabel* appearancePreviewSubtitleLabel;
+@property (nonatomic, strong, readonly) UIButton* appearancePreviewConnectButton;
+@property (nonatomic, strong, readonly) UISwitch* appearancePreviewSwitch;
+@property (nonatomic, strong, readonly) NSArray<UILabel*>* appearanceAuxiliaryLabels;
+
 @property (nonatomic, readonly) NSString* sunshineGuideURLString;
 @property (nonatomic, readonly) NSString* primaryActionTitle;
 

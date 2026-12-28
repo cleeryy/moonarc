@@ -873,6 +873,8 @@ static BOOL haIsPreviewOrSelftestEnvironment(void) {
                                                                          forIndexPath:indexPath];
     TemporaryHost* host = self.host;
     NSString* headerName = [host displayName] ?: host.name ?: @"";
+    [header applyThemeAppearance];
+    [header configureHostIconForHost:host];
     header.hostTitleLabel.text = headerName;
     header.statusDot.backgroundColor = [self statusColorForHost:host];
     header.accentBar.backgroundColor = MoonArcHostAccentColor(host);
@@ -888,7 +890,9 @@ static BOOL haIsPreviewOrSelftestEnvironment(void) {
     [header setNeedsLayout];
     header.isAccessibilityElement = YES;
     header.accessibilityTraits = UIAccessibilityTraitHeader;
-    NSString* a11y = MoonArcLocalizedFormat(@"%@, %@, %lu %@", headerName, statusText, (unsigned long)count, count == 1 ? MoonArcLocalized(@"app") : MoonArcLocalized(@"apps"));
+    NSString* iconA11y = [host customIconAccessibilityLabel];
+    NSString* a11yName = iconA11y.length > 0 ? [NSString stringWithFormat:@"%@, %@", iconA11y, headerName] : headerName;
+    NSString* a11y = MoonArcLocalizedFormat(@"%@, %@, %lu %@", a11yName, statusText, (unsigned long)count, count == 1 ? MoonArcLocalized(@"app") : MoonArcLocalized(@"apps"));
     header.accessibilityLabel = showRecentsTitle ? [a11y stringByAppendingString:MoonArcLocalized(@", Recents")] : a11y;
     return header;
 }
@@ -963,9 +967,23 @@ referenceSizeForHeaderInSection:(NSInteger)section {
 
 - (TemporaryApp*)findRunningApp {
     TemporaryHost* host = self.host;
-    if (host == nil || host.currentGame.length == 0) return nil;
+    if (host == nil) return nil;
+    NSString* uuid = host.currentGameUUID;
+    if (uuid.length > 0 && ![uuid isEqualToString:@"0"]) {
+        for (TemporaryApp* app in host.appList) {
+            if (app.uuid.length > 0 && [app.uuid caseInsensitiveCompare:uuid] == NSOrderedSame) {
+                return app;
+            }
+        }
+    }
+    if (host.currentGame.length == 0 || [host.currentGame isEqualToString:@"0"]) return nil;
     for (TemporaryApp* app in host.appList) {
         if ([app.id isEqualToString:host.currentGame]) return app;
+    }
+    for (TemporaryApp* app in host.appList) {
+        if (app.uuid.length > 0 && [app.uuid caseInsensitiveCompare:host.currentGame] == NSOrderedSame) {
+            return app;
+        }
     }
     return nil;
 }
@@ -988,6 +1006,13 @@ referenceSizeForHeaderInSection:(NSInteger)section {
 - (void)appClicked:(TemporaryApp*)app view:(UIView*)view {
     Log(LOG_D, @"Clicked app: %@", app.name);
     if (app == nil) return;
+#if !TARGET_OS_TV
+    // A34.2 — Terminate App always runs its termination flow (even when another app runs).
+    if (app.isTerminateApp || MoonArcIsTerminateAppUUID(app.uuid)) {
+        [self launchStreamForApp:app];
+        return;
+    }
+#endif
     // A23.5 — Remote Input attaches to the running app on the host, so launch
     // it directly instead of opening the "Resume Running App" menu.
     BOOL remoteInputApp = app.isRemoteInput || MoonArcIsRemoteInputUUID(app.uuid);
@@ -1176,6 +1201,16 @@ referenceSizeForHeaderInSection:(NSInteger)section {
             });
         }
     }
+
+#if !TARGET_OS_TV
+    // A34.1 — Artemis .art export (exact Apollo format).
+    addAction(MoonArcLocalized(@"Export .art"), YES, ^{
+        MoonArcHostAppsViewController* s = weakSelf;
+        if (s == nil) return;
+        [s dismissAppActionMenu];
+        [s.owner shareArtFileForApp:app fromView:s.view];
+    });
+#endif
 
     // A26.2 — per-app stream preset actions.
     addAction(MoonArcLocalized(@"Save Stream Preset"), YES, ^{

@@ -18,6 +18,7 @@
 #import "HttpManager.h"
 #import "IdManager.h"
 #import "LoadingFrameViewController.h"
+#import <CommonCrypto/CommonDigest.h>
 
 static const uint32_t kMoonArcClipboardTimeoutMs = 7000;
 
@@ -47,12 +48,25 @@ static const uint32_t kMoonArcClipboardTimeoutMs = 7000;
         }
         _uniqueId = uid.length > 0 ? [uid copy] : @"0123456789ABCDEF";
         _deviceName = @"MoonArc";
+        _timeoutMs = kMoonArcClipboardTimeoutMs;
     }
     return self;
 }
 
 + (NSString*)clipboardPath {
     return @"/actions/clipboard";
+}
+
++ (NSString*)fingerprintForText:(NSString*)text {
+    if (![text isKindOfClass:[NSString class]] || text.length == 0) return @"";
+    NSData* data = [text dataUsingEncoding:NSUTF8StringEncoding] ?: [NSData data];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+    NSMutableString* hex = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
+    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) {
+        [hex appendFormat:@"%02x", digest[i]];
+    }
+    return [NSString stringWithFormat:@"%lu:%@", (unsigned long)data.length, hex];
 }
 
 - (NSString*)encodedQueryValue:(NSString*)value {
@@ -188,12 +202,13 @@ static const uint32_t kMoonArcClipboardTimeoutMs = 7000;
                                                    serverCert:self.serverCert
                                                    useTrueUid:YES];
     BOOL isPost = [request.method isEqualToString:@"POST"];
+    uint32_t timeout = self.timeoutMs > 0 ? self.timeoutMs : kMoonArcClipboardTimeoutMs;
     return [http executeRawRequestWithPath:request.path
                                      query:request.query
                                   useHttps:YES
                                   postBody:isPost ? request.body : nil
                                contentType:isPost ? request.contentType : nil
-                                 timeoutMs:kMoonArcClipboardTimeoutMs
+                                 timeoutMs:timeout
                                 pinnedCert:self.serverCert
                                 statusCode:statusCode
                                      error:error];

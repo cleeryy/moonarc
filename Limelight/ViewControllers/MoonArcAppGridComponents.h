@@ -11,12 +11,20 @@
 #import "TemporaryApp.h"
 #import "UIAppView.h"
 
+@class TemporaryHost;
+
 @interface ShadowHeaderView : UICollectionReusableView
 @property (nonatomic, strong) UILabel* hostTitleLabel;
 @property (nonatomic, strong) UILabel* hostSubtitleLabel;
 @property (nonatomic, strong) UILabel* sectionLabel;
 @property (nonatomic, strong) UIView* statusDot;
 @property (nonatomic, strong) UIView* accentBar;
+// A32 — host custom icon badge (hidden when the host has no custom icon).
+@property (nonatomic, strong, readonly) UIView* hostIconBadge;
+@property (nonatomic, strong, readonly) UILabel* hostIconLabel;
+@property (nonatomic, strong, readonly) UIImageView* hostIconView;
+- (void)configureHostIconForHost:(TemporaryHost*)host;
+- (void)applyThemeAppearance;
 @end
 
 @interface ShadowSectionHeaderView : UICollectionReusableView

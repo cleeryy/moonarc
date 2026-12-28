@@ -32,6 +32,9 @@ typedef struct {
     int fecFailedDelta;
     int pendingVideoFrames;
     MoonArcStreamHealthLevel healthLevel;
+    // A34.4 — custom refresh rate shown in the stats HUD.
+    int targetRefreshMilliHz;
+    BOOL customRefreshRate;
 } MoonArcStreamStatsSample;
 
 FOUNDATION_EXPORT NSString* MoonArcFormatStatsOverlay(MoonArcStreamStatsSample sample, NSString* codecName);

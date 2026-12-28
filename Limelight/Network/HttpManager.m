@@ -470,7 +470,16 @@
     // frameRate stays 60 for LiStartConnection); custom 90/100 Hz rates
     // are sent explicitly so Sunshine/Apollo receive the requested rate.
     int fps;
-    if (config.fractionalRefreshRate && config.frameRate == 60) {
+    BOOL customRate = config.customRefreshRate ||
+        (config.frameRate > 120 && config.frameRate <= 500) ||
+        (config.refreshRateMilliHz > 0 && config.refreshRateMilliHz % 1000 != 0 &&
+         MoonArcNominalFPSForMilliHz(config.refreshRateMilliHz) == config.frameRate);
+    if (customRate) {
+        int milliHz = config.refreshRateMilliHz > 0 ? config.refreshRateMilliHz : config.frameRate * 1000;
+        // Apollo accepts milli-fps (59940, 119880) and multiplies integers < 1000
+        // by 1000; integer custom rates (144/165/240) are sent as integers.
+        fps = (milliHz % 1000 == 0) ? (milliHz / 1000) : milliHz;
+    } else if (config.fractionalRefreshRate && config.frameRate == 60) {
         fps = 59940;
     } else if (config.frameRate == 90 || config.frameRate == 100) {
         fps = config.frameRate;
