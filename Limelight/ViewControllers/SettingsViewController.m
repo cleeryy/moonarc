@@ -925,7 +925,9 @@ NSString* MoonArcSettingsCategorySummary(MoonArcSettingsCategory category, MoonA
             for (TemporaryHost* host in hosts) {
                 appCount += (NSInteger)host.appList.count;
             }
-            return MoonArcLocalizedFormat(@"%ld PCs · %ld apps", (long)hostCount, (long)appCount);
+            NSString* hostNoun = hostCount == 1 ? MoonArcLocalized(@"PC") : MoonArcLocalized(@"PCs");
+            NSString* appNoun = appCount == 1 ? MoonArcLocalized(@"app") : MoonArcLocalized(@"apps");
+            return [NSString stringWithFormat:@"%ld %@ · %ld %@", (long)hostCount, hostNoun, (long)appCount, appNoun];
         }
         case MoonArcSettingsCategoryAbout:
         default:
@@ -947,12 +949,11 @@ static void maStyleNav(UINavigationController* nav) {
     standard.titleTextAttributes = titleAttrs;
     standard.largeTitleTextAttributes = titleAttrs;
 
-    // At the top of the scroll view the bar must be transparent (native HIG
-    // large-title behavior) so the large title can expand/collapse freely.
-    UINavigationBarAppearance* scrollEdge = [[UINavigationBarAppearance alloc] init];
-    [scrollEdge configureWithTransparentBackground];
-    scrollEdge.titleTextAttributes = titleAttrs;
-    scrollEdge.largeTitleTextAttributes = titleAttrs;
+    // Keep the navigation/search chrome backed by the same blur material at the
+    // scroll edge too. A fully transparent large-title bar lets scrolled cards
+    // and the search field overlap visually (especially with a UICollectionView
+    // dashboard and iOS 26 scroll-edge behavior).
+    UINavigationBarAppearance* scrollEdge = [standard copy];
     scrollEdge.shadowColor = [UIColor clearColor];
 
     nav.navigationBar.prefersLargeTitles = YES;
@@ -6436,10 +6437,16 @@ UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, MoonArc
                                                     BOOL stableWhenScrolled = compactHeight <= largeHeight + 1.0;
                                                     BOOL restored = restoredHeight >= largeHeight - 4.0 &&
                                                         fabs(s8.dashboardCollectionView.contentOffset.y - topY) < 2.0;
-                                                    sSelfLog(@"large title heights top=%.1f compact=%.1f restored=%.1f scrollable=%s %s",
+                                                    UINavigationBarAppearance* edgeAppearance = nav.navigationBar.scrollEdgeAppearance;
+                                                    BOOL chromeOK = edgeAppearance != nil &&
+                                                        edgeAppearance.backgroundEffect != nil &&
+                                                        edgeAppearance.backgroundColor != nil &&
+                                                        CGColorGetAlpha(edgeAppearance.backgroundColor.CGColor) >= 0.60;
+                                                    sSelfLog(@"large title heights top=%.1f compact=%.1f restored=%.1f scrollable=%s chrome=%s %s",
                                                              largeHeight, compactHeight, restoredHeight,
                                                              (bottomY > topY + 20.0) ? "YES" : "NO",
-                                                             (barVisible && stableWhenScrolled && restored && bottomY > topY + 20.0) ? "PASS" : "FAIL");
+                                                             chromeOK ? "YES" : "NO",
+                                                             (barVisible && stableWhenScrolled && restored && bottomY > topY + 20.0 && chromeOK) ? "PASS" : "FAIL");
                                                 sSelfShot(@"13_settings_large_title_restored.png");
                                                 MoonArcRootTabBarController* tabs = [s8.tabBarController isKindOfClass:[MoonArcRootTabBarController class]]
                                                     ? (MoonArcRootTabBarController*)s8.tabBarController : nil;
