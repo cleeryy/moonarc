@@ -52,7 +52,7 @@ final class StreamEngine {
     var audioPlayer: AudioPlayer? { audio }
 
     deinit {
-        retainedStrings.forEach { free($0) }
+        retainedStrings.forEach { free(UnsafeMutableRawPointer($0)) }
         retainedStrings.removeAll()
     }
 
@@ -88,7 +88,7 @@ final class StreamEngine {
             onEvent?(.startReturned(Int32(LI_PS_FAILED)))
             return
         }
-        retainedStrings.forEach { free($0) }
+        retainedStrings.forEach { free(UnsafeMutableRawPointer($0)) }
         retainedStrings.removeAll()
 
         let addr = cString(host.address)

@@ -91,7 +91,9 @@ final class PairingService {
         let cExpected = PairingService.strdupOpt(expectedServerID)
         let cAddress = PairingService.strdupOpt(address)
         defer {
-            [cPin, cCert, cKey, cUID, cName, cVersion, cExpected, cAddress].forEach { free($0) }
+            [cPin, cCert, cKey, cUID, cName, cVersion, cExpected, cAddress].forEach { ptr in
+                if let ptr = ptr { free(UnsafeMutableRawPointer(ptr)) }
+            }
         }
 
         var config = PAIRING_CONFIG()
