@@ -5,7 +5,7 @@
 //  A26.3 — Compact in-stream quick menu (distinct from the full pause menu),
 //  draggable floating button, 5-finger quick-menu gesture and controller
 //  Options/Select hold preference. Pure preference/decision helpers plus the
-//  monochrome UIKit views so the SHADOW_SELFTEST=quickmenu harness can exercise
+//  native UIKit views so the SHADOW_SELFTEST=quickmenu harness can exercise
 //  everything without a real stream.
 //
 

@@ -2,7 +2,7 @@
 //  MoonArcShortcutsEditorViewController.m
 //  Moonlight (MoonArc fork)
 //
-//  A25.5 — Monochrome keyboard shortcuts / macros editor.
+//  A25.5 — Keyboard shortcuts / macros editor.
 //
 
 #import "MoonArcShortcutsEditorViewController.h"
@@ -85,7 +85,7 @@ static void EditorAnnounce(NSString* message) {
     UIListContentConfiguration* content = [UIListContentConfiguration cellConfiguration];
     content.text = MoonArcShortcutKeyDisplayName(code);
     content.textProperties.font = MoonArcFontForStyle(MoonArcTextStyleBody);
-    content.textProperties.color = EditorAccentColor();
+    content.textProperties.color = MoonArcColorForToken(MoonArcColorTokenLabel);
     cell.contentConfiguration = content;
     cell.backgroundColor = MoonArcColorForToken(MoonArcColorTokenSurface);
     cell.tintColor = EditorAccentColor();
@@ -255,7 +255,7 @@ static void EditorAnnounce(NSString* message) {
         UIListContentConfiguration* content = [UIListContentConfiguration subtitleCellConfiguration];
         content.text = MoonArcLocalized(titles[(NSUInteger)indexPath.row]);
         content.textProperties.font = MoonArcFontForStyle(MoonArcTextStyleBody);
-        content.textProperties.color = EditorAccentColor();
+        content.textProperties.color = MoonArcColorForToken(MoonArcColorTokenLabel);
         cell.contentConfiguration = content;
         cell.backgroundColor = MoonArcColorForToken(MoonArcColorTokenSurface);
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
@@ -279,7 +279,7 @@ static void EditorAnnounce(NSString* message) {
         UIListContentConfiguration* content = [UIListContentConfiguration subtitleCellConfiguration];
         content.text = MoonArcLocalized(@"Key");
         content.textProperties.font = MoonArcFontForStyle(MoonArcTextStyleBody);
-        content.textProperties.color = EditorAccentColor();
+        content.textProperties.color = MoonArcColorForToken(MoonArcColorTokenLabel);
         content.secondaryText = self.selectedKeyCode > 0
             ? MoonArcShortcutKeyDisplayName(self.selectedKeyCode)
             : MoonArcLocalized(@"Choose Key");
@@ -298,7 +298,7 @@ static void EditorAnnounce(NSString* message) {
     }
     UIListContentConfiguration* content = [UIListContentConfiguration subtitleCellConfiguration];
     content.textProperties.font = MoonArcFontForStyle(MoonArcTextStyleBody);
-    content.textProperties.color = EditorAccentColor();
+    content.textProperties.color = MoonArcColorForToken(MoonArcColorTokenLabel);
     content.secondaryTextProperties.font = MoonArcFontForStyle(MoonArcTextStyleSubheadline);
     content.secondaryTextProperties.color = EditorSecondaryColor();
     if (indexPath.row < (NSInteger)_stepStorage.count) {
@@ -313,7 +313,7 @@ static void EditorAnnounce(NSString* message) {
         content.text = MoonArcLocalized(@"Add Step");
         content.image = [UIImage systemImageNamed:@"plus.circle"];
         content.imageProperties.tintColor = EditorAccentColor();
-        content.textProperties.color = EditorAccentColor();
+        content.textProperties.color = MoonArcColorForToken(MoonArcColorTokenLabel);
         cell.accessibilityIdentifier = @"shortcutAddStepRow";
     }
     cell.contentConfiguration = content;
@@ -358,6 +358,7 @@ static void EditorAnnounce(NSString* message) {
         strong.selectedKeyCode = keyCode;
         [strong.tableView reloadData];
     };
+    picker.hidesBottomBarWhenPushed = YES;
     [self.navigationController pushViewController:picker animated:MoonArcAnimationsEnabled()];
 }
 
@@ -409,6 +410,22 @@ static void EditorAnnounce(NSString* message) {
 @end
 
 #pragma mark - Editor
+
+// A37 polish — a shortcut whose title already matches its key combo gets a
+// useful subtitle (key count / macro steps) instead of repeating the combo.
+static NSString* MoonArcShortcutRowSubtitle(MoonArcKeyboardShortcut* shortcut) {
+    if (shortcut == nil) return @"";
+    NSString* summary = shortcut.summary ?: @"";
+    NSString* title = [shortcut displayTitle] ?: @"";
+    if (summary.length > 0 && ![summary isEqualToString:title]) {
+        return summary;
+    }
+    NSUInteger count = shortcut.steps.count;
+    if (count <= 1) {
+        return MoonArcLocalized(@"Single key");
+    }
+    return MoonArcLocalizedFormat(@"%ld steps", (long)count);
+}
 
 @implementation MoonArcShortcutsEditorViewController {
     UILabel* _toastLabel;
@@ -548,7 +565,7 @@ static void EditorAnnounce(NSString* message) {
     cell.tintColor = EditorAccentColor();
     UIListContentConfiguration* content = [UIListContentConfiguration subtitleCellConfiguration];
     content.textProperties.font = MoonArcFontForStyle(MoonArcTextStyleBody);
-    content.textProperties.color = EditorAccentColor();
+    content.textProperties.color = MoonArcColorForToken(MoonArcColorTokenLabel);
     content.secondaryTextProperties.font = MoonArcFontForStyle(MoonArcTextStyleSubheadline);
     content.secondaryTextProperties.color = EditorSecondaryColor();
 
@@ -561,10 +578,12 @@ static void EditorAnnounce(NSString* message) {
             cell.accessibilityIdentifier = @"shortcutsEmptyRow";
         } else {
             MoonArcKeyboardShortcut* shortcut = _shortcuts.shortcuts[(NSUInteger)indexPath.row];
-            content.text = [shortcut displayTitle];
-            content.secondaryText = [shortcut summary];
+            NSString* rowTitle = [shortcut displayTitle];
+            NSString* rowSubtitle = MoonArcShortcutRowSubtitle(shortcut);
+            content.text = rowTitle;
+            content.secondaryText = rowSubtitle;
             cell.accessibilityIdentifier = [NSString stringWithFormat:@"shortcutRow_%@", shortcut.identifier];
-            cell.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", [shortcut displayTitle], [shortcut summary]];
+            cell.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", rowTitle, rowSubtitle];
 
             UIStackView* actions = [[UIStackView alloc] initWithFrame:CGRectMake(0, 0, 126, 40)];
             actions.axis = UILayoutConstraintAxisHorizontal;
@@ -656,6 +675,7 @@ static void EditorAnnounce(NSString* message) {
         [strong.tableView reloadData];
         [strong showStatus:MoonArcLocalized(@"Shortcut added")];
     };
+    add.hidesBottomBarWhenPushed = YES;
     [self.navigationController pushViewController:add animated:MoonArcAnimationsEnabled()];
 }
 

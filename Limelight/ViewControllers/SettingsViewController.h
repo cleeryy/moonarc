@@ -47,7 +47,6 @@ FOUNDATION_EXPORT NSString* MoonArcSettingsCategorySummary(MoonArcSettingsCatego
 @property (nonatomic, strong) UIView* summaryContainer;
 @property (nonatomic, strong) UILabel* summaryLabel;
 @property (nonatomic, strong) UIImageView* chevronView;
-@property (nonatomic, strong) UIImageView* decorView;
 @property (nonatomic, assign) MoonArcSettingsCategory category;
 - (void)configureWithCategory:(MoonArcSettingsCategory)category summary:(NSString*)summary;
 - (void)applyAppearance;
@@ -56,7 +55,6 @@ FOUNDATION_EXPORT NSString* MoonArcSettingsCategorySummary(MoonArcSettingsCatego
 @property (nonatomic, strong) UIView* cardView;
 @property (nonatomic, strong) UIView* logoBadgeView;
 @property (nonatomic, strong) UIImageView* logoView;
-@property (nonatomic, strong) UIImageView* sparklesView;
 @property (nonatomic, strong) UILabel* titleLabel;
 @property (nonatomic, strong) UILabel* subtitleLabel;
 @property (nonatomic, strong) UIView* appearanceChipView;
@@ -76,8 +74,6 @@ FOUNDATION_EXPORT NSString* MoonArcSettingsCategorySummary(MoonArcSettingsCatego
 @property (nonatomic, strong) UILabel* subtitleLabel;
 @property (nonatomic, strong) UIView* summaryContainer;
 @property (nonatomic, strong) UILabel* summaryLabel;
-@property (nonatomic, strong) UIImageView* heartView;
-@property (nonatomic, strong) UIImageView* sparklesView;
 - (void)configureWithCategory:(MoonArcSettingsCategory)category summary:(NSString*)summary;
 - (CGFloat)preferredHeightForWidth:(CGFloat)width;
 - (void)applyAppearance;
@@ -144,7 +140,7 @@ FOUNDATION_EXPORT NSString* MoonArcSettingsCategorySummary(MoonArcSettingsCatego
 
 /// A21.1: builds the native Settings navigation stack used by the root tab bar.
 + (UINavigationController*)makeSettingsNavigationController;
-/// Shared monochrome translucent navigation bar styling (used by sibling tabs).
+/// Shared translucent navigation bar styling (used by sibling tabs).
 + (void)styleNavigationController:(UINavigationController*)nav;
 
 @end

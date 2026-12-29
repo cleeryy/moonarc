@@ -84,7 +84,7 @@ FOUNDATION_EXPORT NSTimeInterval MoonArcVideoZoomAnimationDuration(void);
 #if !TARGET_OS_TV
 - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;
 
-// A25.6 — local monochrome cursor shown only in absolute mouse mode while the
+// A25.6 — local cursor shown only in absolute mouse mode while the
 // stream view is visible. The host cursor also stays visible; no host
 // screenshot is needed.
 @property (nonatomic, strong, readonly) MoonArcAbsoluteMouseCursorView* absoluteMouseCursorView;
@@ -115,7 +115,7 @@ FOUNDATION_EXPORT NSTimeInterval MoonArcVideoZoomAnimationDuration(void);
 #if !TARGET_OS_TV
 @class MoonArcKeyboardShortcut;
 
-// A25.6 — local absolute pointer cursor (monochrome template glyph).
+// A25.6 — local absolute pointer cursor (template glyph).
 @interface MoonArcAbsoluteMouseCursorView : UIImageView
 @property (nonatomic, assign, readonly) CGPoint cursorPoint;
 - (instancetype)initWithFrame:(CGRect)frame;

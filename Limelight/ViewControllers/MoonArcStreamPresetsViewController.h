@@ -2,7 +2,7 @@
 //  MoonArcStreamPresetsViewController.h
 //  Moonlight (MoonArc fork)
 //
-//  A26.2 — Monochrome list/management screen for per-host and per-app
+//  A26.2 — Native list/management screen for per-host and per-app
 //  stream presets.
 //
 

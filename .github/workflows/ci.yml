@@ -29,3 +29,45 @@ jobs:
           xcodebuild -project Moonlight.xcodeproj -scheme Moonlight -configuration Release \
             -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+
+  build-tvos:
+    name: Build tvOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Download prebuilt dependencies
+        run: python3 setup-deps.py
+      - name: Build Moonlight TV Debug
+        run: |
+          xcodebuild -project Moonlight.xcodeproj -scheme "Moonlight TV" -configuration Debug \
+            -sdk appletvos -destination "generic/platform=tvOS" \
+            -derivedDataPath build-tv CODE_SIGNING_ALLOWED=NO build
+      - name: Build Moonlight TV Release
+        run: |
+          xcodebuild -project Moonlight.xcodeproj -scheme "Moonlight TV" -configuration Release \
+            -sdk appletvos -destination "generic/platform=tvOS" \
+            -derivedDataPath build-tv CODE_SIGNING_ALLOWED=NO build
+
+  build-macos:
+    name: Build macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Install Homebrew dependencies
+        run: brew install openssl@3 opus
+      - name: Build MoonArcMac Debug
+        run: |
+          xcodebuild -project MoonArcMac.xcodeproj -scheme MoonArcMac -configuration Debug \
+            -derivedDataPath build-mac CODE_SIGNING_ALLOWED=NO build
+      - name: Build MoonArcMac Release
+        run: |
+          xcodebuild -project MoonArcMac.xcodeproj -scheme MoonArcMac -configuration Release \
+            -derivedDataPath build-mac CODE_SIGNING_ALLOWED=NO build

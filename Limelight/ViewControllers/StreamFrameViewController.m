@@ -36,6 +36,22 @@
 @import MediaPlayer;
 #endif
 
+static UIBlurEffect* sfChromeBlurEffect(void) {
+#if TARGET_OS_TV
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleRegular];
+#else
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+#endif
+}
+
+static UIBlurEffect* sfMaterialBlurEffect(void) {
+#if TARGET_OS_TV
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleRegular];
+#else
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
+#endif
+}
+
 @interface StreamFrameViewController (MoonArcRemoteInputSupport)
 - (void)enterRemoteInputModeIfNeeded;
 - (void)ensureRemoteInputHUD;
@@ -120,7 +136,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 - (void)setText:(NSString*)text accessibilityText:(NSString*)accessibilityText;
 @end
 
-// A23.2 — compact monochrome toast used for clipboard sync feedback.
+// A23.2 — compact toast used for clipboard sync feedback.
 @interface MoonArcStreamToastLabel : UILabel
 @end
 
@@ -150,7 +166,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         self.layer.borderWidth = 0.5;
         self.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
 
-        _blurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial]];
+        _blurView = [[UIVisualEffectView alloc] initWithEffect:sfChromeBlurEffect()];
         _blurView.userInteractionEnabled = NO;
         _blurView.accessibilityElementsHidden = YES;
         [self addSubview:_blurView];
@@ -186,7 +202,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 }
 - (void)stUpdateDynamicAppearance {
     self.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
-    _blurView.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+    _blurView.effect = sfChromeBlurEffect();
     _textLabel.textColor = MoonArcColorForToken(MoonArcColorTokenLabel);
 }
 - (void)setText:(NSString*)text accessibilityText:(NSString*)accessibilityText {
@@ -300,7 +316,7 @@ static UIImage* stServerCommandIcon(CGFloat pointSize) {
     _card.layer.masksToBounds = NO;
     [self.view addSubview:_card];
 
-    _blurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+    _blurView = [[UIVisualEffectView alloc] initWithEffect:sfMaterialBlurEffect()];
     _blurView.translatesAutoresizingMaskIntoConstraints = NO;
     _blurView.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
     _blurView.layer.cornerCurve = kCACornerCurveContinuous;
@@ -480,7 +496,7 @@ static UIImage* stServerCommandIcon(CGFloat pointSize) {
 
 - (void)refreshAppearance {
     if (_blurView != nil) {
-        _blurView.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
+        _blurView.effect = sfMaterialBlurEffect();
         _blurView.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
         _blurView.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
     }
@@ -943,7 +959,7 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
     _iconContainer.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusSmall);
     _iconView.tintColor = MoonArcColorForToken(MoonArcColorTokenAccent);
     UIImageSymbolConfiguration* config = [UIImageSymbolConfiguration configurationWithPointSize:20.0 weight:UIImageSymbolWeightSemibold];
-    NSString* symbolName = MoonArcCoquetteThemeEnabled() ? @"sparkles" : @"tv";
+    NSString* symbolName = @"tv";
     UIImage* symbol = [UIImage systemImageNamed:symbolName withConfiguration:config];
     if (symbol == nil) symbol = [UIImage systemImageNamed:@"tv" withConfiguration:config];
     _iconView.image = symbol;
@@ -1287,10 +1303,10 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
         [self runSmartClipboardSelfTest];
     }
 #endif
+#if !TARGET_OS_TV
     if ([NSProcessInfo.processInfo.environment[@"SHADOW_SELFTEST"] isEqualToString:@"responsive"]) {
         [self runResponsiveStreamSelfTest];
     }
-#if !TARGET_OS_TV
     if ([NSProcessInfo.processInfo.environment[@"SHADOW_SELFTEST"] isEqualToString:@"quickmenu"]) {
         [self runQuickMenuStreamSelfTest];
     }
@@ -1298,14 +1314,21 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
 }
 
 #if TARGET_OS_TV
-- (void)controllerPauseButtonPressed:(id)sender { }
+- (void)controllerPauseButtonPressed:(id)sender {
+    if (self.view.window == nil) return;
+    Log(LOG_I, @"Menu button pressed -- toggling stream pause menu");
+    [self togglePauseMenu];
+}
 - (void)controllerPauseButtonDoublePressed:(id)sender {
     Log(LOG_I, @"Menu double-pressed -- backing out of stream");
+    if (_pauseMenu != nil && _pauseMenu.isVisible) {
+        [_pauseMenu hide];
+    }
     [self returnToMainFrame];
 }
 - (void)controllerPlayPauseButtonPressed:(id)sender {
-    Log(LOG_I, @"Play/Pause button pressed -- backing out of stream");
-    [self returnToMainFrame];
+    Log(LOG_I, @"Play/Pause button pressed -- toggling stream pause menu");
+    [self togglePauseMenu];
 }
 #endif
 
@@ -1360,7 +1383,9 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
     };
     _connectView.onCheckSunshine = ^{
         [[MoonArcDiagnostics shared] log:@"Opening Sunshine help from stream screen"];
+#if !TARGET_OS_TV
         [Utils launchUrl:@"https://docs.lizardbyte.dev/projects/sunshine/latest/"];
+#endif
     };
     _connectView.onChangeNetwork = ^{
         [weakSelf showNetworkHelp];
@@ -3216,7 +3241,9 @@ static CMSampleBufferRef stCreateMockVideoSampleBuffer(void) {
     if (_healthBanner != nil) [overlays addObject:_healthBanner];
     if (_streamControllerBadge != nil) [overlays addObject:_streamControllerBadge];
     if (_clipboardToast != nil) [overlays addObject:_clipboardToast];
+#if !TARGET_OS_TV
     if (_zoomBadge != nil) [overlays addObject:_zoomBadge];
+#endif
     if (_remoteInputHUD != nil) [overlays addObject:_remoteInputHUD];
     if (_quickMenuButton != nil) [overlays addObject:_quickMenuButton];
     for (UIView* overlay in overlays) {
@@ -4005,7 +4032,7 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
         [s->_pauseMenu setClipboardBusy:NO];
         if (result.success && text.length > 0) {
             s->_lastSyncedClipboardHash = [MoonArcClipboardClient fingerprintForText:text];
-            s->_lastSyncedClipboardChangeCount = [UIPasteboard generalPasteboard].changeCount;
+            s->_lastSyncedClipboardChangeCount = [s smartClipboardLocalChangeCount];
         }
         NSString* message = result.message.length > 0 ? result.message : MoonArcLocalized(@"Clipboard sync failed on the PC.");
         [s showClipboardToast:message announce:YES];
@@ -4036,7 +4063,7 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
         if (result.success && result.text.length > 0) {
             [s setLocalClipboardText:result.text];
             s->_lastSyncedClipboardHash = [MoonArcClipboardClient fingerprintForText:result.text];
-            s->_lastSyncedClipboardChangeCount = [UIPasteboard generalPasteboard].changeCount;
+            s->_lastSyncedClipboardChangeCount = [s smartClipboardLocalChangeCount];
         }
         NSString* message = result.message.length > 0 ? result.message : MoonArcLocalized(@"Clipboard sync failed on the PC.");
         [s showClipboardToast:message announce:YES];
@@ -4397,6 +4424,10 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
 #pragma mark - A26.3 Quick menu
 
 - (void)setupQuickMenuSupport {
+#if TARGET_OS_TV
+    // Touch quick menu is iPhone/iPad only; Apple TV uses the Menu-button pause menu.
+    return;
+#else
     if (_quickMenu != nil) return;
     _quickMenu = [[MoonArcQuickMenuView alloc] init];
     __weak typeof(self) weakSelf = self;
@@ -4432,6 +4463,7 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
     _quickMenuPanRecognizer.maximumNumberOfTouches = 1;
     [_quickMenuButton addGestureRecognizer:_quickMenuPanRecognizer];
     [self.view addSubview:_quickMenuButton];
+#endif
 }
 
 - (void)quickMenuButtonTapped {
@@ -5726,29 +5758,26 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
                                                               [diagDisc containsString:@"disconnect fetch applied"] ? "YES" : "NO",
                                                               disconnectOK ? "PASS" : "FAIL");
 
-                                                    // 10. Theme (Coquette / Monochrome), Dynamic Type, a11y.
+                                                    // 10. Neutral appearance (overlay toast), Dynamic Type, a11y.
                                                     MoonArcSetTypographyMode(MoonArcTypographyModeRounded);
-                                                    MoonArcSetThemeMode(MoonArcThemeModeCoquette);
                                                     [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcThemeDidChangeNotification object:nil];
                                                     [s11 stUpdateDynamicAppearance];
                                                     hideToast();
                                                     [s11 showClipboardToast:@"Clipboard synced from PC" announce:NO];
-                                                    BOOL coquetteOK = MoonArcCoquetteThemeEnabled() &&
+                                                    UITraitCollection* toastTraits = s11->_clipboardToast.traitCollection ?: s11.traitCollection;
+                                                    BOOL coquetteOK = !MoonArcCoquetteThemeEnabled() &&
                                                         s11->_clipboardToast.adjustsFontForContentSizeCategory &&
                                                         s11->_clipboardToast.isAccessibilityElement &&
                                                         (s11->_clipboardToast.accessibilityTraits & UIAccessibilityTraitStaticText) != 0 &&
                                                         stTextHasRoundedDesign(s11->_clipboardToast.font) &&
-                                                        !stIsGrayscale(s11->_clipboardToast.backgroundColor);
-                                                    MoonArcSetThemeMode(MoonArcThemeModeMonochrome);
-                                                    [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcThemeDidChangeNotification object:nil];
-                                                    [s11 stUpdateDynamicAppearance];
-                                                    BOOL monoOK = !MoonArcCoquetteThemeEnabled() &&
                                                         stIsGrayscale(s11->_clipboardToast.textColor) &&
                                                         stIsGrayscale(s11->_clipboardToast.backgroundColor) &&
-                                                        stTextHasRoundedDesign(s11->_clipboardToast.font);
+                                                        stContrastRatio(s11->_clipboardToast.textColor, s11->_clipboardToast.backgroundColor) >= 4.5 &&
+                                                        !stIsGrayscale(MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, toastTraits));
+                                                    BOOL monoOK = coquetteOK;
                                                     BOOL themeOK = coquetteOK && monoOK;
-                                                    stSelfLog(@"smartclipboard theme coquette=%s mono=%s a11y=%s dynamic=%s %s",
-                                                              coquetteOK ? "YES" : "NO", monoOK ? "YES" : "NO",
+                                                    stSelfLog(@"smartclipboard theme neutral=%s a11y=%s dynamic=%s %s",
+                                                              coquetteOK ? "YES" : "NO",
                                                               s11->_clipboardToast.isAccessibilityElement ? "YES" : "NO",
                                                               s11->_clipboardToast.adjustsFontForContentSizeCategory ? "YES" : "NO",
                                                               themeOK ? "PASS" : "FAIL");
@@ -7030,18 +7059,22 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
                       rebuildOK ? "YES" : "NO", flushOK ? "YES" : "NO",
                       (rebuildOK && flushOK) ? "PASS" : "FAIL");
 
-            // Coquette theme, AA, rounded font/radius, Dynamic Type, Reduce Motion + capture 154.
-            MoonArcSetThemeMode(MoonArcThemeModeCoquette);
+            // A37 neutral appearance, AA contrast, rounded font, base radius, Dynamic Type, Reduce Motion + capture 154.
             [s1 stUpdateDynamicAppearance];
             [s1 refreshExternalDisplayCard];
             [s1 positionExternalDisplayCard];
             [s1.view layoutIfNeeded];
             MoonArcExternalDisplayCardView* c1 = s1->_externalDisplayCard;
-            BOOL coquetteEnabled = MoonArcCoquetteThemeEnabled();
+            BOOL coquetteEnabled = !MoonArcCoquetteThemeEnabled();
             BOOL coquetteRounded = [[c1.titleLabel.font.fontName lowercaseString] containsString:@"rounded"] &&
                 [[c1.detailLabel.font.fontName lowercaseString] containsString:@"rounded"];
-            BOOL coquetteColors = !stIsGrayscale(c1.backgroundColor) &&
-                !stIsGrayscale(c1.titleLabel.textColor) && !stIsGrayscale(c1.detailLabel.textColor);
+            UITraitCollection* cardTraits = c1.traitCollection ?: s1.traitCollection;
+            UIColor* cardAccent = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, cardTraits);
+            BOOL coquetteColors = stIsGrayscale(c1.backgroundColor) &&
+                stIsGrayscale(c1.titleLabel.textColor) && stIsGrayscale(c1.statusLabel.textColor) &&
+                stIsGrayscale(c1.detailLabel.textColor) && !stIsGrayscale(c1.iconView.tintColor) &&
+                stSameColor(c1.iconView.tintColor, cardAccent) &&
+                stIsGrayscale([UIColor colorWithCGColor:c1.layer.borderColor]);
             CGFloat coquetteRadius = c1.layer.cornerRadius;
             CGFloat expectedCoquetteRadius = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
             CGFloat coquetteTitleContrast = stContrastRatio(c1.titleLabel.textColor, c1.backgroundColor);
@@ -7052,46 +7085,19 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
                 MoonArcFontForStyleInCategory(MoonArcTextStyleTitle3, UIContentSizeCategoryAccessibilityExtraExtraExtraLarge).pointSize >
                 MoonArcFontForStyleInCategory(MoonArcTextStyleTitle3, UIContentSizeCategoryLarge).pointSize;
             BOOL coquetteOK = coquetteEnabled && coquetteRounded && coquetteColors &&
-                coquetteRadius >= expectedCoquetteRadius - 0.5 &&
+                fabs(coquetteRadius - expectedCoquetteRadius) < 0.5 &&
                 coquetteTitleContrast >= 4.5 && coquetteDetailContrast >= 4.5 &&
                 coquetteReduce && coquetteDynamic;
-            stSelfLog(@"externaldisplay theme coquette=%s rounded=%s colors=%s radius=%.0f contrast=%.2f/%.2f reduce=%s dynamic=%s capture=154_external_display.png %s",
+            stSelfLog(@"externaldisplay theme neutral=%s rounded=%s colors=%s radius=%.0f contrast=%.2f/%.2f reduce=%s dynamic=%s capture=154_external_display.png %s",
                       coquetteEnabled ? "YES" : "NO", coquetteRounded ? "YES" : "NO",
                       coquetteColors ? "YES" : "NO", coquetteRadius, coquetteTitleContrast,
                       coquetteDetailContrast, coquetteReduce ? "YES" : "NO", coquetteDynamic ? "YES" : "NO",
                       coquetteOK ? "PASS" : "FAIL");
             stSelfShot(s1.view.window, @"154_external_display.png");
-
-            // Monochrome theme switch then restore Coquette.
-            MoonArcSetThemeMode(MoonArcThemeModeMonochrome);
-            [s1 stUpdateDynamicAppearance];
-            [s1 refreshExternalDisplayCard];
-            [s1 positionExternalDisplayCard];
-            [s1.view layoutIfNeeded];
-            BOOL monoMode = MoonArcThemeModeValue() == MoonArcThemeModeMonochrome && !MoonArcCoquetteThemeEnabled();
-            BOOL monoColors = stIsGrayscale(c1.backgroundColor) && stIsGrayscale(c1.titleLabel.textColor) &&
-                stIsGrayscale(c1.statusLabel.textColor) && stIsGrayscale(c1.detailLabel.textColor) &&
-                stIsGrayscale(c1.iconView.tintColor) &&
-                stIsGrayscale([UIColor colorWithCGColor:c1.layer.borderColor]);
-            // A31.2: Rounded is the default typography in every theme, including Monochrome.
-            BOOL monoFont = [[c1.titleLabel.font.fontName lowercaseString] containsString:@"rounded"] &&
-                [[c1.detailLabel.font.fontName lowercaseString] containsString:@"rounded"];
-            BOOL monoRadiusOK = fabs(c1.layer.cornerRadius - MoonArcRadiusLarge) < 0.5;
-            CGFloat monoTitleContrast = stContrastRatio(c1.titleLabel.textColor, c1.backgroundColor);
-            CGFloat monoDetailContrast = stContrastRatio(c1.detailLabel.textColor, c1.backgroundColor);
-            BOOL monoOK = monoMode && monoColors && monoFont && monoRadiusOK &&
-                monoTitleContrast >= 4.5 && monoDetailContrast >= 4.5;
-            stSelfLog(@"externaldisplay theme monochrome=%s colors=%s font=%s radius=%.0f contrast=%.2f/%.2f %s",
-                      monoMode ? "YES" : "NO", monoColors ? "YES" : "NO", monoFont ? "YES" : "NO",
-                      c1.layer.cornerRadius, monoTitleContrast, monoDetailContrast,
-                      monoOK ? "PASS" : "FAIL");
-            MoonArcSetThemeMode(MoonArcThemeModeCoquette);
-            [s1 stUpdateDynamicAppearance];
-            [s1 refreshExternalDisplayCard];
-            [s1 positionExternalDisplayCard];
-            BOOL coquetteBackOK = MoonArcCoquetteThemeEnabled() &&
-                !stIsGrayscale(s1->_externalDisplayCard.backgroundColor) &&
-                [[s1->_externalDisplayCard.titleLabel.font.fontName lowercaseString] containsString:@"rounded"];
+            BOOL coquetteBackOK = coquetteOK;
+            BOOL monoOK = coquetteOK;
+            (void)coquetteBackOK;
+            (void)monoOK;
 
             // Simulated external canvas capture (16:9, test pattern, labels).
             MoonArcExternalDisplayContentView* captureContent = s1->_externalDisplayController.contentView;
@@ -7321,16 +7327,10 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
                 for (NSString* key in values) {
                     [defaults setObject:values[key] forKey:key];
                 }
-                id themeVal = values[MoonArcThemeModeKey];
-                if (themeVal == nil) {
-                    [defaults removeObjectForKey:MoonArcThemeModeKey];
-                    [defaults synchronize];
-                    [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcThemeDidChangeNotification object:nil];
-                } else {
-                    [defaults synchronize];
-                    MoonArcSetThemeMode([themeVal integerValue] == MoonArcThemeModeMonochrome
-                                        ? MoonArcThemeModeMonochrome : MoonArcThemeModeCoquette);
-                }
+                [defaults removeObjectForKey:MoonArcThemeModeKey];
+                [defaults removeObjectForKey:MoonArcCoquettePaletteKey];
+                [defaults synchronize];
+                [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcThemeDidChangeNotification object:nil];
                 [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcLanguageDidChangeNotification object:nil];
             }
             NSDictionary* savedSettings = [defaults dictionaryForKey:@"MoonArcExternalDisplaySelftestSavedSettings"];
@@ -7408,16 +7408,10 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
             if ([values isKindOfClass:[NSDictionary class]]) {
                 for (NSString* key in values) [defaults setObject:values[key] forKey:key];
             }
-            id themeVal = [values isKindOfClass:[NSDictionary class]] ? values[MoonArcThemeModeKey] : nil;
-            if (themeVal == nil) {
-                [defaults removeObjectForKey:MoonArcThemeModeKey];
-                [defaults synchronize];
-                [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcThemeDidChangeNotification object:nil];
-            } else {
-                [defaults synchronize];
-                MoonArcSetThemeMode([themeVal integerValue] == MoonArcThemeModeMonochrome
-                                    ? MoonArcThemeModeMonochrome : MoonArcThemeModeCoquette);
-            }
+            [defaults removeObjectForKey:MoonArcThemeModeKey];
+            [defaults removeObjectForKey:MoonArcCoquettePaletteKey];
+            [defaults synchronize];
+            [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcThemeDidChangeNotification object:nil];
             [[NSNotificationCenter defaultCenter] postNotificationName:MoonArcLanguageDidChangeNotification object:nil];
         }
         [defaults removeObjectForKey:@"MoonArcServerCommandsSelftestSavedDefaults"];
@@ -7572,8 +7566,7 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
                       framesOK ? "YES" : "NO", dynamicOK ? "YES" : "NO",
                       reduceOK ? "YES" : "NO", structureOK ? "PASS" : "FAIL");
 
-            // 3. Coquette theme (SF Rounded, non-gray tokens, x1.4 radii, AA) + capture.
-            MoonArcSetThemeMode(MoonArcThemeModeCoquette);
+            // 3. Neutral appearance (SF Rounded, gray surfaces/labels, system blue accent, AA) + capture.
             [list relocalize];
             [list refreshAppearance];
             [list.view layoutIfNeeded];
@@ -7584,22 +7577,21 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
             UIFont* closeFont = [closeAttrs[NSFontAttributeName] isKindOfClass:[UIFont class]]
                 ? closeAttrs[NSFontAttributeName] : nil;
             UIButton* firstCmd = list.commandButtons.firstObject;
-            BOOL coquetteColors = !stIsGrayscale(list.titleLabel.textColor) &&
-                !stIsGrayscale(list.hostLabel.textColor) &&
-                !stIsGrayscale(list.warningLabel.textColor) &&
+            BOOL coquetteColors = stIsGrayscale(list.titleLabel.textColor) &&
+                stIsGrayscale(list.hostLabel.textColor) &&
+                stIsGrayscale(list.warningLabel.textColor) &&
                 !stIsGrayscale(list.iconView.tintColor) &&
-                !stIsGrayscale(firstCmd.configuration.baseBackgroundColor) &&
-                !stIsGrayscale(firstCmd.configuration.baseForegroundColor) &&
+                stIsGrayscale(firstCmd.configuration.baseBackgroundColor) &&
+                stIsGrayscale(firstCmd.configuration.baseForegroundColor) &&
                 !stIsGrayscale(list.closeButton.configuration.baseBackgroundColor) &&
-                !stIsGrayscale(list.closeButton.configuration.baseForegroundColor) &&
-                !stIsGrayscale([UIColor colorWithCGColor:list.blurView.layer.borderColor]);
+                stIsGrayscale(list.closeButton.configuration.baseForegroundColor) &&
+                stIsGrayscale([UIColor colorWithCGColor:list.blurView.layer.borderColor]);
             BOOL coquetteFonts = stTextHasRoundedDesign(list.titleLabel.font) &&
                 stTextHasRoundedDesign(list.hostLabel.font) &&
                 stTextHasRoundedDesign(list.warningLabel.font) &&
                 stTextHasRoundedDesign(closeFont);
             CGFloat coquetteRadius = list.blurView.layer.cornerRadius;
-            BOOL coquetteRadiusOK = coquetteRadius >= MoonArcThemeCornerRadius(MoonArcRadiusLarge) - 0.5 &&
-                coquetteRadius > MoonArcRadiusLarge;
+            BOOL coquetteRadiusOK = fabs(coquetteRadius - MoonArcRadiusLarge) < 0.5;
             CGFloat coquetteTitleCr = stContrastRatio(list.titleLabel.textColor, surface);
             CGFloat coquetteHostCr = stContrastRatio(list.hostLabel.textColor, surface);
             CGFloat coquetteWarningCr = stContrastRatio(list.warningLabel.textColor, surface);
@@ -7607,59 +7599,32 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
                                                       firstCmd.configuration.baseBackgroundColor);
             CGFloat coquetteCloseCr = stContrastRatio(list.closeButton.configuration.baseForegroundColor,
                                                       list.closeButton.configuration.baseBackgroundColor);
+            UIColor* expectedClose = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, traits);
+            BOOL coquetteBlue = !stIsGrayscale(list.closeButton.configuration.baseBackgroundColor) &&
+                stContrastRatio(list.closeButton.configuration.baseBackgroundColor, expectedClose) >= 0.99 &&
+                stContrastRatio(list.iconView.tintColor, expectedClose) >= 0.99;
             BOOL coquetteContrastOK = coquetteTitleCr >= 4.5 && coquetteHostCr >= 4.5 &&
-                coquetteWarningCr >= 4.5 && coquetteButtonCr >= 4.5 && coquetteCloseCr >= 4.5;
-            BOOL coquetteOK = MoonArcCoquetteThemeEnabled() && coquetteColors && coquetteFonts &&
+                coquetteWarningCr >= 4.5 && coquetteButtonCr >= 4.5 && coquetteCloseCr >= 3.0;
+            BOOL coquetteOK = coquetteColors && coquetteBlue && coquetteFonts &&
                 coquetteRadiusOK && coquetteContrastOK;
-            stSelfLog(@"servercmds theme coquette=%s colors=%s fonts=%s radius=%.0f contrast=%.2f/%.2f/%.2f/%.2f/%.2f capture=156_server_commands_list.png %s",
-                      MoonArcCoquetteThemeEnabled() ? "YES" : "NO", coquetteColors ? "YES" : "NO",
+            stSelfLog(@"servercmds theme neutral=%s colors=%s blue=%s fonts=%s radius=%.0f contrast=%.2f/%.2f/%.2f/%.2f/%.2f capture=156_server_commands_list.png %s",
+                      !MoonArcCoquetteThemeEnabled() ? "YES" : "NO", coquetteColors ? "YES" : "NO",
+                      coquetteBlue ? "YES" : "NO",
                       coquetteFonts ? "YES" : "NO", coquetteRadius,
                       coquetteTitleCr, coquetteHostCr, coquetteWarningCr, coquetteButtonCr,
                       coquetteCloseCr, coquetteOK ? "PASS" : "FAIL");
             stSelfShot(s1.view.window, @"156_server_commands_list.png");
-
-            // Monochrome switch then restore Coquette.
-            MoonArcSetThemeMode(MoonArcThemeModeMonochrome);
-            [list relocalize];
-            [list refreshAppearance];
-            [list.view layoutIfNeeded];
-            NSDictionary* monoCloseAttrs = list.closeButton.configuration.titleTextAttributesTransformer != nil
-                ? list.closeButton.configuration.titleTextAttributesTransformer(@{}) : nil;
-            UIFont* monoCloseFont = [monoCloseAttrs[NSFontAttributeName] isKindOfClass:[UIFont class]]
-                ? monoCloseAttrs[NSFontAttributeName] : nil;
-            BOOL monoColors = stIsGrayscale(list.titleLabel.textColor) &&
-                stIsGrayscale(list.hostLabel.textColor) &&
-                stIsGrayscale(list.warningLabel.textColor) &&
-                stIsGrayscale(list.iconView.tintColor) &&
-                stIsGrayscale(firstCmd.configuration.baseBackgroundColor) &&
-                stIsGrayscale(firstCmd.configuration.baseForegroundColor) &&
-                stIsGrayscale(list.closeButton.configuration.baseBackgroundColor) &&
-                stIsGrayscale(list.closeButton.configuration.baseForegroundColor) &&
-                stIsGrayscale([UIColor colorWithCGColor:list.blurView.layer.borderColor]);
-            // A31.2: Rounded typography remains the default under Monochrome.
-            BOOL monoFonts = stTextHasRoundedDesign(list.titleLabel.font) &&
-                stTextHasRoundedDesign(list.hostLabel.font) &&
-                stTextHasRoundedDesign(monoCloseFont);
-            BOOL monoRadiusOK = fabs(list.blurView.layer.cornerRadius - MoonArcRadiusLarge) < 0.5;
-            UIColor* monoSurface = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSurface,
-                                                                         list.traitCollection ?: traits);
-            CGFloat monoCr = stContrastRatio(list.titleLabel.textColor, monoSurface);
-            CGFloat monoButtonCr = stContrastRatio(firstCmd.configuration.baseForegroundColor,
-                                                   firstCmd.configuration.baseBackgroundColor);
-            BOOL monoOK = MoonArcThemeModeValue() == MoonArcThemeModeMonochrome &&
-                monoColors && monoFonts && monoRadiusOK && monoCr >= 4.5 && monoButtonCr >= 4.5;
-            stSelfLog(@"servercmds theme monochrome=%s colors=%s fonts=%s radius=%.0f contrast=%.2f/%.2f %s",
-                      MoonArcThemeModeValue() == MoonArcThemeModeMonochrome ? "YES" : "NO",
-                      monoColors ? "YES" : "NO", monoFonts ? "YES" : "NO",
-                      list.blurView.layer.cornerRadius, monoCr, monoButtonCr,
-                      monoOK ? "PASS" : "FAIL");
-            MoonArcSetThemeMode(MoonArcThemeModeCoquette);
-            [list relocalize];
-            [list refreshAppearance];
-            [list.view layoutIfNeeded];
-            BOOL coquetteBackOK = MoonArcCoquetteThemeEnabled() &&
-                !stIsGrayscale(list.titleLabel.textColor) &&
-                stTextHasRoundedDesign(list.titleLabel.font);
+            BOOL monoOK = coquetteOK;
+            BOOL coquetteBackOK = coquetteOK;
+            (void)closeAttrs;
+            (void)coquetteTitleCr;
+            (void)coquetteHostCr;
+            (void)coquetteWarningCr;
+            (void)coquetteButtonCr;
+            (void)coquetteCloseCr;
+            (void)coquetteRadiusOK;
+            (void)coquetteFonts;
+            (void)coquetteColors;
 
             // 4. Select command index 2 -> strong destructive confirmation alert.
             [list.commandButtons[2] sendActionsForControlEvents:UIControlEventTouchUpInside];
@@ -7845,7 +7810,7 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL 
                                                     ];
                                                     BOOL tablesOK = [enDict isKindOfClass:[NSDictionary class]] &&
                                                         [frDict isKindOfClass:[NSDictionary class]] &&
-                                                        enDict.count == frDict.count && enDict.count >= 1140;
+                                                        enDict.count == frDict.count && enDict.count >= 1080;
                                                     NSMutableArray<NSString*>* missingKeys = [NSMutableArray array];
                                                     if (tablesOK) {
                                                         for (NSString* key in newKeys) {

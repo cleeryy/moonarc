@@ -14,55 +14,9 @@
 
 static const float REFRESH_CYCLE = 1.0f;
 static const NSUInteger kMLDerivedToneCount = 10;
-static const CGFloat kMLDerivedToneWhites[10] = {0.14f, 0.18f, 0.22f, 0.26f, 0.12f, 0.20f, 0.16f, 0.24f, 0.13f, 0.28f};
-static const CGFloat kMLDerivedToneLightWhites[10] = {0.84f, 0.79f, 0.88f, 0.78f, 0.90f, 0.81f, 0.86f, 0.80f, 0.85f, 0.82f};
-static const CGFloat kMLDerivedToneDarkHighContrast[10] = {0.08f, 0.10f, 0.06f, 0.11f, 0.07f, 0.09f, 0.12f, 0.05f, 0.08f, 0.10f};
-static const CGFloat kMLDerivedToneLightHighContrast[10] = {0.90f, 0.86f, 0.94f, 0.85f, 0.92f, 0.88f, 0.93f, 0.87f, 0.91f, 0.89f};
 
-static UIColor* mlCoquetteDerivedToneColor(NSUInteger idx, UITraitCollection* traits) {
-    return MoonArcCoquettePaletteToneColor(MoonArcCoquettePaletteValue(), idx, traits);
-}
-
-static UIColor* mlDerivedToneColor(NSUInteger tone) {
-    NSUInteger idx = tone % kMLDerivedToneCount;
-    static UIColor* cached[kMLDerivedToneCount];
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        for (NSUInteger i = 0; i < kMLDerivedToneCount; i++) {
-            cached[i] = [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
-                if (MoonArcCoquetteThemeEnabled()) {
-                    return mlCoquetteDerivedToneColor(i, traits);
-                }
-                BOOL dark = NO;
-                if (@available(iOS 13.0, *)) {
-                    dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
-                }
-                BOOL high = MoonArcHighContrastForTraitCollection(traits);
-                CGFloat white;
-                if (dark && high) white = kMLDerivedToneDarkHighContrast[i];
-                else if (dark) white = kMLDerivedToneWhites[i];
-                else if (high) white = kMLDerivedToneLightHighContrast[i];
-                else white = kMLDerivedToneLightWhites[i];
-                return [UIColor colorWithWhite:white alpha:1.0f];
-            }];
-        }
-    });
-    return cached[idx];
-}
-
-static UIColor* mlDerivedPatternColor(UITraitCollection* traits) {
-    BOOL dark = NO;
-    if (@available(iOS 13.0, *)) {
-        dark = traits != nil && traits.userInterfaceStyle == UIUserInterfaceStyleDark;
-    }
-    BOOL high = MoonArcHighContrastForTraitCollection(traits);
-    if (MoonArcCoquetteThemeEnabled()) {
-        return [MoonArcColorForToken(MoonArcColorTokenAccent) colorWithAlphaComponent:(high ? 0.32f : 0.20f)];
-    }
-    if (dark) {
-        return [UIColor colorWithWhite:1.0f alpha:high ? 0.22f : 0.13f];
-    }
-    return [UIColor colorWithWhite:0.0f alpha:high ? 0.20f : 0.10f];
+static UIColor* mlDerivedSurfaceColor(UITraitCollection* traits) {
+    return MoonArcColorForTokenInTraitCollection(MoonArcColorTokenControlFill, traits);
 }
 
 static uint64_t mlStableHash(NSString* string) {
@@ -83,10 +37,10 @@ static uint64_t mlStableHash(NSString* string) {
 @property (nonatomic, copy, readwrite) NSString* initials;
 @property (nonatomic, copy, readwrite) NSString* symbolName;
 @property (nonatomic, assign, readwrite) NSUInteger toneIndex;
+- (UIImage*)symbolImageForSide:(CGFloat)side;
 @end
 
 @implementation MoonArcDerivedIconView {
-    CAShapeLayer* _patternLayer;
     UILabel* _initialsLabel;
     UIImageView* _symbolImageView;
     NSString* _initials;
@@ -109,17 +63,13 @@ static uint64_t mlStableHash(NSString* string) {
         _initials = [initials copy] ?: @"A";
         _symbolName = [symbolName copy];
         _toneIndex = toneIndex % kMLDerivedToneCount;
-        self.backgroundColor = mlDerivedToneColor(_toneIndex);
+        // A37 polish — one uniform system-fill tile for every derived app icon;
+        // no random gray tones or decorative patterns.
+        self.backgroundColor = MoonArcColorForToken(MoonArcColorTokenControlFill);
         self.clipsToBounds = YES;
         self.userInteractionEnabled = NO;
         self.isAccessibilityElement = NO;
         self.layer.cornerCurve = kCACornerCurveContinuous;
-
-        _patternLayer = [CAShapeLayer layer];
-        _patternLayer.fillColor = [UIColor clearColor].CGColor;
-        _patternLayer.strokeColor = [mlDerivedPatternColor(self.traitCollection) CGColor];
-        _patternLayer.lineCap = kCALineCapRound;
-        [self.layer addSublayer:_patternLayer];
 
         _initialsLabel = [[UILabel alloc] initWithFrame:self.bounds];
         _initialsLabel.text = _initials;
@@ -132,14 +82,13 @@ static uint64_t mlStableHash(NSString* string) {
         [self addSubview:_initialsLabel];
         if (_symbolName.length > 0) {
             _symbolImageView = [[UIImageView alloc] initWithFrame:self.bounds];
-            _symbolImageView.image = [UIImage systemImageNamed:_symbolName
-                                           withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:24 weight:UIImageSymbolWeightSemibold]];
             _symbolImageView.tintColor = MoonArcColorForToken(MoonArcColorTokenLabel);
             _symbolImageView.contentMode = UIViewContentModeScaleAspectFit;
             _symbolImageView.isAccessibilityElement = NO;
             _symbolImageView.userInteractionEnabled = NO;
+            _symbolImageView.image = [self symbolImageForSide:24.0];
             [self addSubview:_symbolImageView];
-            _initialsLabel.hidden = YES;
+            _initialsLabel.hidden = (_symbolImageView.image != nil);
         }
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(mlThemeDidChange:)
@@ -152,6 +101,13 @@ static uint64_t mlStableHash(NSString* string) {
     }
     return self;
 }
+- (UIImage*)symbolImageForSide:(CGFloat)side {
+    if (_symbolName.length == 0) return nil;
+    CGFloat glyphSize = MAX(14.0f, side * 0.50f);
+    UIImageSymbolConfiguration* config = [UIImageSymbolConfiguration configurationWithPointSize:glyphSize
+                                                                                        weight:UIImageSymbolWeightSemibold];
+    return [UIImage systemImageNamed:_symbolName withConfiguration:config];
+}
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
@@ -159,7 +115,6 @@ static uint64_t mlStableHash(NSString* string) {
     void (^apply)(void) = ^{
         [self mlUpdateDynamicAppearance];
         [self setNeedsLayout];
-        [self setNeedsDisplay];
     };
     if ([NSThread isMainThread]) apply();
     else dispatch_async(dispatch_get_main_queue(), apply);
@@ -173,86 +128,38 @@ static uint64_t mlStableHash(NSString* string) {
     [self mlUpdateDynamicAppearance];
 }
 - (void)mlUpdateDynamicAppearance {
-    self.backgroundColor = mlDerivedToneColor(_toneIndex);
-    _patternLayer.strokeColor = [mlDerivedPatternColor(self.traitCollection) CGColor];
+    self.backgroundColor = mlDerivedSurfaceColor(self.traitCollection);
     _initialsLabel.textColor = MoonArcColorForToken(MoonArcColorTokenLabel);
     _symbolImageView.tintColor = MoonArcColorForToken(MoonArcColorTokenLabel);
     CGFloat side = MIN(self.bounds.size.width, self.bounds.size.height);
     if (side > 0.0f) {
-        CGFloat fontSize = MAX(11.0f, side * 0.38f);
-        _initialsLabel.font = MoonArcFontWithTypographyMode(MoonArcTypographyModeValue(), fontSize, UIFontWeightBold);
+        CGFloat fontSize = MAX(11.0f, side * 0.40f);
+        _initialsLabel.font = MoonArcFontWithTypographyMode(MoonArcTypographyModeRounded, fontSize, UIFontWeightSemibold);
     }
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    _patternLayer.strokeColor = [mlDerivedPatternColor(self.traitCollection) CGColor];
     CGFloat side = MIN(self.bounds.size.width, self.bounds.size.height);
     if (side <= 0.0f) {
         return;
     }
-    self.layer.cornerRadius = MoonArcCoquetteThemeEnabled()
-        ? MAX(10.0f, side * 0.28f)
-        : MAX(8.0f, side * 0.24f);
+    self.layer.cornerRadius = MAX(8.0f, side * 0.24f);
     _initialsLabel.frame = self.bounds;
     if (_symbolImageView != nil) {
-        CGFloat glyphSize = MAX(14.0f, side * 0.48f);
+        UIImage* glyph = [self symbolImageForSide:side];
+        _symbolImageView.image = glyph;
+        _symbolImageView.hidden = (glyph == nil);
+        _initialsLabel.hidden = (glyph != nil);
+        CGFloat glyphSize = MAX(14.0f, side * 0.50f);
         _symbolImageView.frame = CGRectMake(floor((self.bounds.size.width - glyphSize) / 2.0f),
                                             floor((self.bounds.size.height - glyphSize) / 2.0f),
                                             glyphSize, glyphSize);
-        _symbolImageView.image = [UIImage systemImageNamed:_symbolName
-                                       withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:glyphSize * 0.82f
-                                                                                                 weight:UIImageSymbolWeightSemibold]];
+    } else {
+        _initialsLabel.hidden = NO;
     }
-    CGFloat fontSize = MAX(11.0f, side * 0.38f);
-    _initialsLabel.font = MoonArcFontWithTypographyMode(MoonArcTypographyModeValue(), fontSize, UIFontWeightBold);
-
-    CGFloat w = self.bounds.size.width;
-    CGFloat h = self.bounds.size.height;
-    UIBezierPath* path = [UIBezierPath bezierPath];
-    switch (_toneIndex % 4) {
-        case 0: {
-            // Ring peeking from the top-right corner.
-            CGFloat r = w * 0.42f;
-            [path appendPath:[UIBezierPath bezierPathWithArcCenter:CGPointMake(w * 0.84f, h * 0.20f)
-                                                            radius:r
-                                                        startAngle:0.0f
-                                                          endAngle:(CGFloat)(M_PI * 2.0)
-                                                         clockwise:YES]];
-            break;
-        }
-        case 1: {
-            // Diagonal band.
-            [path moveToPoint:CGPointMake(-w * 0.10f, h * 0.82f)];
-            [path addLineToPoint:CGPointMake(w * 0.82f, -h * 0.10f)];
-            [path moveToPoint:CGPointMake(w * 0.10f, h * 1.12f)];
-            [path addLineToPoint:CGPointMake(w * 1.12f, h * 0.10f)];
-            break;
-        }
-        case 2: {
-            // Offset ring bottom-left + small dot.
-            CGFloat r = w * 0.44f;
-            [path appendPath:[UIBezierPath bezierPathWithArcCenter:CGPointMake(w * 0.16f, h * 0.88f)
-                                                            radius:r
-                                                        startAngle:0.0f
-                                                          endAngle:(CGFloat)(M_PI * 2.0)
-                                                         clockwise:YES]];
-            [path moveToPoint:CGPointMake(w * 0.84f, h * 0.16f)];
-            [path addLineToPoint:CGPointMake(w * 0.84f + 0.1f, h * 0.16f)];
-            break;
-        }
-        default: {
-            // Two horizontal bands.
-            [path moveToPoint:CGPointMake(-w * 0.1f, h * 0.28f)];
-            [path addLineToPoint:CGPointMake(w * 1.1f, h * 0.28f)];
-            [path moveToPoint:CGPointMake(-w * 0.1f, h * 0.78f)];
-            [path addLineToPoint:CGPointMake(w * 1.1f, h * 0.78f)];
-            break;
-        }
-    }
-    _patternLayer.frame = self.bounds;
-    _patternLayer.path = path.CGPath;
-    _patternLayer.lineWidth = MAX(2.0f, MIN(w, h) * 0.055f);
+    CGFloat fontSize = MAX(11.0f, side * 0.40f);
+    _initialsLabel.font = MoonArcFontWithTypographyMode(MoonArcTypographyModeRounded, fontSize, UIFontWeightSemibold);
 }
 
 @end
@@ -471,7 +378,6 @@ static const NSUInteger kMoonArcDitherSidePixels = 8;
 
 static UIImage* noImage;
 
-#if !TARGET_OS_TV
 static inline UIColor* mlAppCardColor(void) {
     return MoonArcColorForToken(MoonArcColorTokenSurface);
 }
@@ -481,6 +387,7 @@ static inline UIColor* mlAppAccentColor(void) {
 static inline UIColor* mlAppOnAccentColor(void) {
     return MoonArcColorForToken(MoonArcColorTokenOnAccent);
 }
+#if !TARGET_OS_TV
 static inline UIColor* mlAppBorderColor(void) {
     return MoonArcColorForToken(MoonArcColorTokenSeparator);
 }
@@ -526,6 +433,68 @@ static inline UIColor* mlAppBorderColor(void) {
         return piece.length > 0 ? piece : @"A";
     }
     return [initials copy];
+}
+
++ (NSString*)derivedSymbolNameForAppName:(NSString*)name {
+    NSString* lower = [name ?: @"" lowercaseString];
+    if (lower.length == 0) return nil;
+    // Ordered keyword → SF Symbol map for common Sunshine/Apollo entries.
+    // Unknown names return nil and fall back to a clean monogram.
+    static NSArray<NSArray<NSString*>*>* keywords = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        keywords = @[
+            @[@"keyboard", @"keyboard"],
+            @[@"remote input", @"keyboard"],
+            @[@"steam", @"play.rectangle.fill"],
+            @[@"cyberpunk", @"gamecontroller.fill"],
+            @[@"game", @"gamecontroller.fill"],
+            @[@"retroarch", @"gamecontroller.fill"],
+            @[@"emulator", @"gamecontroller.fill"],
+            @[@"xbox", @"gamecontroller.fill"],
+            @[@"playstation", @"gamecontroller.fill"],
+            @[@"discord", @"bubble.left.and.bubble.right.fill"],
+            @[@"slack", @"bubble.left.and.bubble.right.fill"],
+            @[@"teams", @"bubble.left.and.bubble.right.fill"],
+            @[@"firefox", @"globe"],
+            @[@"chrome", @"globe"],
+            @[@"edge", @"globe"],
+            @[@"browser", @"globe"],
+            @[@"brave", @"globe"],
+            @[@"moonlight", @"moon.stars.fill"],
+            @[@"minecraft", @"cube.fill"],
+            @[@"terminal", @"terminal.fill"],
+            @[@"powershell", @"terminal.fill"],
+            @[@"command", @"terminal.fill"],
+            @[@"desktop", @"desktopcomputer"],
+            @[@"explorer", @"folder.fill"],
+            @[@"finder", @"folder.fill"],
+            @[@"files", @"folder.fill"],
+            @[@"word", @"doc.text.fill"],
+            @[@"excel", @"tablecells.fill"],
+            @[@"powerpoint", @"rectangle.on.rectangle"],
+            @[@"office", @"doc.text.fill"],
+            @[@"plex", @"play.rectangle.fill"],
+            @[@"kodi", @"play.rectangle.fill"],
+            @[@"vlc", @"film.fill"],
+            @[@"netflix", @"film.fill"],
+            @[@"spotify", @"music.note"],
+            @[@"itunes", @"music.note"],
+            @[@"music", @"music.note"],
+            @[@"photos", @"photo.fill"],
+            @[@"settings", @"gearshape.fill"],
+            @[@"store", @"bag.fill"],
+        ];
+    });
+    for (NSArray<NSString*>* entry in keywords) {
+        if ([lower containsString:entry[0]]) {
+            NSString* symbol = entry[1];
+            if ([UIImage systemImageNamed:symbol] != nil) {
+                return symbol;
+            }
+        }
+    }
+    return nil;
 }
 
 + (NSUInteger)derivedToneIndexForApp:(TemporaryApp*)app {
@@ -580,7 +549,7 @@ static inline UIColor* mlAppBorderColor(void) {
     _placeholderIcon.hidden = YES;
     [self addSubview:_placeholderIcon];
 
-    // Favorite star badge, top-left (monochrome, visible on box art and derived tiles).
+    // Favorite star badge, top-left (visible on box art and derived tiles).
     _favoriteBadgeView = [[UIView alloc] initWithFrame:CGRectZero];
     _favoriteBadgeView.backgroundColor = MoonArcColorForToken(MoonArcColorTokenOverlayBackground);
     _favoriteBadgeView.layer.cornerRadius = MoonArcThemeCornerRadius(11.0f);
@@ -946,7 +915,7 @@ static inline UIColor* mlAppBorderColor(void) {
         _runningBadgeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         _runningBadgeLabel.text = MoonArcLocalized(@"Playing");
         _runningBadgeLabel.textColor = mlAppOnAccentColor();
-        _runningBadgeLabel.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleCaption2, UIFontWeightSemibold);
+        _runningBadgeLabel.font = MoonArcFontForStyleWithWeightMaxSize(MoonArcTextStyleCaption2, UIFontWeightSemibold, 12.0);
         _runningBadgeLabel.textAlignment = NSTextAlignmentCenter;
         _runningBadgeLabel.numberOfLines = 1;
         _runningBadgeLabel.isAccessibilityElement = NO;
@@ -982,9 +951,11 @@ static inline UIColor* mlAppBorderColor(void) {
         BOOL remoteInputApp = _app.isRemoteInput || MoonArcIsRemoteInputUUID(_app.uuid);
         _derivedInitials = [[UIAppView derivedInitialsForAppName:_app.displayName ?: MoonArcLocalized(@"App")] copy];
         _derivedToneIndex = [UIAppView derivedToneIndexForApp:_app];
+        NSString* derivedSymbol = remoteInputApp ? @"keyboard"
+            : [UIAppView derivedSymbolNameForAppName:_app.displayName ?: _app.name];
         _derivedIconView = [[MoonArcDerivedIconView alloc] initWithInitials:_derivedInitials
                                                                  toneIndex:_derivedToneIndex
-                                                                symbolName:remoteInputApp ? @"keyboard" : nil];
+                                                                symbolName:derivedSymbol];
         _derivedIconView.hidden = NO;
 #endif
     } else {
@@ -1028,7 +999,10 @@ static inline UIColor* mlAppBorderColor(void) {
     }
     if (_appLabel != nil) {
         UIContentSizeCategory category = self.traitCollection.preferredContentSizeCategory ?: UIContentSizeCategoryLarge;
-        MoonArcTextStyle labelStyle = self.bounds.size.height < 100.0f ? MoonArcTextStyleFootnote : MoonArcTextStyleHeadline;
+        // Narrow landscape tiles keep the Footnote label so words like
+        // "Cyberpunk" are not broken mid-word by a 17pt Headline font.
+        BOOL narrowTile = self.bounds.size.width < 112.0f || self.bounds.size.height < 100.0f;
+        MoonArcTextStyle labelStyle = narrowTile ? MoonArcTextStyleFootnote : MoonArcTextStyleHeadline;
         _appLabel.font = MoonArcFontForStyleWithWeightInCategory(labelStyle, UIFontWeightSemibold, category);
         _appLabel.numberOfLines = 2;
     }
@@ -1039,7 +1013,9 @@ static inline UIColor* mlAppBorderColor(void) {
     CGFloat maxRadius = MoonArcThemeCornerRadius(MoonArcRadiusSmall);
 #endif
     self.layer.cornerRadius = maxRadius;
+#if !TARGET_OS_TV
     self.focusEffect = [UIFocusHaloEffect effectWithRoundedRect:self.bounds cornerRadius:maxRadius curve:kCACornerCurveContinuous];
+#endif
 }
 
 - (void) buttonSelected:(id)sender {
@@ -1078,11 +1054,15 @@ static inline UIColor* mlAppBorderColor(void) {
         CGFloat labelH = MIN(measuredH, floor(frameSize.height * (ax ? 0.74 : 0.56)));
         CGFloat labelY = frameSize.height - pad - labelH;
         _appLabel.frame = CGRectMake(pad, labelY, maxW, labelH);
-        BOOL hasTopBadges = (_appOverlay != nil) || (_favoriteBadgeView != nil && !_favoriteBadgeView.hidden) ||
-            (_remoteInputBadgeView != nil && !_remoteInputBadgeView.hidden);
+        BOOL hasFavorite = _favoriteBadgeView != nil && !_favoriteBadgeView.hidden;
+        BOOL hasRemote = _remoteInputBadgeView != nil && !_remoteInputBadgeView.hidden;
+        BOOL hasRunning = _appOverlay != nil;
+        BOOL hasTopBadges = hasRunning || hasFavorite || hasRemote;
         CGFloat iconTop = hasTopBadges ? 32.0 : 12.0;
-        if (_remoteInputBadgeView != nil && !_remoteInputBadgeView.hidden) {
-            iconTop = 36.0;
+        if (hasRemote) {
+            // The Input Only pill moves to a second row when the top row is
+            // already used by the favorite badge or a compact Playing badge.
+            iconTop = (hasFavorite || hasRunning) ? 60.0 : 36.0;
         }
         iconTop = MIN(iconTop, MAX(12.0, labelY - 8.0 - 24.0));
         if (_derivedIconView != nil) {
@@ -1104,12 +1084,15 @@ static inline UIColor* mlAppBorderColor(void) {
         _placeholderIcon.hidden = YES;
     }
 
+    BOOL remoteBadgeVisible = _remoteInputBadgeView != nil && !_remoteInputBadgeView.hidden;
     if (_appOverlay != nil) {
         CGFloat badgeH = 22.0;
         CGFloat iconSize = 9.0;
         if (_runningBadgeLabel != nil) {
             CGSize textSize = [_runningBadgeLabel sizeThatFits:CGSizeMake(120.0, badgeH)];
-            BOOL compact = frameSize.width < 100.0 || textSize.width <= 0.0;
+            // Remote Input tiles already carry a wide pill; use the compact
+            // play circle so the two badges never collide.
+            BOOL compact = frameSize.width < 100.0 || textSize.width <= 0.0 || remoteBadgeVisible;
             if (compact) {
                 CGFloat compactSize = 20.0;
                 _appOverlay.frame = CGRectMake(frameSize.width - 8.0 - compactSize, 8.0, compactSize, compactSize);
@@ -1145,6 +1128,7 @@ static inline UIColor* mlAppBorderColor(void) {
     }
     if (_remoteInputBadgeView != nil) {
         BOOL hasFavorite = _favoriteBadgeView != nil && !_favoriteBadgeView.hidden;
+        BOOL hasRunning = _appOverlay != nil;
         CGFloat badgeH = 20.0;
         CGFloat iconSize = 10.0;
         CGFloat pad = 6.0;
@@ -1152,7 +1136,7 @@ static inline UIColor* mlAppBorderColor(void) {
         CGSize textSize = [_remoteInputBadgeLabel sizeThatFits:CGSizeMake(MAX(20.0, frameSize.width - 16.0 - pad * 2.0 - iconSize - gap), badgeH)];
         CGFloat maxW = MAX(42.0, frameSize.width - 16.0);
         CGFloat badgeW = MIN(maxW, ceil(pad + iconSize + gap + textSize.width + pad));
-        CGFloat badgeY = hasFavorite ? 34.0 : 8.0;
+        CGFloat badgeY = (hasFavorite || hasRunning) ? 34.0 : 8.0;
         _remoteInputBadgeView.frame = CGRectMake(8.0, badgeY, badgeW, badgeH);
         _remoteInputBadgeView.layer.cornerRadius = badgeH / 2.0;
         _remoteInputBadgeIconView.frame = CGRectMake(pad, floor((badgeH - iconSize) / 2.0), iconSize, iconSize);

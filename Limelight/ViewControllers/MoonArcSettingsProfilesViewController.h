@@ -2,7 +2,7 @@
 //  MoonArcSettingsProfilesViewController.h
 //  Moonlight (MoonArc fork)
 //
-//  A26.1 — Monochrome management screen for named settings profiles.
+//  A26.1 — Native management screen for named settings profiles.
 //
 
 #import <UIKit/UIKit.h>

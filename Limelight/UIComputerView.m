@@ -32,7 +32,7 @@ static const CGFloat kMLCardGap = 3.0f;
 static const CGFloat kMLCardGapAX = 4.0f;
 static const CGFloat kMLIconBadgeSize = 38.0f;
 
-// Strict monochrome palette: white / gray / black only.
+// A37 neutral Apple palette with system state colors.
 static inline UIColor* mlAccentColor(void) {
     return MoonArcColorForToken(MoonArcColorTokenAccent);
 }
@@ -55,18 +55,16 @@ static inline UIColor* mlTertiaryTextColor(void) {
     return MoonArcColorForToken(MoonArcColorTokenTertiaryLabel);
 }
 static inline UIColor* mlOnlineColor(void) {
-    // Online state is conveyed by the label and filled dot, not hue.
-    return MoonArcColorForToken(MoonArcColorTokenLabel);
+    return [UIColor systemGreenColor];
 }
 static inline UIColor* mlOfflineColor(void) {
     return MoonArcColorForToken(MoonArcColorTokenSecondaryLabel);
 }
 static inline UIColor* mlWarnColor(void) {
-    // Unpaired / connecting: quieter gray; label + symbol carry the meaning.
-    return MoonArcColorForToken(MoonArcColorTokenTertiaryLabel);
+    return [UIColor systemOrangeColor];
 }
 static inline UIColor* mlErrorColor(void) {
-    return MoonArcColorForToken(MoonArcColorTokenSecondaryLabel);
+    return [UIColor systemRedColor];
 }
 static inline UIColor* mlSeparatorColor(void) {
     return MoonArcColorForToken(MoonArcColorTokenSeparator);
@@ -202,13 +200,13 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
 
     _iconBadge = [[UIView alloc] initWithFrame:CGRectMake(kMLCardPaddingX, 0, kMLIconBadgeSize, kMLIconBadgeSize)];
     _iconBadge.backgroundColor = mlIconBadgeColor();
-    _iconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusSmall);
+    _iconBadge.layer.cornerRadius = MoonArcRadiusSmall;
     _iconBadge.layer.cornerCurve = kCACornerCurveContinuous;
     _iconBadge.layer.borderWidth = 1.0f;
     _iconBadge.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
     _iconBadge.userInteractionEnabled = NO;
 
-    NSString* hostSymbol = MoonArcCoquetteThemeEnabled() ? @"heart.fill" : @"desktopcomputer";
+    NSString* hostSymbol = @"desktopcomputer";
     UIImage* hostGlyph = [UIImage systemImageNamed:hostSymbol
                               withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:21 weight:UIImageSymbolWeightMedium]];
     if (hostGlyph == nil) {
@@ -368,21 +366,18 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     }
     _hostIcon.tintColor = mlAccentColor();
     if (_host == nil) {
-        BOOL coquette = MoonArcCoquetteThemeEnabled();
         if (_hostEmojiLabel != nil) {
             _hostEmojiLabel.hidden = YES;
             _hostEmojiLabel.text = nil;
         }
         _hostIcon.hidden = NO;
-        NSString* hostSymbol = coquette ? @"sparkles" : @"plus";
-        UIImage* hostImage = [UIImage systemImageNamed:hostSymbol
+        UIImage* hostImage = [UIImage systemImageNamed:@"plus"
                                    withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightSemibold]];
         if (hostImage != nil) {
             _hostIcon.image = hostImage;
         }
         return;
     }
-    BOOL coquette = MoonArcCoquetteThemeEnabled();
     if (_host.customEmoji.length > 0) {
         _hostEmojiLabel.hidden = NO;
         _hostEmojiLabel.text = _host.customEmoji;
@@ -394,22 +389,13 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     _hostEmojiLabel.hidden = YES;
     _hostEmojiLabel.text = nil;
     _hostIcon.hidden = NO;
-    _hostIcon.tintColor = MoonArcCoquetteThemeEnabled()
-        ? MoonArcColorForToken(MoonArcColorTokenOnAccent)
-        : MoonArcColorForToken(MoonArcColorTokenAccent);
+    _hostIcon.tintColor = mlAccentColor();
     BOOL customSymbol = _host.customSymbolName.length > 0;
-    NSString* hostSymbol = customSymbol ? _host.customSymbolName : (coquette ? @"heart.fill" : @"desktopcomputer");
-    UIImageSymbolConfiguration* symbolConfig;
-    if (customSymbol) {
-        symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightMedium];
-    } else {
-        symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:(coquette ? 20 : 21)
-                                                                      weight:(coquette ? UIImageSymbolWeightSemibold : UIImageSymbolWeightMedium)];
-    }
+    NSString* hostSymbol = customSymbol ? _host.customSymbolName : @"desktopcomputer";
+    UIImageSymbolConfiguration* symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightMedium];
     UIImage* hostImage = [UIImage systemImageNamed:hostSymbol withConfiguration:symbolConfig];
     if (hostImage == nil) {
-        hostSymbol = coquette ? @"heart.fill" : @"desktopcomputer";
-        hostImage = [UIImage systemImageNamed:hostSymbol withConfiguration:symbolConfig];
+        hostImage = [UIImage systemImageNamed:@"desktopcomputer" withConfiguration:symbolConfig];
     }
     if (hostImage == nil) {
         hostImage = [UIImage imageNamed:@"Computer"];
@@ -975,9 +961,6 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
         LABEL_DY / 2;
 
     self.bounds = CGRectMake(x - ITEM_PADDING, y - ITEM_PADDING, width + 2 * ITEM_PADDING, height + 2 * ITEM_PADDING);
-    self.focusEffect = [UIFocusHaloEffect effectWithRoundedRect:CGRectInset(self.bounds, -8.0, -8.0)
-                                                  cornerRadius:16.0
-                                                         curve:kCACornerCurveContinuous];
 #else
     [self layoutCards];
 #endif
@@ -1040,10 +1023,10 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     }
 
     _statusLabel.text = status;
-    _statusLabel.textColor = color;
+    _statusLabel.textColor = mlSecondaryTextColor();
     _statusDot.backgroundColor = color;
     _accentColor = MoonArcHostAccentColor(host);
-    _iconBadge.backgroundColor = _accentColor;
+    _iconBadge.backgroundColor = mlIconBadgeColor();
 
     // Network path/address are kept for accessibility, details and Copy Address,
     // but no longer drawn on the card.
@@ -1061,17 +1044,8 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     if (host.state == StateOnline && host.latencyMs > 0) {
         _latencyBadge.hidden = clean;
         _latencyBadge.text = MoonArcLocalizedFormat(@"%ld ms · %@", (long)host.latencyMs, quality);
-        UIColor* latencyColor;
-        if ([quality isEqualToString:MoonArcLocalized(@"Excellent")]) {
-            latencyColor = mlOnlineColor();
-        } else if ([quality isEqualToString:MoonArcLocalized(@"Good")]) {
-            latencyColor = mlGoodLatencyColor();
-        } else if ([quality isEqualToString:MoonArcLocalized(@"Fair")]) {
-            latencyColor = mlWarnColor();
-        } else {
-            latencyColor = mlErrorColor();
-        }
-        _latencyBadge.textColor = latencyColor;
+        // Latency stays quiet (secondary label); state is carried by the dot.
+        _latencyBadge.textColor = mlSecondaryTextColor();
         _latencyBadge.accessibilityLabel = MoonArcLocalizedFormat(@"Latency %ld milliseconds, %@ quality", (long)host.latencyMs, quality);
     } else {
         _latencyBadge.hidden = YES;

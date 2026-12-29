@@ -17,6 +17,8 @@
 #import "MainFrameViewController.h"
 #import "MoonArcRootTabBarController.h"
 #import <CoreSpotlight/CoreSpotlight.h>
+#else
+#import "MoonArcTVRootViewController.h"
 #endif
 
 #include "Limelight.h"
@@ -530,14 +532,18 @@ static BOOL MoonArcRootTabBarReady(UIViewController* root) {
     }
 #endif
 
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene*)scene];
+#if TARGET_OS_TV
+    // A35 — MoonArc TV root is built programmatically (hosts / apps / settings).
+    self.window.rootViewController = [[MoonArcTVRootViewController alloc] initWithNibName:nil bundle:nil];
+#else
     // Load the same storyboard UIKit used before scene adoption (UIMainStoryboardFile,
     // which resolves to the iPad variant on iPad and Main on tvOS)
     NSString* storyboardName = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIMainStoryboardFile"];
     UIStoryboard* storyboard = [UIStoryboard storyboardWithName:storyboardName bundle:nil];
-
-    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene*)scene];
     self.window.rootViewController = [storyboard instantiateInitialViewController];
-    // A19: follow the system light/dark appearance (monochrome tokens adapt).
+#endif
+    // A19: follow the system light/dark appearance (neutral tokens adapt).
     self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
     self.window.tintColor = MoonArcColorForToken(MoonArcColorTokenLabel);
 

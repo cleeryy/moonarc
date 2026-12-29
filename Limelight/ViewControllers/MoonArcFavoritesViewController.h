@@ -4,7 +4,7 @@
 //
 //  A21.3 — Cross-host Favorites & Recents tab. Aggregates the existing
 //  per-host preferences (MoonArcAppFavorites / MoonArcAppRecents) into two
-//  native monochrome sections. Tapping an app opens that PC's pushed app grid
+//  native sections. Tapping an app opens that PC's pushed app grid
 //  (safe default, no accidental stream); the context menu / swipe actions
 //  offer direct Launch, Open PC and Remove.
 //

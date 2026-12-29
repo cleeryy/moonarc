@@ -2,7 +2,7 @@
 //  MoonArcStreamPresetsViewController.m
 //  Moonlight (MoonArc fork)
 //
-//  A26.2 — Monochrome list/management screen for stream presets.
+//  A26.2 — List/management screen for stream presets.
 //
 
 #import "MoonArcStreamPresetsViewController.h"
@@ -231,11 +231,7 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath*)indexPath {
         BOOL done = strong != nil && [strong deletePresetAtIndex:index];
         completion(done);
     }];
-    deleteAction.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
-        return MoonArcCoquetteThemeEnabled()
-            ? MoonArcColorForToken(MoonArcColorTokenControlFill)
-            : (traits.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.32 alpha:1.0] : [UIColor colorWithWhite:0.62 alpha:1.0]);
-    }];
+    deleteAction.backgroundColor = [UIColor systemRedColor];
     return [UISwipeActionsConfiguration configurationWithActions:@[deleteAction]];
 }
 

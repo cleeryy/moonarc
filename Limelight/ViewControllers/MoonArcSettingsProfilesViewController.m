@@ -2,7 +2,7 @@
 //  MoonArcSettingsProfilesViewController.m
 //  Moonlight (MoonArc fork)
 //
-//  A26.1 — Monochrome management screen for named settings profiles.
+//  A26.1 — Native management screen for named settings profiles.
 //
 
 #import "MoonArcSettingsProfilesViewController.h"
@@ -415,11 +415,7 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath*)indexPath {
         BOOL done = strong != nil && [strong deleteProfileWithID:profile.identifier];
         completion(done);
     }];
-    deleteAction.backgroundColor = MoonArcCoquetteThemeEnabled()
-        ? MoonArcColorForToken(MoonArcColorTokenControlFill)
-        : [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
-            return traits.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.32 alpha:1.0] : [UIColor colorWithWhite:0.62 alpha:1.0];
-        }];
+    deleteAction.backgroundColor = [UIColor systemRedColor];
     return [UISwipeActionsConfiguration configurationWithActions:@[deleteAction]];
 }
 
@@ -435,11 +431,7 @@ leadingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath*)indexPath {
         if (strong != nil) [strong promptRenameProfile:profile];
         completion(YES);
     }];
-    rename.backgroundColor = MoonArcCoquetteThemeEnabled()
-        ? MoonArcColorForToken(MoonArcColorTokenControlFill)
-        : [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
-            return traits.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.28 alpha:1.0] : [UIColor colorWithWhite:0.70 alpha:1.0];
-        }];
+    rename.backgroundColor = MoonArcColorForToken(MoonArcColorTokenControlFill);
     UIContextualAction* duplicate = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
                                                                            title:MoonArcLocalized(@"Duplicate")
                                                                          handler:^(UIContextualAction* action, UIView* sourceView, void (^completion)(BOOL)) {
@@ -447,11 +439,7 @@ leadingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath*)indexPath {
         BOOL done = strong != nil && [strong duplicateProfileWithID:profile.identifier];
         completion(done);
     }];
-    duplicate.backgroundColor = MoonArcCoquetteThemeEnabled()
-        ? MoonArcColorForToken(MoonArcColorTokenSurfaceElevated)
-        : [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
-            return traits.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.24 alpha:1.0] : [UIColor colorWithWhite:0.74 alpha:1.0];
-        }];
+    duplicate.backgroundColor = MoonArcColorForToken(MoonArcColorTokenSurfaceElevated);
     return [UISwipeActionsConfiguration configurationWithActions:@[rename, duplicate]];
 }
 

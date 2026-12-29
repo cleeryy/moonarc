@@ -207,8 +207,6 @@ static NSArray<NSString*>* MoonArcSyncPrefKeys(void) {
         @"MoonArcQuickMenuFloatingButton",
         @"MoonArcQuickMenuFiveFinger",
         @"MoonArcQuickMenuControllerHold",
-        MoonArcThemeModeKey,
-        MoonArcCoquettePaletteKey,
         MoonArcTypographyModeKey,
         MoonArcCleanHostCardsKey,
     ];
@@ -1212,18 +1210,10 @@ static NSNumber* MoonArcSyncEntryNumber(NSDictionary* entries, NSString* key, do
                 continue;
             }
         }
-        if ([key isEqualToString:MoonArcThemeModeKey] && newValue != nil) {
-            if (![newValue isKindOfClass:[NSNumber class]] ||
-                !([newValue integerValue] == MoonArcThemeModeCoquette || [newValue integerValue] == MoonArcThemeModeMonochrome)) {
-                continue;
-            }
-        }
-        if ([key isEqualToString:MoonArcCoquettePaletteKey] && newValue != nil) {
-            if (![newValue isKindOfClass:[NSNumber class]] ||
-                [newValue integerValue] < MoonArcCoquettePaletteRose ||
-                [newValue integerValue] >= MoonArcCoquettePaletteCount) {
-                continue;
-            }
+        if (([key isEqualToString:MoonArcThemeModeKey] || [key isEqualToString:MoonArcCoquettePaletteKey])) {
+            // A37 — legacy theme/palette keys are dropped from synced snapshots.
+            [defaults removeObjectForKey:key];
+            continue;
         }
         if ([key isEqualToString:MoonArcTypographyModeKey] && newValue != nil) {
             if (![newValue isKindOfClass:[NSNumber class]] ||
@@ -1252,9 +1242,7 @@ static NSNumber* MoonArcSyncEntryNumber(NSDictionary* entries, NSString* key, do
         if ([key isEqualToString:@"MoonArcLanguage"]) {
             languageChanged = YES;
         }
-        if ([key isEqualToString:MoonArcThemeModeKey] ||
-            [key isEqualToString:MoonArcCoquettePaletteKey] ||
-            [key isEqualToString:MoonArcTypographyModeKey]) {
+        if ([key isEqualToString:MoonArcTypographyModeKey]) {
             themeChanged = YES;
         }
         if ([key isEqualToString:MoonArcCleanHostCardsKey]) {

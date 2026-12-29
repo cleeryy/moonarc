@@ -3,7 +3,7 @@
 //  Moonlight (MoonArc fork)
 //
 //  A18.1 — Paired Devices & security page.
-//  Native, monochrome UIKit (inset grouped). Shows every known host including
+//  Native UIKit (inset grouped). Shows every known host including
 //  hidden and offline ones, with pairing status, certificate type, short
 //  SHA-256 fingerprint and address. Supports rename, hide/show, certificate
 //  details and pairing revocation.
@@ -18,7 +18,7 @@
 #import "Utils.h"
 #import <QuartzCore/QuartzCore.h>
 
-#pragma mark - Monochrome palette
+#pragma mark - Neutral palette
 
 static UIColor* mdBackground(void) { return MoonArcColorForToken(MoonArcColorTokenBackground); }
 static UIColor* mdSurface(void) { return MoonArcColorForToken(MoonArcColorTokenSurface); }
@@ -28,21 +28,8 @@ static UIColor* mdLabel(void) { return MoonArcColorForToken(MoonArcColorTokenLab
 static UIColor* mdSecondary(void) { return MoonArcColorForToken(MoonArcColorTokenSecondaryLabel); }
 
 static UIColor* mdSwipeColor(CGFloat darkGray, CGFloat lightGray) {
-    if (MoonArcCoquetteThemeEnabled()) {
-        return MoonArcColorForToken(MoonArcColorTokenControlFill);
-    }
-    return [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
-        BOOL dark = NO;
-        if (@available(iOS 13.0, *)) {
-            dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
-        }
-        BOOL high = MoonArcHighContrastForTraitCollection(traits);
-        CGFloat gray = dark ? darkGray : lightGray;
-        if (high) {
-            gray = dark ? MIN(0.85f, darkGray + 0.10f) : MAX(0.16f, lightGray - 0.06f);
-        }
-        return [UIColor colorWithWhite:gray alpha:1.0f];
-    }];
+    (void)darkGray; (void)lightGray;
+    return MoonArcColorForToken(MoonArcColorTokenControlFill);
 }
 
 static UIFont* mdMonospacedCaptionFont(void) {
@@ -790,7 +777,7 @@ static UIFont* mdMonospacedSubheadlineFont(void) {
         });
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-    if (sheet.popoverPresentationController != nil) {
+    if (sheet.popoverPresentationController != nil && UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
         UITableViewCell* cell = [self.tableView cellForRowAtIndexPath:indexPath];
         sheet.popoverPresentationController.sourceView = cell ?: self.view;
         sheet.popoverPresentationController.sourceRect = cell != nil ? cell.bounds : CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1.0, 1.0);
@@ -864,6 +851,7 @@ static UIFont* mdMonospacedSubheadlineFont(void) {
     if (host == nil) return;
     MoonArcCertificateViewController* vc = [[MoonArcCertificateViewController alloc] initWithHost:host];
     if (self.navigationController != nil) {
+        vc.hidesBottomBarWhenPushed = YES;
         [self.navigationController pushViewController:vc animated:MoonArcAnimationsEnabled()];
     } else {
         UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:vc];

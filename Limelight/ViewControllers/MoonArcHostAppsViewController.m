@@ -3,7 +3,7 @@
 //  Moonlight (MoonArc fork)
 //
 //  A21.2 — Pushed host screen with the PC's app grid/list. Uses the shared
-//  monochrome tokens, the existing MainFrame preference and launch plumbing,
+//  neutral tokens, the existing MainFrame preference and launch plumbing,
 //  and a native navigation back button / swipe-back gesture.
 //
 
@@ -1237,7 +1237,11 @@ referenceSizeForHeaderInSection:(NSInteger)section {
     NSArray<NSDictionary*>* actions = [self appMenuActionsForApp:app message:&message];
     __weak typeof(self) weakSelf = self;
 
-    if (MoonArcControllerAvailable()) {
+    BOOL useCustomAppMenu = YES;
+#if TARGET_OS_TV
+    useCustomAppMenu = MoonArcControllerAvailable();
+#endif
+    if (useCustomAppMenu) {
         NSMutableArray<NSDictionary*>* menuActions = [actions mutableCopy];
         [menuActions addObject:@{@"title": MoonArcLocalized(@"Cancel"), @"enabled": @YES, @"handler": [^{
             MoonArcHostAppsViewController* s = weakSelf;
@@ -1265,8 +1269,10 @@ referenceSizeForHeaderInSection:(NSInteger)section {
     }
     [alertController addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     UIView* sourceView = view ?: self.view;
-    alertController.popoverPresentationController.sourceView = sourceView;
-    alertController.popoverPresentationController.sourceRect = CGRectMake(sourceView.bounds.size.width / 2.0, sourceView.bounds.size.height / 2.0, 1.0, 1.0);
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        alertController.popoverPresentationController.sourceView = sourceView;
+        alertController.popoverPresentationController.sourceRect = CGRectMake(sourceView.bounds.size.width / 2.0, sourceView.bounds.size.height / 2.0, 1.0, 1.0);
+    }
     [self presentViewController:alertController animated:YES completion:nil];
 }
 

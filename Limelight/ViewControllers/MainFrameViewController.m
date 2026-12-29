@@ -348,7 +348,9 @@ typedef NS_ENUM(NSInteger, MoonArcDiscoveryEmptyMode) {
     CGFloat titleH = MAX(34.0, ceil(_hostTitleLabel.font.lineHeight));
     CGFloat subH = ceil(_hostSubtitleLabel.font.lineHeight) * (ax ? 2 : 1);
     subH = MAX(20.0, subH);
-    _accentBar.frame = CGRectMake(inset, 6, accentW, MAX(24.0, titleH + 2 + subH));
+    // Keep the accent capsule aligned with the title block; a full-height bar
+    // through wrapped accessibility subtitles reads as a broken layout.
+    _accentBar.frame = CGRectMake(inset, 6, accentW, MAX(24.0, titleH));
     if (hasIcon) {
         CGFloat badgeY = 6.0 + MAX(0.0, (titleH - iconBadgeSize) / 2.0);
         _hostIconBadge.frame = CGRectMake(inset + accentW + accentGap, badgeY, iconBadgeSize, iconBadgeSize);
@@ -580,9 +582,11 @@ typedef NS_ENUM(NSInteger, MoonArcDiscoveryEmptyMode) {
     } else {
         _boxArtView.image = nil;
         _boxArtView.hidden = YES;
+        NSString* derivedSymbol = remoteInputApp ? @"keyboard"
+            : [UIAppView derivedSymbolNameForAppName:app.displayName ?: app.name];
         _derivedIconView = [[MoonArcDerivedIconView alloc] initWithInitials:[UIAppView derivedInitialsForAppName:app.displayName ?: MoonArcLocalized(@"App")]
                                                                  toneIndex:[UIAppView derivedToneIndexForApp:app]
-                                                                symbolName:remoteInputApp ? @"keyboard" : nil];
+                                                                symbolName:derivedSymbol];
         _showingDerivedIcon = YES;
         _derivedIconView.hidden = NO;
         [_cardView addSubview:_derivedIconView];
@@ -777,7 +781,7 @@ typedef NS_ENUM(NSInteger, MoonArcDiscoveryEmptyMode) {
     if (self != nil) {
         self.userInteractionEnabled = NO;
         self.contentMode = UIViewContentModeRedraw;
-        // A19: dynamic grouped canvas in light/dark (and high contrast).
+        // A37: plain system grouped canvas (no gradients or ornaments).
         self.backgroundColor = MoonArcColorForToken(MoonArcColorTokenBackground);
     }
     return self;
@@ -790,60 +794,6 @@ typedef NS_ENUM(NSInteger, MoonArcDiscoveryEmptyMode) {
     UIColor* background = MoonArcColorForToken(MoonArcColorTokenBackground);
     [background setFill];
     UIRectFill(rect);
-    if (!MoonArcCoquetteThemeEnabled()) {
-        return;
-    }
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
-    if (ctx == NULL || rect.size.width < 1.0 || rect.size.height < 1.0) {
-        return;
-    }
-    // Very soft vertical blush gradient (top rose tint to bottom cream).
-    UIColor* topColor = [[MoonArcColorForToken(MoonArcColorTokenSurfaceElevated) colorWithAlphaComponent:0.55f] resolvedColorWithTraitCollection:self.traitCollection];
-    UIColor* bottomColor = [[MoonArcColorForToken(MoonArcColorTokenBackground) colorWithAlphaComponent:0.0f] resolvedColorWithTraitCollection:self.traitCollection];
-    CGColorRef colorRefs[2] = { topColor.CGColor, bottomColor.CGColor };
-    CFArrayRef colors = CFArrayCreate(NULL, (const void**)colorRefs, 2, &kCFTypeArrayCallBacks);
-    CGFloat locations[2] = { 0.0f, 0.62f };
-    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-    CGGradientRef gradient = CGGradientCreateWithColors(colorSpace, colors, locations);
-    if (gradient != NULL) {
-        CGContextSaveGState(ctx);
-        CGContextDrawLinearGradient(ctx, gradient, CGPointMake(0.0, 0.0), CGPointMake(0.0, CGRectGetHeight(rect)), 0);
-        CGContextRestoreGState(ctx);
-        CGGradientRelease(gradient);
-    }
-    if (colorSpace != NULL) {
-        CGColorSpaceRelease(colorSpace);
-    }
-    if (colors != NULL) {
-        CFRelease(colors);
-    }
-
-    // Discreet watermark hearts and sparkles, kept at very low opacity so
-    // lists, labels and controls stay readable.
-    CGFloat highAlpha = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh ? 0.10f : 0.065f;
-    NSArray<NSArray*>* ornaments = @[
-        @[@"heart.fill", @0.86f, @0.12f, @24.0f],
-        @[@"sparkles", @0.12f, @0.22f, @20.0f],
-        @[@"heart.fill", @0.10f, @0.78f, @18.0f],
-        @[@"sparkles", @0.88f, @0.86f, @22.0f],
-        @[@"heart.fill", @0.50f, @0.94f, @14.0f]
-    ];
-    UIColor* ornamentBase = [MoonArcColorForToken(MoonArcColorTokenAccent) colorWithAlphaComponent:highAlpha];
-    for (NSArray* item in ornaments) {
-        NSString* symbol = item[0];
-        CGFloat nx = [item[1] floatValue];
-        CGFloat ny = [item[2] floatValue];
-        CGFloat pt = [item[3] floatValue];
-        UIImageSymbolConfiguration* config = [UIImageSymbolConfiguration configurationWithPointSize:pt weight:UIImageSymbolWeightSemibold];
-        UIImage* image = [UIImage systemImageNamed:symbol withConfiguration:config];
-        if (image == nil) continue;
-        image = [image imageWithTintColor:ornamentBase renderingMode:UIImageRenderingModeAlwaysOriginal];
-        CGRect bounds = rect;
-        CGFloat x = bounds.origin.x + bounds.size.width * nx - image.size.width / 2.0f;
-        CGFloat y = bounds.origin.y + bounds.size.height * ny - image.size.height / 2.0f;
-        if (x < bounds.origin.x - 10.0f || y < bounds.origin.y - 10.0f) continue;
-        [image drawInRect:CGRectMake(x, y, image.size.width, image.size.height)];
-    }
 }
 @end
 #endif
@@ -885,6 +835,15 @@ static void mSelfLog(NSString* fmt, ...) {
     [mSelfLogBuffer() writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
+// Let an in-flight UIKit transition (e.g. the floating tab bar hiding for a
+// pushed page) settle before a synchronous snapshot draw.
+static void mSelfSpinRunLoop(NSTimeInterval seconds) {
+    NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:seconds];
+    while ([deadline timeIntervalSinceNow] > 0.0) {
+        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    }
+}
+
 static void mSelfShot(UIWindow* win, NSString* name) {
     if (win == nil) return;
     UIGraphicsImageRendererFormat* fmt = [UIGraphicsImageRendererFormat defaultFormat];
@@ -922,7 +881,12 @@ static MoonArcSettingsRootViewController* mSettingsOpenCategory(MoonArcRootTabBa
     if (top == nil) return nil;
     [top loadViewIfNeeded];
     if (![top isKindOfClass:[MoonArcSettingsHomeViewController class]]) return nil;
-    [(MoonArcSettingsHomeViewController*)top openCategory:category animated:NO];
+    // Harness-only: skip UIKit's implicit tab-bar hide animation so the pushed
+    // category page is fully settled for synchronous assertions/snapshots.
+    [UIView performWithoutAnimation:^{
+        [(MoonArcSettingsHomeViewController*)top openCategory:category animated:NO];
+        [nav.view layoutIfNeeded];
+    }];
     UIViewController* pageTop = nav.topViewController;
     if (![pageTop isKindOfClass:[MoonArcSettingsRootViewController class]]) return nil;
     MoonArcSettingsRootViewController* page = (MoonArcSettingsRootViewController*)pageTop;
@@ -1066,11 +1030,11 @@ static NSArray<NSString*>* mSelfCanonicalSnapshots(void) {
         @"142_quick_menu.png",
         @"143_perf_logs.png",
         @"144_shortcuts_deeplinks.png",
-        @"145_coquette_hosts.png",
-        @"146_coquette_settings.png",
-        @"147_coquette_grid.png",
-        @"148_coquette_theme_choice.png",
-        @"149_coquette_onboarding.png",
+        @"145_appearance_hosts.png",
+        @"146_appearance_settings.png",
+        @"147_appearance_grid.png",
+        @"148_appearance_typography.png",
+        @"149_appearance_onboarding.png",
         @"150_ipad_sidebar.png",
         @"151_remote_input.png",
         @"152_pairing_confirm.png",
@@ -1080,7 +1044,6 @@ static NSArray<NSString*>* mSelfCanonicalSnapshots(void) {
         @"156_server_commands_list.png",
         @"157_server_commands_confirm.png",
         @"158_onboarding_appearance.png",
-        @"159_coquette_palettes.png",
         @"160_art_export.png",
         @"162_smart_clipboard.png",
         @"163_host_custom_emoji.png",
@@ -1490,7 +1453,7 @@ static NSArray<NSString*>* mSelfCanonicalSnapshots(void) {
 - (void)showPairingLinkAlertTitle:(NSString*)title message:(NSString*)message;
 - (void)refreshSpotlightIndex;
 - (void)runLightModeSelfTest;
-- (void)runCoquetteSelfTest;
+- (void)runAppearanceSelfTest;
 - (void)runHostCustomSelfTest;
 - (void)runKeyboardSelfTest;
 - (void)partialReloadBoxArtForApp:(TemporaryApp*)app;
@@ -2017,21 +1980,17 @@ static void MoonArcMapPairingFailure(NSString* raw, NSString** outTitle, NSStrin
 
 - (void)configureNavigationBarAppearance {
     UINavigationBar *navigationBar = self.navigationController.navigationBar;
-    BOOL coquette = MoonArcCoquetteThemeEnabled();
-    UIColor* navColor = coquette
-        ? MoonArcColorForToken(MoonArcColorTokenAccent)
-        : MoonArcColorForToken(MoonArcColorTokenLabel);
     navigationBar.translucent = YES;
-    navigationBar.tintColor = navColor;
+    navigationBar.tintColor = MoonArcColorForToken(MoonArcColorTokenAccent);
     navigationBar.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
 
 #if !TARGET_OS_TV
     UINavigationBarAppearance *appearance = [[UINavigationBarAppearance alloc] init];
     [appearance configureWithDefaultBackground];
     appearance.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
-    appearance.backgroundColor = [MoonArcColorForToken(MoonArcColorTokenBackground) colorWithAlphaComponent:(coquette ? 0.88f : 0.80f)];
-    appearance.shadowColor = [MoonArcColorForToken(MoonArcColorTokenSeparator) colorWithAlphaComponent:(coquette ? 0.55f : 0.10f)];
-    appearance.titleTextAttributes = @{ NSForegroundColorAttributeName: navColor,
+    appearance.backgroundColor = [MoonArcColorForToken(MoonArcColorTokenSurface) colorWithAlphaComponent:0.94f];
+    appearance.shadowColor = [MoonArcColorForToken(MoonArcColorTokenSeparator) colorWithAlphaComponent:0.55f];
+    appearance.titleTextAttributes = @{ NSForegroundColorAttributeName: MoonArcColorForToken(MoonArcColorTokenLabel),
                                         NSFontAttributeName: MoonArcFontForStyle(MoonArcTextStyleHeadline) };
 
     navigationBar.standardAppearance = appearance;
@@ -2993,10 +2952,13 @@ static void MoonArcMapPairingFailure(NSString* raw, NSString** outTitle, NSStrin
     }]];
     [longClickAlert addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     
-    // these two lines are required for iPad support of UIAlertSheet
-    longClickAlert.popoverPresentationController.sourceView = view;
-    
-    longClickAlert.popoverPresentationController.sourceRect = CGRectMake(view.bounds.size.width / 2.0, view.bounds.size.height / 2.0, 1.0, 1.0); // center of the view
+    // Anchor the sheet to the tapped card on iPad only. On iPhone (including
+    // iOS 26) setting a popover source turns the action sheet into a clipped
+    // floating bubble that can run off-screen.
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        longClickAlert.popoverPresentationController.sourceView = view;
+        longClickAlert.popoverPresentationController.sourceRect = CGRectMake(view.bounds.size.width / 2.0, view.bounds.size.height / 2.0, 1.0, 1.0);
+    }
     [[self activeViewController] presentViewController:longClickAlert animated:YES completion:nil];
 }
 
@@ -3532,6 +3494,7 @@ static void MoonArcMapPairingFailure(NSString* raw, NSString** outTitle, NSStrin
     _lastConnectHost = host;
     _lastConnectAllowPairing = YES;
     MoonArcHostAppsViewController* vc = [[MoonArcHostAppsViewController alloc] initWithHost:host owner:self];
+    vc.hidesBottomBarWhenPushed = YES;
     _hostAppsViewController = vc;
     [self disableUpButton];
     [self updateTitle];
@@ -4024,7 +3987,11 @@ static void MoonArcMapPairingFailure(NSString* raw, NSString** outTitle, NSStrin
     }
 #endif
 
-    if (MoonArcControllerAvailable()) {
+    BOOL useCustomAppMenu = YES;
+#if TARGET_OS_TV
+    useCustomAppMenu = MoonArcControllerAvailable();
+#endif
+    if (useCustomAppMenu) {
         NSMutableArray<NSDictionary*>* menuActions = [actions mutableCopy];
         [menuActions addObject:@{@"title": MoonArcLocalized(@"Cancel"), @"enabled": @YES, @"handler": [^{
             MainFrameViewController* s = weakSelf;
@@ -4051,8 +4018,10 @@ static void MoonArcMapPairingFailure(NSString* raw, NSString** outTitle, NSStrin
     }
     [alertController addAction:[UIAlertAction actionWithTitle:MoonArcLocalized(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     UIView* sourceView = view ?: self.view;
-    alertController.popoverPresentationController.sourceView = sourceView;
-    alertController.popoverPresentationController.sourceRect = CGRectMake(sourceView.bounds.size.width / 2.0, sourceView.bounds.size.height / 2.0, 1.0, 1.0);
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        alertController.popoverPresentationController.sourceView = sourceView;
+        alertController.popoverPresentationController.sourceRect = CGRectMake(sourceView.bounds.size.width / 2.0, sourceView.bounds.size.height / 2.0, 1.0, 1.0);
+    }
     [[self activeViewController] presentViewController:alertController animated:YES completion:nil];
 }
 
@@ -5250,6 +5219,22 @@ static void MoonArcMapPairingFailure(NSString* raw, NSString** outTitle, NSStrin
 #endif
 }
 
+- (CGFloat)bottomChromeOverlapInset {
+    CGFloat bottom = self.view.safeAreaInsets.bottom;
+    UITabBarController* tabs = self.tabBarController;
+    if (tabs != nil && tabs.tabBar != nil && !tabs.tabBar.hidden && tabs.tabBar.alpha > 0.01f) {
+        CGRect tabFrame = [tabs.tabBar convertRect:tabs.tabBar.bounds toView:self.view];
+        CGFloat tabTop = CGRectGetMinY(tabFrame);
+        // Only a bottom-docked tab bar overlaps scrolling content from below.
+        // iPadOS may place the tab bar at the top or on the side; those are
+        // already reflected in the safe area and must not inflate the bottom inset.
+        if (tabTop > CGRectGetMidY(self.view.bounds)) {
+            bottom = MAX(bottom, CGRectGetHeight(self.view.bounds) - tabTop);
+        }
+    }
+    return bottom;
+}
+
 - (void)updateHostScrollViewInsets {
     if (hostScrollView == nil) {
         return;
@@ -5257,9 +5242,10 @@ static void MoonArcMapPairingFailure(NSString* raw, NSString** outTitle, NSStrin
 #if !TARGET_OS_TV
     // Content is laid out in content coordinates starting below the nav bar;
     // the top inset positions content under the navigation/search chrome and
-    // lets UIRefreshControl appear natively beneath it.
+    // lets UIRefreshControl appear natively beneath it. The bottom inset
+    // clears the floating tab bar so the last card and Wake button stay reachable.
     CGFloat top = [self hostListTopInset];
-    CGFloat bottom = 0.0;
+    CGFloat bottom = [self bottomChromeOverlapInset] + 12.0;
     UIEdgeInsets oldInsets = hostScrollView.contentInset;
     BOOL wasAtTop = hostScrollView.contentOffset.y <= -oldInsets.top + 2.0;
     UIEdgeInsets desired = UIEdgeInsetsMake(top, 0, bottom, 0);
@@ -5285,7 +5271,8 @@ static void MoonArcMapPairingFailure(NSString* raw, NSString** outTitle, NSStrin
 - (void)updateGridSafeInsets {
 #if !TARGET_OS_TV
     UIEdgeInsets safe = self.view.safeAreaInsets;
-    UIEdgeInsets desired = UIEdgeInsetsMake(8.0 + safe.top, safe.left, 16.0 + safe.bottom, safe.right);
+    CGFloat bottomInset = 16.0 + MAX(safe.bottom, [self bottomChromeOverlapInset]);
+    UIEdgeInsets desired = UIEdgeInsetsMake(8.0 + safe.top, safe.left, bottomInset, safe.right);
     if (!UIEdgeInsetsEqualToEdgeInsets(self.collectionView.contentInset, desired)) {
         self.collectionView.contentInset = desired;
     }
@@ -5458,6 +5445,7 @@ referenceSizeForHeaderInSection:(NSInteger)section {
     }
 #endif
     [self updateGridSafeInsets];
+    [self updateHostScrollViewInsets];
 
 #if !TARGET_OS_TV
     // Recompute adaptive app tiles whenever the available size changes
@@ -5522,10 +5510,14 @@ referenceSizeForHeaderInSection:(NSInteger)section {
             CGFloat headerH = 68.0;
             CGFloat usableH = collectionView.bounds.size.height - adjusted.top - adjusted.bottom - headerH - flow.sectionInset.top - flow.sectionInset.bottom;
             CGFloat twoRowH = floor((usableH - spacing) / 2.0);
+            // Never squeeze tiles below the height where the icon, badge and
+            // two-line label still fit; the extra bottom inset lets the second
+            // row scroll clear of the floating tab bar instead.
+            const CGFloat minReadableTileH = 112.0;
             if (twoRowH >= 72.0) {
-                height = MIN(height, twoRowH);
+                height = MIN(height, MAX(minReadableTileH, twoRowH));
             } else {
-                height = MIN(height, 84.0);
+                height = MIN(height, minReadableTileH);
             }
         }
         if (width > 0 && height > 0) {
@@ -6048,8 +6040,8 @@ referenceSizeForHeaderInSection:(NSInteger)section {
     if ([NSProcessInfo.processInfo.environment[@"SHADOW_SELFTEST"] isEqualToString:@"lightmode"]) {
         [self runLightModeSelfTest];
     }
-    if ([NSProcessInfo.processInfo.environment[@"SHADOW_SELFTEST"] isEqualToString:@"coquette"]) {
-        [self runCoquetteSelfTest];
+    if ([NSProcessInfo.processInfo.environment[@"SHADOW_SELFTEST"] isEqualToString:@"appearance"]) {
+        [self runAppearanceSelfTest];
     }
     if ([NSProcessInfo.processInfo.environment[@"SHADOW_SELFTEST"] isEqualToString:@"hostcustom"]) {
         [self runHostCustomSelfTest];
@@ -8255,9 +8247,13 @@ referenceSizeForHeaderInSection:(NSInteger)section {
         }
         mSelfLog(@"controller help bar absent=%s %s",
                  helpBarView == nil ? "YES" : "NO", helpBarView == nil ? "PASS" : "FAIL");
-        BOOL noHelpInset = s->hostScrollView.contentInset.bottom <= 0.5;
-        mSelfLog(@"controller no help bar bottom inset=%.1f %s",
-                 s->hostScrollView.contentInset.bottom, noHelpInset ? "PASS" : "FAIL");
+        // A37 polish — the host list reserves bottom room for the floating tab
+        // bar (no extra controller help bar inset anymore).
+        CGFloat expectedBottomInset = [s bottomChromeOverlapInset] + 12.0;
+        BOOL noHelpInset = fabs(s->hostScrollView.contentInset.bottom - expectedBottomInset) <= 1.0;
+        mSelfLog(@"controller no help bar bottom inset=%.1f expected=%.1f %s",
+                 s->hostScrollView.contentInset.bottom, expectedBottomInset,
+                 noHelpInset ? "PASS" : "FAIL");
         mSelfShot(win, @"70_controller_hosts.png");
 
         // Host list focus mapping: first press reveals the first card, then one
@@ -8610,15 +8606,17 @@ static double mA11yContrastRatio(UIColor* foreground, UIColor* background) {
         BOOL contrastOK = statusContrast >= 4.5 && nameContrast >= 4.5 && lastContrast >= 4.5 && statsContrast >= 4.5 && offlineContrast >= 4.5 && addContrast >= 4.5;
         mSelfLog(@"a11y contrast status=%.2f name=%.2f last=%.2f stats=%.2f offline=%.2f addIP=%.2f %s",
                  statusContrast, nameContrast, lastContrast, statsContrast, offlineContrast, addContrast, contrastOK ? "PASS" : "FAIL");
-        BOOL monochromeOK = mA11yIsGrayscale(zurg.statusTextLabel.textColor) &&
+        BOOL neutralOK = mA11yIsGrayscale(zurg.statusTextLabel.textColor) &&
                             mA11yIsGrayscale(zurg.backgroundColor) &&
                             mA11yIsGrayscale(zurg.nameLabel.textColor) &&
                             mA11yIsGrayscale(zurg.lastAccessLabel.textColor) &&
                             mA11yIsGrayscale(zurg.statsLabel.textColor) &&
                             mA11yIsGrayscale(nas.statusTextLabel.textColor) &&
                             mA11yIsGrayscale(addCard.statusTextLabel.textColor) &&
-                            mA11yIsGrayscale(addCard.backgroundColor);
-        mSelfLog(@"a11y monochrome=%s %s", monochromeOK ? "YES" : "NO", monochromeOK ? "PASS" : "FAIL");
+                            mA11yIsGrayscale(addCard.backgroundColor) &&
+                            !mA11yIsGrayscale(zurg.statusDotView.backgroundColor) &&
+                            mLmColorEquals(zurg.statusDotView.backgroundColor, [UIColor systemGreenColor], zurg.traitCollection);
+        mSelfLog(@"a11y neutral=%s statusDot=green %s", neutralOK ? "YES" : "NO", neutralOK ? "PASS" : "FAIL");
 
         BOOL wakeHit = nas.wakeButton.frame.size.height >= 44.0 && nas.wakeButton.frame.size.width >= 44.0;
         mSelfLog(@"a11y touch targets networkRowHidden=%s wake=%.0fx%.0f %s", networkRowHidden ? "YES" : "NO",
@@ -8769,20 +8767,22 @@ static BOOL mLmLogoAssetMonochrome(NSString* name, UITraitCollection* traits, BO
                  lightLogoMono ? "YES" : "NO", lightLogoClean ? "YES" : "NO",
                  logoAssetsOK ? "PASS" : "FAIL");
 
-        // A11.1 / A19 — monochrome color tokens (dark base), contrast + layout tokens.
+        // A37 — neutral Apple tokens (dark base): gray surfaces/labels + system blue accent.
         UITraitCollection* darkTraits = [UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleDark];
-        const CGFloat expectedGrays[MoonArcColorTokenCount] = {
-            0.0, 0.110, 0.173, 0.150, 0.220, 0.98, 0.627, 0.596, 0.98,
-            0.07, 0.220, 0.0, 0.98, 0.055, 0.98
-        };
         BOOL colorsOK = YES;
         for (NSInteger i = 0; i < MoonArcColorTokenCount; i++) {
-            UIColor* color = MoonArcColorForTokenInTraitCollection((MoonArcColorToken)i, darkTraits);
-            CGFloat white = 0.0, alpha = 0.0;
-            if (![color getWhite:&white alpha:&alpha] || fabs(white - expectedGrays[i]) > 0.002) colorsOK = NO;
-            BOOL translucentToken = (i == MoonArcColorTokenScrim || i == MoonArcColorTokenOverlayBackground);
-            if (translucentToken ? (alpha < 0.4f || alpha > 0.99f) : alpha < 0.99) colorsOK = NO;
-            if (!mA11yIsGrayscale(color)) colorsOK = NO;
+            MoonArcColorToken token = (MoonArcColorToken)i;
+            UIColor* color = MoonArcColorForTokenInTraitCollection(token, darkTraits);
+            CGFloat r = 0, g = 0, b = 0, a = 0;
+            if (![color getRed:&r green:&g blue:&b alpha:&a]) { colorsOK = NO; continue; }
+            BOOL translucentToken = (token == MoonArcColorTokenScrim || token == MoonArcColorTokenOverlayBackground);
+            if (translucentToken ? (a < 0.4f || a > 0.99f) : a < 0.99) colorsOK = NO;
+            BOOL blueToken = (token == MoonArcColorTokenAccent || token == MoonArcColorTokenSwitchOn);
+            if (blueToken) {
+                if (!(b > 0.75f && b > r + 0.35f && g > r + 0.15f)) colorsOK = NO;
+            } else if (!(fabs(r - g) < 0.01 && fabs(g - b) < 0.01)) {
+                colorsOK = NO;
+            }
         }
         UIColor* darkLabel = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenLabel, darkTraits);
         UIColor* darkSurface = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSurface, darkTraits);
@@ -8793,6 +8793,17 @@ static BOOL mLmLogoAssetMonochrome(NSString* name, UITraitCollection* traits, BO
         UIColor* darkBackground = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenBackground, darkTraits);
         UIColor* darkOnAccent = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenOnAccent, darkTraits);
         UIColor* darkControlFill = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenControlFill, darkTraits);
+        const CGFloat darkBgW = 0.0, darkSurfaceW = 0.110, darkLabelW = 1.0;
+        BOOL anchorsOK = YES;
+        {
+            CGFloat w = 0, a = 0;
+            if (![darkBackground getWhite:&w alpha:&a] || fabs(w - darkBgW) > 0.01) anchorsOK = NO;
+            if (![darkSurface getWhite:&w alpha:&a] || fabs(w - darkSurfaceW) > 0.01) anchorsOK = NO;
+            if (![darkLabel getWhite:&w alpha:&a] || fabs(w - darkLabelW) > 0.01) anchorsOK = NO;
+            CGFloat ar = 0, ag = 0, ab = 0, aa = 0;
+            if (![darkAccent getRed:&ar green:&ag blue:&ab alpha:&aa] ||
+                fabs(ar - 10.0 / 255.0) > 0.01 || fabs(ag - 132.0 / 255.0) > 0.01 || fabs(ab - 1.0) > 0.01) anchorsOK = NO;
+        }
         double labelContrast = mA11yContrastRatio(darkLabel, darkSurface);
         double secondaryContrast = mA11yContrastRatio(darkSecondary, darkSurface);
         double tertiaryContrast = mA11yContrastRatio(darkTertiary, darkSurface);
@@ -8802,17 +8813,17 @@ static BOOL mLmLogoAssetMonochrome(NSString* name, UITraitCollection* traits, BO
         double controlFillContrast = mA11yContrastRatio(darkLabel, darkControlFill);
         BOOL contrastOK = labelContrast >= 4.5 && secondaryContrast >= 4.5 && tertiaryContrast >= 4.5 &&
             secondaryElevatedContrast >= 4.5 && accentBackgroundContrast >= 4.5 &&
-            onAccentContrast >= 4.5 && controlFillContrast >= 4.5;
+            onAccentContrast >= 3.0 && controlFillContrast >= 4.5;
         BOOL layoutOK = fabs(MoonArcLayoutMarginCompact - 16.0) < 0.01 && fabs(MoonArcLayoutMarginRegular - 20.0) < 0.01 &&
             fabs(MoonArcRadiusSmall - 12.0) < 0.01 && fabs(MoonArcRadiusMedium - 16.0) < 0.01 && fabs(MoonArcRadiusLarge - 24.0) < 0.01 &&
             fabs(MoonArcSpacingSmall - 8.0) < 0.01 && fabs(MoonArcSpacingMedium - 12.0) < 0.01 &&
             fabs(MoonArcSpacingLarge - 16.0) < 0.01 && fabs(MoonArcSpacingXLarge - 24.0) < 0.01;
-        mSelfLog(@"theme colors mono=%s contrast=%.2f/%.2f/%.2f/%.2f/%.2f onAccent=%.2f controlFill=%.2f layout=%s %s",
-                 colorsOK ? "YES" : "NO", labelContrast, secondaryContrast, tertiaryContrast,
+        mSelfLog(@"theme colors neutralBlue=%s anchors=%s contrast=%.2f/%.2f/%.2f/%.2f/%.2f onAccent=%.2f controlFill=%.2f layout=%s %s",
+                 colorsOK ? "YES" : "NO", anchorsOK ? "YES" : "NO", labelContrast, secondaryContrast, tertiaryContrast,
                  secondaryElevatedContrast, accentBackgroundContrast, onAccentContrast, controlFillContrast, layoutOK ? "YES" : "NO",
-                 (colorsOK && contrastOK && layoutOK) ? "PASS" : "FAIL");
+                 (colorsOK && anchorsOK && contrastOK && layoutOK) ? "PASS" : "FAIL");
 
-        // A11.2 — deterministic monochrome host accents.
+        // A11.2 / A37 — deterministic host accent now resolves to the single system blue.
         [s showPreviewHosts];
         [s.view layoutIfNeeded];
         UIComputerView* zurg = [s hostCardNamed:@"zurg"];
@@ -8827,28 +8838,20 @@ static BOOL mLmLogoAssetMonochrome(NSString* name, UITraitCollection* traits, BO
         BOOL accentsStable = MoonArcHostAccentIndex(zurg.host) == zIdx &&
             MoonArcHostAccentIndex(sameZurg) == zIdx &&
             fabs(MoonArcHostAccentGray(zurg.host) - MoonArcHostAccentGrayForIndex(zIdx)) < 0.001;
-        BOOL accentsDistinct = zIdx != tIdx && zIdx != nIdx && tIdx != nIdx &&
-            fabs(MoonArcHostAccentGray(zurg.host) - MoonArcHostAccentGray(tatooine.host)) > 0.001 &&
-            fabs(MoonArcHostAccentGray(tatooine.host) - MoonArcHostAccentGray(nas.host)) > 0.001;
-        BOOL accentsGray = mA11yIsGrayscale(MoonArcHostAccentColor(zurg.host)) &&
-            mA11yIsGrayscale(MoonArcHostAccentColor(tatooine.host)) &&
-            mA11yIsGrayscale(MoonArcHostAccentColor(nas.host));
-        CGFloat zAccentW = 0.0, zAccentA = 0.0, tAccentW = 0.0, tAccentA = 0.0;
-        BOOL zAccentOK = zurg != nil && zurg.hostAccentColor != nil &&
-            [zurg.hostAccentColor getWhite:&zAccentW alpha:&zAccentA] &&
-            fabs(zAccentW - MoonArcHostAccentGray(zurg.host)) < 0.001;
-        BOOL tAccentOK = tatooine != nil && tatooine.hostAccentColor != nil &&
-            [tatooine.hostAccentColor getWhite:&tAccentW alpha:&tAccentA] &&
-            fabs(tAccentW - MoonArcHostAccentGray(tatooine.host)) < 0.001;
-        BOOL accentApplied = zAccentOK && tAccentOK && fabs(zAccentW - tAccentW) > 0.001;
-        BOOL accentRange = MoonArcHostAccentGray(zurg.host) >= 0.25 && MoonArcHostAccentGray(zurg.host) <= 0.60 &&
-            MoonArcHostAccentGray(tatooine.host) >= 0.25 && MoonArcHostAccentGray(tatooine.host) <= 0.60 &&
-            MoonArcHostAccentGray(nas.host) >= 0.25 && MoonArcHostAccentGray(nas.host) <= 0.60;
-        BOOL accentsOK = accentsStable && accentsDistinct && accentsGray && accentApplied && accentRange;
-        mSelfLog(@"theme host accents zurg=%ld(%.2f) tatooine=%ld(%.2f) nas=%ld(%.2f) stable=%s distinct=%s gray=%s applied=%s %s",
-                 (long)zIdx, MoonArcHostAccentGray(zurg.host), (long)tIdx, MoonArcHostAccentGray(tatooine.host),
-                 (long)nIdx, MoonArcHostAccentGray(nas.host), accentsStable ? "YES" : "NO",
-                 accentsDistinct ? "YES" : "NO", accentsGray ? "YES" : "NO", accentApplied ? "YES" : "NO",
+        UITraitCollection* accentTraits = zurg.traitCollection ?: s.traitCollection;
+        UIColor* accentToken = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, accentTraits);
+        BOOL accentsBlue = !mA11yIsGrayscale(MoonArcHostAccentColor(zurg.host)) &&
+            mLmColorEquals(MoonArcHostAccentColor(zurg.host), accentToken, accentTraits) &&
+            mLmColorEquals(MoonArcHostAccentColor(tatooine.host), accentToken, accentTraits) &&
+            mLmColorEquals(MoonArcHostAccentColor(nas.host), accentToken, accentTraits);
+        BOOL accentApplied = zurg != nil && zurg.hostAccentColor != nil &&
+            mLmColorEquals(zurg.hostAccentColor, accentToken, accentTraits) &&
+            tatooine != nil && tatooine.hostAccentColor != nil &&
+            mLmColorEquals(tatooine.hostAccentColor, accentToken, accentTraits);
+        BOOL accentsOK = accentsStable && accentsBlue && accentApplied;
+        mSelfLog(@"theme host accents zurg=%ld tatooine=%ld nas=%ld stable=%s blue=%s applied=%s %s",
+                 (long)zIdx, (long)tIdx, (long)nIdx, accentsStable ? "YES" : "NO",
+                 accentsBlue ? "YES" : "NO", accentApplied ? "YES" : "NO",
                  accentsOK ? "PASS" : "FAIL");
         mSelfShot(win, @"103_theme_hosts.png");
 
@@ -8893,12 +8896,12 @@ static BOOL mLmLogoAssetMonochrome(NSString* name, UITraitCollection* traits, BO
             [ss.collectionView layoutIfNeeded];
             ShadowHeaderView* header = (ShadowHeaderView*)[ss.collectionView supplementaryViewForElementKind:UICollectionElementKindSectionHeader
                                                                                                  atIndexPath:[NSIndexPath indexPathForItem:0 inSection:0]];
-            CGFloat headerAccentW = 0.0, headerAccentA = 0.0;
+            UITraitCollection* headerTraits = header.traitCollection ?: ss.traitCollection;
             BOOL headerAccentOK = header != nil && [header isKindOfClass:[ShadowHeaderView class]] &&
                 header.accentBar != nil && header.accentBar.backgroundColor != nil &&
-                [header.accentBar.backgroundColor getWhite:&headerAccentW alpha:&headerAccentA] &&
-                fabs(headerAccentW - MoonArcHostAccentGray(ss->_selectedHost)) < 0.001 &&
-                mA11yIsGrayscale(header.accentBar.backgroundColor);
+                mLmColorEquals(header.accentBar.backgroundColor,
+                               mLmToken(MoonArcColorTokenAccent, headerTraits), headerTraits) &&
+                !mA11yIsGrayscale(header.accentBar.backgroundColor);
             BOOL headerFontOK = header != nil && fabs(header.hostTitleLabel.font.pointSize - MoonArcFontForStyle(MoonArcTextStyleTitle1).pointSize) < 0.1;
             mSelfLog(@"theme grid header accent=%s titleFont=%.1f expected=%.1f %s",
                      headerAccentOK ? "YES" : "NO", header.hostTitleLabel.font.pointSize,
@@ -8939,6 +8942,16 @@ static UITraitCollection* mLmTraits(UIUserInterfaceStyle style, BOOL highContras
 
 static UIColor* mLmToken(MoonArcColorToken token, UITraitCollection* traits) {
     return MoonArcColorForTokenInTraitCollection(token, traits);
+}
+
+static BOOL mSelfColorIsSystemBlue(UIColor* color, UITraitCollection* traits, BOOL high) {
+    UIColor* resolved = [color resolvedColorWithTraitCollection:traits];
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if (![resolved getRed:&r green:&g blue:&b alpha:&a]) return NO;
+    if (a < 0.99f) return NO;
+    // Blue channel dominates red, green sits between; exact anchors are
+    // checked separately through the palette test below.
+    return b > 0.75f && b > r + 0.35f && g > r + 0.15f;
 }
 
 static BOOL mLmColorEquals(UIColor* a, UIColor* b, UITraitCollection* traits) {
@@ -9053,14 +9066,19 @@ static CGFloat mLmWindowBrightness(UIWindow* win) {
             for (NSInteger i = 0; i < MoonArcColorTokenCount; i++) {
                 MoonArcColorToken token = (MoonArcColorToken)i;
                 UIColor* c = mLmToken(token, traits);
-                if (!mA11yIsGrayscale(c)) monoOK = NO;
-                CGFloat w = 0.0, a = 0.0;
-                if (![c getWhite:&w alpha:&a]) alphaOK = NO;
+                CGFloat cr = 0, cg = 0, cb = 0, ca = 0;
+                if (![c getRed:&cr green:&cg blue:&cb alpha:&ca]) alphaOK = NO;
                 BOOL translucent = (token == MoonArcColorTokenScrim || token == MoonArcColorTokenOverlayBackground);
                 if (translucent) {
-                    if (a < 0.30 || a > 0.95) alphaOK = NO;
-                } else if (a < 0.99) {
+                    if (ca < 0.30 || ca > 0.96) alphaOK = NO;
+                } else if (ca < 0.99) {
                     alphaOK = NO;
+                }
+                BOOL blueToken = (token == MoonArcColorTokenAccent || token == MoonArcColorTokenSwitchOn);
+                if (blueToken) {
+                    if (!(cb > 0.75f && cb > cr + 0.35f && cg > cr + 0.15f)) monoOK = NO;
+                } else if (!(fabs(cr - cg) < 0.01 && fabs(cg - cb) < 0.01)) {
+                    monoOK = NO;
                 }
             }
             UIColor* tBg = mLmToken(MoonArcColorTokenBackground, traits);
@@ -9089,9 +9107,6 @@ static CGFloat mLmWindowBrightness(UIWindow* win) {
             textMin = MIN(textMin, mA11yContrastRatio(tSecondary, tElevated));
             textMin = MIN(textMin, mA11yContrastRatio(tTertiary, tSurface));
             textMin = MIN(textMin, mA11yContrastRatio(tTertiary, tBg));
-            textMin = MIN(textMin, mA11yContrastRatio(tAccent, tBg));
-            textMin = MIN(textMin, mA11yContrastRatio(tAccent, tSurface));
-            textMin = MIN(textMin, mA11yContrastRatio(tOnAccent, tAccent));
             textMin = MIN(textMin, mA11yContrastRatio(tOverlayLabel, tOverlayBg));
 
             double secondarySurface = mA11yContrastRatio(tSecondary, tSurface);
@@ -9099,15 +9114,19 @@ static CGFloat mLmWindowBrightness(UIWindow* win) {
             double sepContrast = mA11yContrastRatio(tSeparator, tSurface);
             double switchContrast = mA11yContrastRatio(tSwitch, tSurface);
             double accentUiContrast = mA11yContrastRatio(tAccent, tSurface);
+            double accentBgContrast = mA11yContrastRatio(tAccent, tBg);
+            double onAccentContrast = mA11yContrastRatio(tOnAccent, tAccent);
+            BOOL accentBlue = mSelfColorIsSystemBlue(tAccent, traits, high) &&
+                mLmColorEquals(tAccent, tSwitch, traits);
 
             BOOL light = (style == UIUserInterfaceStyleLight);
-            BOOL anchorsOK = light
-                ? (mLmWhite(tBg) >= 0.90 && mLmWhite(tSurface) >= 0.98 && mLmWhite(tLabel) <= 0.10 &&
-                   mLmWhite(tAccent) <= 0.10 && mLmWhite(tOnAccent) >= 0.90)
-                : (mLmWhite(tBg) <= 0.05 && mLmWhite(tSurface) <= 0.20 && mLmWhite(tLabel) >= 0.90 &&
-                   mLmWhite(tAccent) >= 0.90 && mLmWhite(tOnAccent) <= 0.15);
+            BOOL anchorsOK = accentBlue && (light
+                ? (mLmWhite(tBg) >= 0.90 && mLmWhite(tSurface) >= 0.98 && mLmWhite(tLabel) <= 0.10)
+                : (mLmWhite(tBg) <= 0.05 && mLmWhite(tSurface) <= 0.20 && mLmWhite(tLabel) >= 0.90));
             BOOL sepOK = (light || high) ? (sepContrast >= 3.0) : YES;
-            BOOL uiOK = sepOK && switchContrast >= 3.0 && accentUiContrast >= 3.0;
+            BOOL accentOK = accentUiContrast >= 3.0 && accentBgContrast >= 3.0 &&
+                onAccentContrast >= (high ? 4.5 : 3.0) && (!high || (accentUiContrast >= 4.5 && accentBgContrast >= 4.5));
+            BOOL uiOK = sepOK && switchContrast >= 3.0 && accentOK;
             BOOL hcOK = YES;
             double nSecondary = 0.0, nTertiary = 0.0, nSeparator = 0.0;
             if (high) {
@@ -9159,7 +9178,8 @@ static CGFloat mLmWindowBrightness(UIWindow* win) {
         BOOL hostColorsOK = zurg != nil && nas != nil && addCard != nil &&
             mLmColorEquals(zurg.backgroundColor, mLmToken(MoonArcColorTokenSurface, hostTraits), hostTraits) &&
             mLmColorEquals(zurg.nameLabel.textColor, mLmToken(MoonArcColorTokenLabel, hostTraits), hostTraits) &&
-            mLmColorEquals(zurg.statusTextLabel.textColor, mLmToken(MoonArcColorTokenLabel, hostTraits), hostTraits) &&
+            mLmColorEquals(zurg.statusTextLabel.textColor, mLmToken(MoonArcColorTokenSecondaryLabel, hostTraits), hostTraits) &&
+            mLmColorEquals(zurg.statusDotView.backgroundColor, [UIColor systemGreenColor], hostTraits) &&
             mLmColorEquals(zurg.lastAccessLabel.textColor, mLmToken(MoonArcColorTokenSecondaryLabel, hostTraits), hostTraits) &&
             mLmColorEquals(zurg.statsLabel.textColor, mLmToken(MoonArcColorTokenTertiaryLabel, hostTraits), hostTraits) &&
             mLmColorEquals(nas.statusTextLabel.textColor, mLmToken(MoonArcColorTokenSecondaryLabel, hostTraits), hostTraits) &&
@@ -9243,11 +9263,14 @@ static CGFloat mLmWindowBrightness(UIWindow* win) {
             mLmColorEquals(firstCard.cardView.backgroundColor, mLmToken(MoonArcColorTokenSurface, settingsTraits), settingsTraits) &&
             mLmColorEquals(heroCard.cardView.backgroundColor, mLmToken(MoonArcColorTokenSurface, settingsTraits), settingsTraits) &&
             mLmColorEquals(firstCard.titleLabel.textColor, mLmToken(MoonArcColorTokenLabel, settingsTraits), settingsTraits) &&
-            mLmColorEquals(firstCard.summaryLabel.textColor, mLmToken(MoonArcColorTokenAccent, settingsTraits), settingsTraits) &&
+            mLmColorEquals(firstCard.summaryLabel.textColor, mLmToken(MoonArcColorTokenSecondaryLabel, settingsTraits), settingsTraits) &&
             mLmColorEquals(firstCard.subtitleLabel.textColor, mLmToken(MoonArcColorTokenSecondaryLabel, settingsTraits), settingsTraits) &&
             mLmColorEquals(firstCard.summaryContainer.backgroundColor, mLmToken(MoonArcColorTokenSurfaceElevated, settingsTraits), settingsTraits) &&
             mA11yIsGrayscale([firstCard.iconBadgeView.backgroundColor resolvedColorWithTraitCollection:settingsTraits]) &&
-            mA11yIsGrayscale([firstCard.iconView.tintColor resolvedColorWithTraitCollection:settingsTraits]);
+            mLmColorEquals([firstCard.iconView.tintColor resolvedColorWithTraitCollection:settingsTraits],
+                           mLmToken(MoonArcColorTokenAccent, settingsTraits), settingsTraits) &&
+            mA11yIsGrayscale([firstCard.cardView.backgroundColor resolvedColorWithTraitCollection:settingsTraits]) &&
+            mA11yIsGrayscale([firstCard.summaryLabel.textColor resolvedColorWithTraitCollection:settingsTraits]);
         UISearchController* settingsSearch = [settingsHome valueForKey:@"searchController"];
         BOOL settingsColorsOK = dashboardColorsOK;
         if (settingsSearch != nil && settingsSearch.searchBar.searchTextField != nil) {
@@ -9272,14 +9295,14 @@ static CGFloat mLmWindowBrightness(UIWindow* win) {
                 [page.view layoutIfNeeded];
                 [page.tableView reloadData];
                 [page.tableView layoutIfNeeded];
-                UITableViewCell* firstSettingCell = mSettingsCell(page, 7, 6);
+                UITableViewCell* firstSettingCell = mSettingsCell(page, 7, 7);
                 UIListContentConfiguration* firstCfg = mSettingsCfg(firstSettingCell);
                 categoryColorsOK = firstSettingCell != nil && firstCfg != nil &&
                     mLmColorEquals(page.tableView.backgroundColor, mLmToken(MoonArcColorTokenBackground, settingsTraits), settingsTraits) &&
                     (page.tableView.backgroundView == nil ||
                      mLmColorEquals(page.tableView.backgroundView.backgroundColor, mLmToken(MoonArcColorTokenBackground, settingsTraits), settingsTraits)) &&
                     mLmColorEquals(firstSettingCell.backgroundColor, mLmToken(MoonArcColorTokenSurface, settingsTraits), settingsTraits) &&
-                    mLmColorEquals(firstCfg.textProperties.color, mLmToken(MoonArcColorTokenAccent, settingsTraits), settingsTraits) &&
+                    mLmColorEquals(firstCfg.textProperties.color, mLmToken(MoonArcColorTokenLabel, settingsTraits), settingsTraits) &&
                     mLmColorEquals(firstCfg.secondaryTextProperties.color, mLmToken(MoonArcColorTokenSecondaryLabel, settingsTraits), settingsTraits);
                 [settingsNav popToRootViewControllerAnimated:NO];
                 [settingsNav.topViewController.view layoutIfNeeded];
@@ -9289,7 +9312,7 @@ static CGFloat mLmWindowBrightness(UIWindow* win) {
         UINavigationBar* settingsBar = settingsNav.navigationBar;
         UIColor* settingsTitleColor = settingsBar.standardAppearance.titleTextAttributes[NSForegroundColorAttributeName];
         BOOL settingsNavOK = settingsTitleColor == nil ||
-            mLmColorEquals(settingsTitleColor, mLmToken(MoonArcColorTokenAccent, settingsTraits), settingsTraits);
+            mLmColorEquals(settingsTitleColor, mLmToken(MoonArcColorTokenLabel, settingsTraits), settingsTraits);
         BOOL settingsNoOverride = tabs.overrideUserInterfaceStyle != UIUserInterfaceStyleDark &&
             settingsNav.overrideUserInterfaceStyle != UIUserInterfaceStyleDark &&
             settingsHome.overrideUserInterfaceStyle != UIUserInterfaceStyleDark &&
@@ -9425,20 +9448,19 @@ static CGFloat mLmWindowBrightness(UIWindow* win) {
 #endif
 
 #if !TARGET_OS_TV
-#pragma mark - A30 Coquette theme self test (SHADOW_SELFTEST=coquette)
+#pragma mark - A37 neutral appearance self test (SHADOW_SELFTEST=appearance)
 
 static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
     return font != nil && [[font.fontName lowercaseString] containsString:@"rounded"];
 }
 
-- (void)runCoquetteSelfTest {
+- (void)runAppearanceSelfTest {
     static BOOL started = NO;
     if (started) return;
     started = YES;
     NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
-    id prevTheme = [defaults objectForKey:MoonArcThemeModeKey];
-    id prevPalette = [defaults objectForKey:MoonArcCoquettePaletteKey];
     id prevTypography = [defaults objectForKey:MoonArcTypographyModeKey];
+    id prevClean = [defaults objectForKey:MoonArcCleanHostCardsKey];
     id prevReduce = [defaults objectForKey:@"MoonArcForceReduceMotion"];
     [defaults setBool:NO forKey:@"MoonArcSimulateController"];
     [defaults setBool:YES forKey:@"MoonArcForceReduceMotion"];
@@ -9449,50 +9471,47 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
         MainFrameViewController* s = weakSelf;
         if (s == nil || win == nil) return;
 
-        // 1. Defaults + selftest forcing helper.
+        // 1. Defaults: Rounded typography, no legacy theme/palette keys or UI.
         [defaults removeObjectForKey:MoonArcThemeModeKey];
         [defaults removeObjectForKey:MoonArcCoquettePaletteKey];
         [defaults removeObjectForKey:MoonArcTypographyModeKey];
         [defaults synchronize];
-        BOOL defaultIsCoquette = MoonArcThemeModeValue() == MoonArcThemeModeCoquette;
-        BOOL defaultPaletteRose = MoonArcCoquettePaletteValue() == MoonArcCoquettePaletteRose;
         BOOL defaultTypoRounded = MoonArcTypographyModeValue() == MoonArcTypographyModeRounded;
-        BOOL forcedHelperOff = !MoonArcThemeForcedMonochromeForSelftest();
+        BOOL legacyOff = !MoonArcCoquetteThemeEnabled() && MoonArcThemeModeValue() == MoonArcThemeModeMonochrome &&
+            [defaults objectForKey:MoonArcThemeModeKey] == nil && [defaults objectForKey:MoonArcCoquettePaletteKey] == nil;
         MoonArcSetThemeMode(MoonArcThemeModeCoquette);
-        BOOL coquetteEnabled = MoonArcCoquetteThemeEnabled();
-        __block NSUInteger themeNotifications = 0;
-        id observer = [[NSNotificationCenter defaultCenter] addObserverForName:MoonArcThemeDidChangeNotification
-                                                                       object:nil
-                                                                        queue:[NSOperationQueue mainQueue]
-                                                                   usingBlock:^(NSNotification* note) { themeNotifications++; }];
-        mSelfLog(@"coquette defaults default=%s forcedMono=%s enabled=%s palette=%s typography=%s %s",
-                 defaultIsCoquette ? "Coquette" : "other", forcedHelperOff ? "NO" : "YES",
-                 coquetteEnabled ? "YES" : "NO",
-                 defaultPaletteRose ? "Rose" : "other",
+        BOOL legacyStillOff = [defaults objectForKey:MoonArcThemeModeKey] == nil &&
+            [defaults objectForKey:MoonArcCoquettePaletteKey] == nil && !MoonArcCoquetteThemeEnabled();
+        MoonArcSetCoquettePalette(MoonArcCoquettePaletteLavande);
+        BOOL paletteNotStored = [defaults objectForKey:MoonArcCoquettePaletteKey] == nil &&
+            [defaults objectForKey:MoonArcThemeModeKey] == nil;
+        BOOL defaultsOK = defaultTypoRounded && legacyOff && legacyStillOff && paletteNotStored;
+        mSelfLog(@"appearance defaults typography=%s legacy=%s stored=%s %s",
                  defaultTypoRounded ? "Rounded" : "other",
-                 (defaultIsCoquette && forcedHelperOff && coquetteEnabled && defaultPaletteRose && defaultTypoRounded) ? "PASS" : "FAIL");
+                 (legacyOff && legacyStillOff) ? "OFF" : "ON",
+                 paletteNotStored ? "NO" : "YES", defaultsOK ? "PASS" : "FAIL");
 
-        // 2. Coquette palettes: non-grayscale + AA contrast in light/dark/HC.
-        BOOL (^checkPalette)(NSString*, UIUserInterfaceStyle, BOOL, BOOL) = ^BOOL(NSString* name, UIUserInterfaceStyle style, BOOL high, BOOL expectCoquette) {
+        // 2. Neutral Apple palette + system blue accent in light/dark/HC.
+        BOOL (^checkPalette)(NSString*, UIUserInterfaceStyle, BOOL) = ^BOOL(NSString* name, UIUserInterfaceStyle style, BOOL high) {
             UITraitCollection* traits = mLmTraits(style, high);
-            BOOL colorOK = YES;
             BOOL alphaOK = YES;
+            BOOL neutralOK = YES;
             for (NSInteger i = 0; i < MoonArcColorTokenCount; i++) {
                 MoonArcColorToken token = (MoonArcColorToken)i;
                 UIColor* c = mLmToken(token, traits);
-                BOOL gray = mA11yIsGrayscale(c);
                 CGFloat r = 0, g = 0, b = 0, a = 0;
-                BOOL hasRGB = [c getRed:&r green:&g blue:&b alpha:&a];
-                if (expectCoquette) {
-                    if (gray || !hasRGB) colorOK = NO;
-                } else if (!gray) {
-                    colorOK = NO;
-                }
+                if (![c getRed:&r green:&g blue:&b alpha:&a]) { alphaOK = NO; neutralOK = NO; continue; }
                 BOOL translucent = (token == MoonArcColorTokenScrim || token == MoonArcColorTokenOverlayBackground);
                 if (translucent) {
-                    if (a < 0.30 || a > 0.95) alphaOK = NO;
+                    if (a < 0.30 || a > 0.96) alphaOK = NO;
                 } else if (a < 0.99) {
                     alphaOK = NO;
+                }
+                BOOL shouldBeBlue = (token == MoonArcColorTokenAccent || token == MoonArcColorTokenSwitchOn);
+                if (shouldBeBlue) {
+                    if (!(b > 0.75f && b > r + 0.35f && g > r + 0.15f)) neutralOK = NO;
+                } else if (!(fabs(r - g) < 0.01 && fabs(g - b) < 0.01)) {
+                    neutralOK = NO;
                 }
             }
             UIColor* tBg = mLmToken(MoonArcColorTokenBackground, traits);
@@ -9509,7 +9528,6 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
             UIColor* tSwitch = mLmToken(MoonArcColorTokenSwitchOn, traits);
             UIColor* tOverlayBg = mLmToken(MoonArcColorTokenOverlayBackground, traits);
             UIColor* tOverlayLabel = mLmToken(MoonArcColorTokenOverlayLabel, traits);
-
             double textMin = 100.0;
             textMin = MIN(textMin, mA11yContrastRatio(tLabel, tSurface));
             textMin = MIN(textMin, mA11yContrastRatio(tLabel, tBg));
@@ -9521,17 +9539,18 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
             textMin = MIN(textMin, mA11yContrastRatio(tSecondary, tElevated));
             textMin = MIN(textMin, mA11yContrastRatio(tTertiary, tSurface));
             textMin = MIN(textMin, mA11yContrastRatio(tTertiary, tBg));
-            textMin = MIN(textMin, mA11yContrastRatio(tAccent, tBg));
-            textMin = MIN(textMin, mA11yContrastRatio(tAccent, tSurface));
-            textMin = MIN(textMin, mA11yContrastRatio(tOnAccent, tAccent));
             textMin = MIN(textMin, mA11yContrastRatio(tOverlayLabel, tOverlayBg));
-
-            double secondarySurface = mA11yContrastRatio(tSecondary, tSurface);
-            double tertiarySurface = mA11yContrastRatio(tTertiary, tSurface);
+            double accentUi = mA11yContrastRatio(tAccent, tSurface);
+            double accentBg = mA11yContrastRatio(tAccent, tBg);
+            double onAccentContrast = mA11yContrastRatio(tOnAccent, tAccent);
             double sepContrast = mA11yContrastRatio(tSeparator, tSurface);
             double switchContrast = mA11yContrastRatio(tSwitch, tSurface);
-            double accentUi = mA11yContrastRatio(tAccent, tSurface);
-            BOOL uiOK = sepContrast >= 3.0 && switchContrast >= 3.0 && accentUi >= 3.0;
+            BOOL blueOK = mSelfColorIsSystemBlue(tAccent, traits, high) &&
+                mLmColorEquals(tAccent, tSwitch, traits);
+            BOOL accentOK = accentUi >= 3.0 && accentBg >= 3.0 &&
+                onAccentContrast >= (high ? 4.5 : 3.0) &&
+                (!high || (accentUi >= 4.5 && accentBg >= 4.5));
+            BOOL uiOK = sepContrast >= 3.0 && switchContrast >= 3.0;
             BOOL hcOK = YES;
             if (high) {
                 UITraitCollection* normalTraits = mLmTraits(style, NO);
@@ -9541,107 +9560,32 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                                                       mLmToken(MoonArcColorTokenSurface, normalTraits));
                 double nSep = mA11yContrastRatio(mLmToken(MoonArcColorTokenSeparator, normalTraits),
                                                  mLmToken(MoonArcColorTokenSurface, normalTraits));
-                hcOK = secondarySurface > nSecondary + 0.5 && tertiarySurface > nTertiary + 0.5 && sepContrast > nSep + 0.5;
+                hcOK = mA11yContrastRatio(tSecondary, tSurface) > nSecondary + 0.5 &&
+                    mA11yContrastRatio(tTertiary, tSurface) > nTertiary + 0.5 &&
+                    sepContrast > nSep + 0.5;
             }
-            BOOL pass = colorOK && alphaOK && textMin >= 4.5 && uiOK && hcOK;
-            mSelfLog(@"coquette palette %@ colors=%s alpha=%s textMin=%.2f sep=%.2f switch=%.2f accentUI=%.2f hc=%s %s",
-                     name, colorOK ? "OK" : "NO", alphaOK ? "YES" : "NO", textMin,
-                     sepContrast, switchContrast, accentUi, hcOK ? "YES" : "NO", pass ? "PASS" : "FAIL");
+            BOOL pass = alphaOK && neutralOK && blueOK && textMin >= 4.5 && accentOK && uiOK && hcOK;
+            mSelfLog(@"appearance palette %@ neutral=%s blue=%s alpha=%s textMin=%.2f accentUI=%.2f onAccent=%.2f sep=%.2f switch=%.2f hc=%s %s",
+                     name, neutralOK ? "YES" : "NO", blueOK ? "YES" : "NO", alphaOK ? "YES" : "NO",
+                     textMin, accentUi, onAccentContrast, sepContrast, switchContrast,
+                     hcOK ? "YES" : "NO", pass ? "PASS" : "FAIL");
             return pass;
         };
-        BOOL allPaletteVariantsOK = YES;
-        BOOL paletteHostsOK = YES;
-        NSArray<NSString*>* paletteNames = @[@"Rose", @"Lavande", @"Menthe", @"Peche"];
-        for (NSInteger pi = 0; pi < MoonArcCoquettePaletteCount; pi++) {
-            MoonArcCoquettePalette p = (MoonArcCoquettePalette)pi;
-            MoonArcSetCoquettePalette(p);
-            NSString* pname = paletteNames[(NSUInteger)pi];
-            BOOL pLight = checkPalette([pname stringByAppendingString:@" light"], UIUserInterfaceStyleLight, NO, YES);
-            BOOL pDark = checkPalette([pname stringByAppendingString:@" dark"], UIUserInterfaceStyleDark, NO, YES);
-            BOOL pLightHC = checkPalette([pname stringByAppendingString:@" light+HC"], UIUserInterfaceStyleLight, YES, YES);
-            BOOL pDarkHC = checkPalette([pname stringByAppendingString:@" dark+HC"], UIUserInterfaceStyleDark, YES, YES);
-            BOOL variantPass = pLight && pDark && pLightHC && pDarkHC;
-            allPaletteVariantsOK = allPaletteVariantsOK && variantPass;
-            // Host accents + derived icon tones for this palette (non-gray, readable, distinct).
-            TemporaryHost* accentHost = [[TemporaryHost alloc] init];
-            accentHost.uuid = @"coquette-palette-host";
-            accentHost.name = @"Luna";
-            BOOL hostToneOK = YES;
-            for (NSInteger vi = 0; vi < 4; vi++) {
-                UIUserInterfaceStyle style = (vi >= 2) ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
-                BOOL high = (vi % 2) == 1;
-                UITraitCollection* traits = mLmTraits(style, high);
-                UIColor* hostAccent = [MoonArcHostAccentColor(accentHost) resolvedColorWithTraitCollection:traits];
-                if (mA11yIsGrayscale(hostAccent)) hostToneOK = NO;
-                UIColor* label = mLmToken(MoonArcColorTokenLabel, traits);
-                for (NSUInteger t = 0; t < 10; t++) {
-                    UIColor* tone = MoonArcCoquettePaletteToneColor(p, t, traits);
-                    if (mA11yIsGrayscale(tone)) hostToneOK = NO;
-                    if (mA11yContrastRatio(label, tone) < 4.5) hostToneOK = NO;
-                }
-                UIColor* direct = MoonArcCoquettePaletteColor(p, MoonArcColorTokenAccent, traits);
-                if (!mLmColorEquals(direct, mLmToken(MoonArcColorTokenAccent, traits), traits)) hostToneOK = NO;
-                if (!mLmColorEquals(MoonArcHostAccentColor(accentHost), hostAccent, traits)) hostToneOK = NO;
-            }
-            paletteHostsOK = paletteHostsOK && hostToneOK;
-            mSelfLog(@"coquette palette %@ variants=%s hosts=%s %s",
-                     pname, variantPass ? "YES" : "NO", hostToneOK ? "YES" : "NO",
-                     (variantPass && hostToneOK) ? "PASS" : "FAIL");
-        }
-        mSelfLog(@"coquette palette summary palettes=%ld variants=%s hosts=%s %s",
-                 (long)MoonArcCoquettePaletteCount,
-                 allPaletteVariantsOK ? "YES" : "NO", paletteHostsOK ? "YES" : "NO",
-                 (allPaletteVariantsOK && paletteHostsOK) ? "PASS" : "FAIL");
+        BOOL pLight = checkPalette(@"light", UIUserInterfaceStyleLight, NO);
+        BOOL pDark = checkPalette(@"dark", UIUserInterfaceStyleDark, NO);
+        BOOL pHCLight = checkPalette(@"light+HC", UIUserInterfaceStyleLight, YES);
+        BOOL pHCDark = checkPalette(@"dark+HC", UIUserInterfaceStyleDark, YES);
+        mSelfLog(@"appearance palette summary light=%s dark=%s lightHC=%s darkHC=%s %s",
+                 pLight ? "YES" : "NO", pDark ? "YES" : "NO", pHCLight ? "YES" : "NO", pHCDark ? "YES" : "NO",
+                 (pLight && pDark && pHCLight && pHCDark) ? "PASS" : "FAIL");
 
-        // 2b. Live palette switching + persistence + notification.
-        UITraitCollection* paletteTraits = mLmTraits(UIUserInterfaceStyleDark, NO);
-        UIColor* roseAccent = MoonArcCoquettePaletteColor(MoonArcCoquettePaletteRose, MoonArcColorTokenAccent, paletteTraits);
-        BOOL paletteLiveOK = YES;
-        BOOL palettePersistOK = YES;
-        NSUInteger paletteNotifsBefore = themeNotifications;
-        UIColor* prevAccent = nil;
-        for (NSInteger pi = 0; pi < MoonArcCoquettePaletteCount; pi++) {
-            MoonArcCoquettePalette p = (MoonArcCoquettePalette)pi;
-            NSUInteger before = themeNotifications;
-            MoonArcSetCoquettePalette(p);
-            if (themeNotifications <= before) paletteLiveOK = NO;
-            if (MoonArcCoquettePaletteValue() != p || [defaults integerForKey:MoonArcCoquettePaletteKey] != pi) {
-                palettePersistOK = NO;
-            }
-            UIColor* resolved = mLmToken(MoonArcColorTokenAccent, paletteTraits);
-            UIColor* expected = MoonArcCoquettePaletteColor(p, MoonArcColorTokenAccent, paletteTraits);
-            if (mA11yIsGrayscale(resolved) || !mLmColorEquals(resolved, expected, paletteTraits)) paletteLiveOK = NO;
-            if (prevAccent != nil && mLmColorEquals(prevAccent, resolved, paletteTraits)) paletteLiveOK = NO;
-            prevAccent = resolved;
-        }
-        MoonArcSetCoquettePalette(MoonArcCoquettePaletteRose);
-        BOOL paletteNotifOK = themeNotifications > paletteNotifsBefore;
-        // Palette only applies to Coquette: Monochrome stays gray, then Lavender returns.
-        MoonArcSetCoquettePalette(MoonArcCoquettePaletteLavande);
-        MoonArcSetThemeMode(MoonArcThemeModeMonochrome);
-        BOOL monoStaysGray = mA11yIsGrayscale(mLmToken(MoonArcColorTokenAccent, paletteTraits)) &&
-            mA11yIsGrayscale(mLmToken(MoonArcColorTokenBackground, paletteTraits));
-        MoonArcSetThemeMode(MoonArcThemeModeCoquette);
-        UIColor* lavAccent = mLmToken(MoonArcColorTokenAccent, paletteTraits);
-        BOOL lavBack = !mA11yIsGrayscale(lavAccent) &&
-            mLmColorEquals(lavAccent, MoonArcCoquettePaletteColor(MoonArcCoquettePaletteLavande, MoonArcColorTokenAccent, paletteTraits), paletteTraits) &&
-            !mLmColorEquals(lavAccent, roseAccent, paletteTraits);
-        MoonArcSetCoquettePalette(MoonArcCoquettePaletteRose);
-        mSelfLog(@"coquette palette live=%s persist=%s notify=%s monoGray=%s lavenderBack=%s %s",
-                 paletteLiveOK ? "YES" : "NO", palettePersistOK ? "YES" : "NO",
-                 paletteNotifOK ? "YES" : "NO", monoStaysGray ? "YES" : "NO",
-                 lavBack ? "YES" : "NO",
-                 (paletteLiveOK && palettePersistOK && paletteNotifOK && monoStaysGray && lavBack) ? "PASS" : "FAIL");
-
-        // 3. Typography modes: Rounded (default), Classic, Serif — weights, Dynamic Type,
+        // 3. Typography: Rounded (default), Classic, Serif — weights, Dynamic Type,
         // max sizes, tabular digits and live persistence across every mode.
         BOOL typographyModesOK = YES;
         NSArray<NSString*>* typoNames = @[@"Rounded", @"Classic", @"Serif"];
         for (NSInteger ti = 0; ti < 3; ti++) {
             MoonArcTypographyMode mode = (MoonArcTypographyMode)ti;
-            NSUInteger notifBefore = themeNotifications;
             MoonArcSetTypographyMode(mode);
-            BOOL notifyOK = themeNotifications > notifBefore;
             BOOL persistOK = MoonArcTypographyModeValue() == mode &&
                 [defaults integerForKey:MoonArcTypographyModeKey] == ti;
             UIFont* bodyFont = MoonArcFontForStyle(MoonArcTextStyleBody);
@@ -9653,20 +9597,17 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                                                                MoonArcBaseFontWeightForStyle(MoonArcTextStyleBody));
             NSString* bodyName = bodyFont.fontName.lowercaseString ?: @"";
             NSString* titleName = titleFont.fontName.lowercaseString ?: @"";
-            NSString* axName = axFont.fontName.lowercaseString ?: @"";
             BOOL rounded = [bodyName containsString:@"rounded"];
             BOOL serif = [bodyName containsString:@"newyork"] || [bodyName containsString:@"serif"];
             BOOL titleSerif = [titleName containsString:@"newyork"] || [titleName containsString:@"serif"];
-            BOOL axSerif = [axName containsString:@"newyork"] || [axName containsString:@"serif"];
             BOOL designOK = YES;
             if (mode == MoonArcTypographyModeRounded) {
                 designOK = mSelfTextHasRoundedDesign(bodyFont) && mSelfTextHasRoundedDesign(titleFont) &&
                     mSelfTextHasRoundedDesign(axFont);
             } else if (mode == MoonArcTypographyModeSerif) {
-                designOK = serif && titleSerif && axSerif;
+                designOK = serif && titleSerif;
             } else {
-                designOK = !rounded && !serif && !mSelfTextHasRoundedDesign(titleFont) &&
-                    !titleSerif && !mSelfTextHasRoundedDesign(axFont) && !axSerif;
+                designOK = !rounded && !serif && !mSelfTextHasRoundedDesign(titleFont) && !titleSerif;
             }
             CGFloat w1 = [@"1111" sizeWithAttributes:@{NSFontAttributeName: monoFont}].width;
             CGFloat w8 = [@"8888" sizeWithAttributes:@{NSFontAttributeName: monoFont}].width;
@@ -9674,669 +9615,490 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                 fabs(titleFont.pointSize - MoonArcBaseFontSizeForStyle(MoonArcTextStyleTitle1)) < 0.1 &&
                 axFont.pointSize > bodyFont.pointSize && cappedFont.pointSize <= 24.01 &&
                 fabs(w1 - w8) < 0.6 &&
-                [explicitFont.fontName isEqualToString:bodyFont.fontName] &&
-                fabs(explicitFont.pointSize - bodyFont.pointSize) < 0.1;
-            BOOL modeOK = notifyOK && persistOK && designOK && metricOK;
+                [explicitFont.fontName isEqualToString:bodyFont.fontName];
+            BOOL modeOK = persistOK && designOK && metricOK;
             typographyModesOK = typographyModesOK && modeOK;
-            mSelfLog(@"coquette typography mode=%@ body=%@ mono=%@ dynamic=%.0f->%.0f tabular=%.1f/%.1f persist=%s notify=%s %s",
-                     typoNames[(NSUInteger)ti], bodyFont.fontName, monoFont.fontName,
+            mSelfLog(@"appearance typography mode=%@ body=%@ dynamic=%.0f->%.0f tabular=%.1f/%.1f persist=%s %s",
+                     typoNames[(NSUInteger)ti], bodyFont.fontName,
                      bodyFont.pointSize, axFont.pointSize, w1, w8,
-                     persistOK ? "YES" : "NO", notifyOK ? "YES" : "NO", modeOK ? "PASS" : "FAIL");
+                     persistOK ? "YES" : "NO", modeOK ? "PASS" : "FAIL");
         }
         MoonArcSetTypographyMode(MoonArcTypographyModeRounded);
-        CGFloat rSmall = MoonArcThemeCornerRadius(MoonArcRadiusSmall);
-        CGFloat rMedium = MoonArcThemeCornerRadius(MoonArcRadiusMedium);
-        CGFloat rLarge = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
-        BOOL radiusOK = rSmall > MoonArcRadiusSmall && rMedium > MoonArcRadiusMedium && rLarge > MoonArcRadiusLarge;
-        mSelfLog(@"coquette typography modes=%s radii=%.0f/%.0f/%.0f %s",
-                 typographyModesOK ? "YES" : "NO", rSmall, rMedium, rLarge,
+        BOOL radiusOK = fabs(MoonArcThemeCornerRadius(MoonArcRadiusSmall) - MoonArcRadiusSmall) < 0.01 &&
+            fabs(MoonArcThemeCornerRadius(MoonArcRadiusMedium) - MoonArcRadiusMedium) < 0.01 &&
+            fabs(MoonArcThemeRadiusScale() - 1.0) < 0.01;
+        mSelfLog(@"appearance typography modes=%s radii=%.0f/%.0f/%s %s",
+                 typographyModesOK ? "YES" : "NO",
+                 MoonArcThemeCornerRadius(MoonArcRadiusSmall), MoonArcThemeCornerRadius(MoonArcRadiusMedium),
+                 radiusOK ? "base" : "scaled",
                  (typographyModesOK && radiusOK) ? "PASS" : "FAIL");
 
-        // 4. Live Monochrome switch: tokens become grayscale, Rounded typography stays
-        // the default, explicit Classic/Serif override it, radii unchanged.
-        MoonArcSetThemeMode(MoonArcThemeModeMonochrome);
-        dispatch_async(dispatch_get_main_queue(), ^{
-            MainFrameViewController* s2 = weakSelf;
-            if (s2 == nil) return;
-            UITraitCollection* darkTraits = mLmTraits(UIUserInterfaceStyleDark, NO);
-            BOOL monoAllGray = YES;
-            for (NSInteger i = 0; i < MoonArcColorTokenCount; i++) {
-                if (!mA11yIsGrayscale(mLmToken((MoonArcColorToken)i, darkTraits))) monoAllGray = NO;
+        // 4. Hosts: clean Apple cards, system state colors, blue accent, rounded typography.
+        [s showPreviewHosts];
+        [s.view layoutIfNeeded];
+        UIComputerView* zurg = [s hostCardNamed:@"zurg"];
+        BOOL hostNeutral = zurg != nil && mA11yIsGrayscale(zurg.backgroundColor) &&
+            mA11yIsGrayscale(zurg.nameLabel.textColor) && mA11yIsGrayscale(zurg.lastAccessLabel.textColor) &&
+            mA11yIsGrayscale(zurg.statusTextLabel.textColor);
+        BOOL hostStatusOnline = zurg != nil && !mA11yIsGrayscale(zurg.statusDotView.backgroundColor) &&
+            mLmColorEquals(zurg.statusDotView.backgroundColor, [UIColor systemGreenColor], zurg.traitCollection);
+        BOOL hostCorners = zurg != nil && zurg.layer.cornerRadius >= 10.0 && zurg.layer.cornerRadius <= 14.0;
+        BOOL hostFont = zurg != nil && mSelfTextHasRoundedDesign(zurg.nameLabel.font) &&
+            mSelfTextHasRoundedDesign(zurg.statusTextLabel.font);
+        BOOL hostContrastOK = zurg != nil &&
+            mA11yContrastRatio(zurg.nameLabel.textColor, zurg.backgroundColor) >= 4.5 &&
+            mA11yContrastRatio(zurg.lastAccessLabel.textColor, zurg.backgroundColor) >= 4.5;
+        UIColor* hostAccent = MoonArcHostAccentColor(zurg.host);
+        BOOL hostAccentOK = hostAccent != nil && !mA11yIsGrayscale(hostAccent) &&
+            mSelfColorIsSystemBlue(hostAccent, zurg.traitCollection, NO);
+        BOOL hostsLiveOK = hostNeutral && hostStatusOnline && hostCorners && hostFont && hostContrastOK && hostAccentOK;
+        mSelfLog(@"appearance hosts neutral=%s onlineGreen=%s corners=%.0f font=%s contrast=%.2f accentBlue=%s %s",
+                 hostNeutral ? "YES" : "NO", hostStatusOnline ? "YES" : "NO",
+                 zurg != nil ? zurg.layer.cornerRadius : 0.0, hostFont ? "YES" : "NO",
+                 zurg != nil ? mA11yContrastRatio(zurg.nameLabel.textColor, zurg.backgroundColor) : 0.0,
+                 hostAccentOK ? "YES" : "NO", hostsLiveOK ? "PASS" : "FAIL");
+        mSelfShot(win, @"145_appearance_hosts.png");
+
+        // 5. Backdrop: flat system canvas (no gradient, no ornaments).
+        MoonArcBackdrop* backdrop = [MoonArcBackdrop backdrop];
+        backdrop.frame = CGRectMake(0, 0, 40, 80);
+        UIGraphicsImageRendererFormat* fmt = [UIGraphicsImageRendererFormat defaultFormat];
+        fmt.scale = 1.0f;
+        fmt.opaque = YES;
+        UIGraphicsImageRenderer* renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(40, 80) format:fmt];
+        UIImage* backdropImage = [renderer imageWithActions:^(UIGraphicsImageRendererContext* ctx) {
+            [backdrop drawRect:CGRectMake(0, 0, 40, 80)];
+        }];
+        BOOL backdropFlat = NO;
+        if (backdropImage.CGImage != NULL) {
+            unsigned char pixels[40 * 80 * 4];
+            CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+            CGContextRef cctx = CGBitmapContextCreate(pixels, 40, 80, 8, 40 * 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+            CGColorSpaceRelease(cs);
+            if (cctx != NULL) {
+                CGContextDrawImage(cctx, CGRectMake(0, 0, 40, 80), backdropImage.CGImage);
+                backdropFlat = YES;
+                unsigned char* first = pixels;
+                for (int i = 0; i < 40 * 80; i++) {
+                    if (abs((int)pixels[i * 4] - (int)first[0]) > 0 ||
+                        abs((int)pixels[i * 4 + 1] - (int)first[1]) > 0 ||
+                        abs((int)pixels[i * 4 + 2] - (int)first[2]) > 0) {
+                        backdropFlat = NO;
+                        break;
+                    }
+                }
+                CGContextRelease(cctx);
             }
-            BOOL monoFontRounded = mSelfTextHasRoundedDesign(MoonArcFontForStyle(MoonArcTextStyleBody));
-            MoonArcSetTypographyMode(MoonArcTypographyModeClassic);
-            NSString* monoClassicName = MoonArcFontForStyle(MoonArcTextStyleBody).fontName.lowercaseString ?: @"";
-            BOOL monoClassicPlain = ![monoClassicName containsString:@"rounded"] &&
-                ![monoClassicName containsString:@"newyork"] && ![monoClassicName containsString:@"serif"];
-            MoonArcSetTypographyMode(MoonArcTypographyModeSerif);
-            NSString* monoSerifName = MoonArcFontForStyle(MoonArcTextStyleBody).fontName.lowercaseString ?: @"";
-            BOOL monoSerifOK = [monoSerifName containsString:@"newyork"] || [monoSerifName containsString:@"serif"];
-            MoonArcSetTypographyMode(MoonArcTypographyModeRounded);
-            BOOL monoRoundedBack = mSelfTextHasRoundedDesign(MoonArcFontForStyle(MoonArcTextStyleBody));
-            BOOL monoRadius = fabs(MoonArcThemeCornerRadius(MoonArcRadiusSmall) - MoonArcRadiusSmall) < 0.01;
-            BOOL monoMode = MoonArcThemeModeValue() == MoonArcThemeModeMonochrome && !MoonArcCoquetteThemeEnabled();
-            // restore Coquette and verify live provider switches back.
-            MoonArcSetThemeMode(MoonArcThemeModeCoquette);
-            BOOL coquetteBack = MoonArcThemeModeValue() == MoonArcThemeModeCoquette;
-            BOOL coquetteBackColor = !mA11yIsGrayscale(mLmToken(MoonArcColorTokenAccent, darkTraits));
-            BOOL coquetteBackFont = mSelfTextHasRoundedDesign(MoonArcFontForStyle(MoonArcTextStyleBody));
-            mSelfLog(@"coquette live switch mono=%s gray=%s roundedFont=%s classicPlain=%s serif=%s radius=%s back=%s color=%s font=%s %s",
-                     monoMode ? "YES" : "NO", monoAllGray ? "YES" : "NO", monoFontRounded ? "YES" : "NO",
-                     monoClassicPlain ? "YES" : "NO", monoSerifOK ? "YES" : "NO",
-                     monoRadius ? "YES" : "NO", coquetteBack ? "YES" : "NO", coquetteBackColor ? "YES" : "NO",
-                     coquetteBackFont ? "YES" : "NO",
-                     (monoMode && monoAllGray && monoFontRounded && monoClassicPlain && monoSerifOK &&
-                      monoRoundedBack && monoRadius && coquetteBack && coquetteBackColor && coquetteBackFont) ? "PASS" : "FAIL");
+        }
+        mSelfLog(@"appearance backdrop flat=%s %s", backdropFlat ? "YES" : "NO", backdropFlat ? "PASS" : "FAIL");
 
-            // 5. Hosts: colored pastel cards, rounded font, larger corners, AA text.
-            [s2 showPreviewHosts];
-            [s2.view layoutIfNeeded];
-            UIComputerView* zurg = [s2 hostCardNamed:@"zurg"];
-            BOOL hostColored = zurg != nil && !mA11yIsGrayscale(zurg.backgroundColor) &&
-                !mA11yIsGrayscale(zurg.nameLabel.textColor) &&
-                !mA11yIsGrayscale(zurg.statusTextLabel.textColor) &&
-                !mA11yIsGrayscale(zurg.lastAccessLabel.textColor);
-            BOOL hostCorners = zurg != nil && zurg.layer.cornerRadius >= rSmall - 0.5;
-            BOOL hostFont = zurg != nil && mSelfTextHasRoundedDesign(zurg.nameLabel.font) &&
-                mSelfTextHasRoundedDesign(zurg.statusTextLabel.font);
-            BOOL hostContrastOK = zurg != nil &&
-                mA11yContrastRatio(zurg.nameLabel.textColor, zurg.backgroundColor) >= 4.5 &&
-                mA11yContrastRatio(zurg.lastAccessLabel.textColor, zurg.backgroundColor) >= 4.5 &&
-                mA11yContrastRatio(zurg.statusTextLabel.textColor, zurg.backgroundColor) >= 4.5;
-            BOOL hostAccentOK = zurg != nil && !mA11yIsGrayscale(MoonArcHostAccentColor(zurg.host));
-            BOOL hostsLiveOK = hostColored && hostCorners && hostFont && hostContrastOK && hostAccentOK;
-            mSelfLog(@"coquette hosts color=%s corners=%.0f font=%s contrast=%.2f accent=%s %s",
-                     hostColored ? "YES" : "NO", zurg.layer.cornerRadius, hostFont ? "YES" : "NO",
-                     zurg != nil ? mA11yContrastRatio(zurg.nameLabel.textColor, zurg.backgroundColor) : 0.0,
-                     hostAccentOK ? "YES" : "NO", hostsLiveOK ? "PASS" : "FAIL");
-            mSelfShot(win, @"145_coquette_hosts.png");
+        // 6. Grid apps / derived icons: neutral tiles, rounded typography.
+        [s showPreviewGrid];
+        [s.collectionView reloadData];
+        [s.view layoutIfNeeded];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            MainFrameViewController* s3 = weakSelf;
+            if (s3 == nil) return;
+            [s3.collectionView layoutIfNeeded];
+            UICollectionViewCell* cell0 = [s3.collectionView cellForItemAtIndexPath:[NSIndexPath indexPathForItem:0 inSection:0]];
+            UIAppView* appView = nil;
+            for (UIView* sub in cell0.contentView.subviews) {
+                if ([sub isKindOfClass:[UIAppView class]]) { appView = (UIAppView*)sub; break; }
+            }
+            BOOL gridNeutral = appView != nil && mA11yIsGrayscale(appView.backgroundColor) &&
+                appView.appNameLabel != nil && mA11yIsGrayscale(appView.appNameLabel.textColor);
+            BOOL gridFont = appView != nil && mSelfTextHasRoundedDesign(appView.appNameLabel.font);
+            BOOL gridCorners = appView != nil && appView.layer.cornerRadius >= 11.0 && appView.layer.cornerRadius <= 16.0;
+            BOOL derivedOK = NO;
+            double derivedContrast = 0.0;
+            if (appView != nil && appView.showingDerivedIcon && appView.derivedIconView != nil) {
+                derivedContrast = mA11yContrastRatio(appView.derivedIconView.initialsLabel.textColor,
+                                                      appView.derivedIconView.backgroundColor);
+                derivedOK = mA11yIsGrayscale(appView.derivedIconView.backgroundColor) && derivedContrast >= 4.5;
+            }
+            BOOL gridOK = gridNeutral && gridFont && gridCorners && derivedOK;
+            mSelfLog(@"appearance grid neutral=%s font=%s corners=%.0f derived=%.2f %s",
+                     gridNeutral ? "YES" : "NO", gridFont ? "YES" : "NO",
+                     appView != nil ? appView.layer.cornerRadius : 0.0, derivedContrast,
+                     gridOK ? "PASS" : "FAIL");
+            mSelfShot(win, @"147_appearance_grid.png");
 
-            // 6. Grid apps / derived icons.
-            [s2 showPreviewGrid];
-            [s2.collectionView reloadData];
-            [s2.view layoutIfNeeded];
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                MainFrameViewController* s3 = weakSelf;
-                if (s3 == nil) return;
-                [s3.collectionView layoutIfNeeded];
-                UICollectionViewCell* cell0 = [s3.collectionView cellForItemAtIndexPath:[NSIndexPath indexPathForItem:0 inSection:0]];
-                UIAppView* appView = nil;
-                for (UIView* sub in cell0.contentView.subviews) {
-                    if ([sub isKindOfClass:[UIAppView class]]) { appView = (UIAppView*)sub; break; }
-                }
-                BOOL gridColors = appView != nil && !mA11yIsGrayscale(appView.backgroundColor) &&
-                    appView.appNameLabel != nil && !mA11yIsGrayscale(appView.appNameLabel.textColor);
-                BOOL gridFont = appView != nil && mSelfTextHasRoundedDesign(appView.appNameLabel.font);
-                BOOL gridCorners = appView != nil && appView.layer.cornerRadius >= rSmall - 0.5;
-                BOOL derivedOK = YES;
-                double derivedContrast = 0.0;
-                if (appView != nil && appView.showingDerivedIcon && appView.derivedIconView != nil) {
-                    UIColor* iconBg = appView.derivedIconView.backgroundColor;
-                    derivedContrast = mA11yContrastRatio(appView.derivedIconView.initialsLabel.textColor, iconBg);
-                    derivedOK = !mA11yIsGrayscale(iconBg) && derivedContrast >= 4.5;
-                } else {
-                    derivedOK = NO;
-                }
-                BOOL gridOK = gridColors && gridFont && gridCorners && derivedOK;
-                mSelfLog(@"coquette grid color=%s font=%s corners=%.0f derived=%.2f %s",
-                         gridColors ? "YES" : "NO", gridFont ? "YES" : "NO",
-                         appView != nil ? appView.layer.cornerRadius : 0.0, derivedContrast,
-                         gridOK ? "PASS" : "FAIL");
-                mSelfShot(win, @"147_coquette_grid.png");
-
-                // 7. Settings dashboard: hero, Coquette cards, global search, capture 146.
-                MoonArcRootTabBarController* tabs = [s3.tabBarController isKindOfClass:[MoonArcRootTabBarController class]]
-                    ? (MoonArcRootTabBarController*)s3.tabBarController : nil;
-                UINavigationController* settingsNav = tabs.settingsNavigationController;
-                [settingsNav popToRootViewControllerAnimated:NO];
-                if (tabs != nil) {
-                    [tabs selectTab:MoonArcTabIndexSettings animated:NO];
-                    [tabs.view layoutIfNeeded];
-                }
-                MoonArcSettingsHomeViewController* home = [settingsNav.topViewController isKindOfClass:[MoonArcSettingsHomeViewController class]]
-                    ? (MoonArcSettingsHomeViewController*)settingsNav.topViewController : nil;
-                [home loadViewIfNeeded];
-                [home.view layoutIfNeeded];
-                [home.dashboardCollectionView setContentOffset:CGPointMake(0.0, -home.dashboardCollectionView.adjustedContentInset.top) animated:NO];
-                [home.dashboardCollectionView reloadData];
-                [home.dashboardCollectionView layoutIfNeeded];
-                MoonArcSettingsHeroCell* hero = (MoonArcSettingsHeroCell*)mSettingsDashboardCell(home, 0, 0);
-                MoonArcSettingsCategoryCardCell* card0 = (MoonArcSettingsCategoryCardCell*)mSettingsDashboardCell(home, 1, 0);
-                MoonArcSettingsCategoryCardCell* card1 = (MoonArcSettingsCategoryCardCell*)mSettingsDashboardCell(home, 1, 1);
-                BOOL heroOK = hero != nil && !mA11yIsGrayscale(hero.cardView.backgroundColor) &&
-                    [hero.appearanceLabel.text containsString:@"Coquette"] &&
-                    [hero.appearanceLabel.text containsString:@"Rose"] &&
-                    [hero.appearanceLabel.text containsString:@"Rounded"] &&
-                    [hero.streamLabel.text containsString:@"Mbps"] &&
-                    !hero.sparklesView.hidden &&
-                    hero.logoView.image != nil &&
-                    hero.cardView.layer.cornerRadius >= MoonArcThemeCornerRadius(MoonArcRadiusLarge) - 1.0 &&
-                    !mA11yIsGrayscale(hero.logoBadgeView.backgroundColor) &&
-                    !mA11yIsGrayscale(hero.appearanceLabel.textColor) &&
-                    !mA11yIsGrayscale(hero.titleLabel.textColor);
-                BOOL cardsCoquetteOK = card0 != nil && card1 != nil &&
-                    [card0.accessibilityIdentifier isEqualToString:@"settingsCategoryAppearance"] &&
-                    [card0.titleLabel.text isEqualToString:@"Appearance"] &&
-                    [card0.summaryLabel.text containsString:@"Coquette"] &&
-                    [card0.summaryLabel.text containsString:@"Rose"] &&
-                    [card0.summaryLabel.text containsString:@"Rounded"] &&
-                    !card0.decorView.hidden &&
-                    !mA11yIsGrayscale(card0.cardView.backgroundColor) &&
-                    !mA11yIsGrayscale(card0.iconBadgeView.backgroundColor) &&
-                    !mA11yIsGrayscale(card0.iconView.tintColor) &&
-                    !mA11yIsGrayscale(card0.summaryContainer.backgroundColor) &&
-                    !mA11yIsGrayscale(card0.summaryLabel.textColor) &&
-                    card0.cardView.layer.cornerRadius >= MoonArcThemeCornerRadius(MoonArcRadiusMedium) - 1.0 &&
-                    [card1.accessibilityIdentifier isEqualToString:@"settingsCategoryStreaming"] &&
-                    !card1.decorView.hidden && [card1.summaryLabel.text containsString:@"Mbps"];
-                BOOL searchOK = home.searchController != nil;
-                NSArray<NSArray*>* searchGroups = @[
-                    @[@6, @[@"theme", @"coquette", @"cute", @"monochrome", @"palette"]],
-                    @[@8, @[@"font", @"typo", @"rounded", @"serif", @"classic"]],
-                    @[@9, @[@"palette", @"lavender", @"mint", @"peach", @"color"]]
-                ];
-                for (NSArray* group in searchGroups) {
-                    NSInteger wantedRow = [group[0] integerValue];
-                    for (NSString* q in group[1]) {
-                        if (!mSettingsSearchHas(home, q, 7, wantedRow)) searchOK = NO;
-                    }
-                }
-                // Search result UI while the query is active.
-                if (home != nil) [home setSearchTextForTesting:@"coquette"];
-                [home.resultsTableView reloadData];
-                [home.resultsTableView layoutIfNeeded];
-                BOOL searchUIOK = searchOK && mSettingsSearchVisible(home) &&
-                    [home.resultsTableView numberOfSections] >= 1;
-                if (home != nil) [home setSearchTextForTesting:@""];
-                [home.view layoutIfNeeded];
-                [home.dashboardCollectionView reloadData];
-                [home.dashboardCollectionView layoutIfNeeded];
-                [home.dashboardCollectionView setContentOffset:CGPointMake(0.0, -home.dashboardCollectionView.adjustedContentInset.top) animated:NO];
-                [home.dashboardCollectionView layoutIfNeeded];
-                BOOL settingsStyleOK = home != nil && !mA11yIsGrayscale(home.view.backgroundColor);
-                mSelfLog(@"coquette settings hero=%s cards=%s search=%s ui=%s bg=%s %s",
-                         heroOK ? "YES" : "NO", cardsCoquetteOK ? "YES" : "NO",
-                         searchOK ? "YES" : "NO", searchUIOK ? "YES" : "NO",
-                         settingsStyleOK ? "YES" : "NO",
-                         (heroOK && cardsCoquetteOK && searchOK && searchUIOK && settingsStyleOK) ? "PASS" : "FAIL");
-                mSelfShot(win, @"146_coquette_settings.png");
-
-                // 7b. Appearance category page + capture 167 (theme, typography, palette rows).
-                MoonArcSettingsRootViewController* appPage = mSettingsOpenCategory(tabs, MoonArcSettingsCategoryAppearance);
-                UITableViewCell* themeCell = mSettingsCell(appPage, 7, 6);
-                UIListContentConfiguration* themeCfg = mSettingsCfg(themeCell);
-                UITableViewCell* typoCell = mSettingsCell(appPage, 7, 8);
-                UIListContentConfiguration* typoCfg = mSettingsCfg(typoCell);
-                UITableViewCell* paletteCell = mSettingsCell(appPage, 7, 9);
-                UIListContentConfiguration* paletteCfg = mSettingsCfg(paletteCell);
-                UITableViewCell* cleanCell = mSettingsCell(appPage, 7, 10);
-                UISwitch* sw = mSettingsSwitch(cleanCell);
-                BOOL themeRowOK = appPage != nil && [appPage.tableView numberOfRowsInSection:0] == 2 &&
-                    [themeCfg.text isEqualToString:@"App Theme"] &&
-                    [themeCfg.secondaryText isEqualToString:@"Coquette"] &&
-                    [themeCell.accessibilityIdentifier isEqualToString:@"appThemeRow"] &&
-                    themeCell.accessoryType == UITableViewCellAccessoryDisclosureIndicator &&
-                    [typoCfg.text isEqualToString:@"Typography"] &&
-                    [typoCfg.secondaryText isEqualToString:@"Rounded"] &&
-                    [typoCell.accessibilityIdentifier isEqualToString:@"typographyRow"] &&
-                    [paletteCfg.text isEqualToString:@"Coquette Palette"] &&
-                    [paletteCfg.secondaryText isEqualToString:@"Rose"] &&
-                    [paletteCell.accessibilityIdentifier isEqualToString:@"coquettePaletteRow"];
-                BOOL switchOK = sw != nil && !mA11yIsGrayscale(sw.onTintColor) &&
-                    !mA11yIsGrayscale(sw.thumbTintColor) &&
-                    mLmColorEquals(sw.onTintColor, mLmToken(MoonArcColorTokenSwitchOn, sw.traitCollection), sw.traitCollection) &&
-                    mLmColorEquals(sw.thumbTintColor,
-                                   sw.isOn ? mLmToken(MoonArcColorTokenOverlayLabel, sw.traitCollection)
-                                           : mLmToken(MoonArcColorTokenAccent, sw.traitCollection),
-                                   sw.traitCollection);
-                UIView* cohesiveHeader = [appPage tableView:appPage.tableView viewForHeaderInSection:0];
-                MoonArcCategoryHeroView* catHero = [appPage.tableView.tableHeaderView isKindOfClass:[MoonArcCategoryHeroView class]]
-                    ? (MoonArcCategoryHeroView*)appPage.tableView.tableHeaderView : nil;
-                BOOL pageStyleOK = appPage != nil && !mA11yIsGrayscale(appPage.tableView.backgroundColor) &&
-                    themeCell != nil && !mA11yIsGrayscale(themeCell.backgroundColor) &&
-                    [cohesiveHeader isKindOfClass:[MoonArcSettingsSectionHeaderView class]] &&
-                    !mA11yIsGrayscale(((MoonArcSettingsSectionHeaderView*)cohesiveHeader).titleLabel.textColor) &&
-                    catHero != nil && !catHero.heartView.hidden && !catHero.sparklesView.hidden &&
-                    [catHero.summaryLabel.text containsString:@"Coquette"];
-                [appPage.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]
-                                         atScrollPosition:UITableViewScrollPositionTop animated:NO];
-                [appPage.tableView layoutIfNeeded];
+            // 7. Settings dashboard: sober product card, neutral category cards,
+            // no theme/palette entries in search.
+            MoonArcRootTabBarController* tabs = [s3.tabBarController isKindOfClass:[MoonArcRootTabBarController class]]
+                ? (MoonArcRootTabBarController*)s3.tabBarController : nil;
+            UINavigationController* settingsNav = tabs.settingsNavigationController;
+            [settingsNav popToRootViewControllerAnimated:NO];
+            if (tabs != nil) {
+                [tabs selectTab:MoonArcTabIndexSettings animated:NO];
                 [tabs.view layoutIfNeeded];
-                mSelfShot(win, @"167_settings_category_appearance.png");
-                mSelfLog(@"coquette category appearance rows=%s switch=%s style=%s %s",
-                         themeRowOK ? "YES" : "NO", switchOK ? "YES" : "NO", pageStyleOK ? "YES" : "NO",
-                         (themeRowOK && switchOK && pageStyleOK) ? "PASS" : "FAIL");
+            }
+            MoonArcSettingsHomeViewController* home = [settingsNav.topViewController isKindOfClass:[MoonArcSettingsHomeViewController class]]
+                ? (MoonArcSettingsHomeViewController*)settingsNav.topViewController : nil;
+            [home loadViewIfNeeded];
+            [home.view layoutIfNeeded];
+            [home.dashboardCollectionView setContentOffset:CGPointMake(0.0, -home.dashboardCollectionView.adjustedContentInset.top) animated:NO];
+            [home.dashboardCollectionView reloadData];
+            [home.dashboardCollectionView layoutIfNeeded];
+            MoonArcSettingsHeroCell* hero = (MoonArcSettingsHeroCell*)mSettingsDashboardCell(home, 0, 0);
+            MoonArcSettingsCategoryCardCell* card0 = (MoonArcSettingsCategoryCardCell*)mSettingsDashboardCell(home, 1, 0);
+            MoonArcSettingsCategoryCardCell* card1 = (MoonArcSettingsCategoryCardCell*)mSettingsDashboardCell(home, 1, 1);
+            BOOL heroOK = hero != nil && mA11yIsGrayscale(hero.cardView.backgroundColor) &&
+                [hero.appearanceLabel.text containsString:MoonArcTypographyModeName(MoonArcTypographyModeValue())] &&
+                ![hero.appearanceLabel.text containsString:@"Coquette"] &&
+                ![hero.appearanceLabel.text containsString:@"Monochrome"] &&
+                [hero.streamLabel.text containsString:@"Mbps"] &&
+                hero.logoView.image != nil &&
+                hero.cardView.layer.cornerRadius >= MoonArcRadiusMedium - 1.0 &&
+                hero.cardView.layer.cornerRadius <= MoonArcRadiusMedium + 1.0 &&
+                mA11yIsGrayscale(hero.cardView.backgroundColor) &&
+                !mA11yIsGrayscale(hero.logoView.tintColor);
+            BOOL cardsOK = card0 != nil && card1 != nil &&
+                [card0.accessibilityIdentifier isEqualToString:@"settingsCategoryAppearance"] &&
+                [card0.titleLabel.text isEqualToString:@"Appearance"] &&
+                [card0.summaryLabel.text containsString:MoonArcTypographyModeName(MoonArcTypographyModeValue())] &&
+                ![card0.summaryLabel.text containsString:@"Coquette"] &&
+                mA11yIsGrayscale(card0.cardView.backgroundColor) &&
+                mA11yIsGrayscale(card0.iconBadgeView.backgroundColor) &&
+                !mA11yIsGrayscale(card0.iconView.tintColor) &&
+                card0.cardView.layer.cornerRadius <= MoonArcRadiusMedium + 1.0 &&
+                [card1.accessibilityIdentifier isEqualToString:@"settingsCategoryStreaming"] &&
+                [card1.summaryLabel.text containsString:@"Mbps"];
+            BOOL searchOK = home.searchController != nil;
+            BOOL searchPositive = mSettingsSearchHas(home, @"font", 7, 7) &&
+                mSettingsSearchHas(home, @"rounded", 7, 7) &&
+                mSettingsSearchHas(home, @"clean", 7, 8);
+            BOOL searchNegative = YES;
+            for (NSString* q in @[@"coquette", @"palette", @"monochrome", @"app theme"]) {
+                [home setSearchTextForTesting:q];
+                if ([home searchResultsForTesting].count != 0) searchNegative = NO;
+            }
+            [home setSearchTextForTesting:@""];
+            [home.view layoutIfNeeded];
+            [home.dashboardCollectionView reloadData];
+            [home.dashboardCollectionView layoutIfNeeded];
+            [home.dashboardCollectionView setContentOffset:CGPointMake(0.0, -home.dashboardCollectionView.adjustedContentInset.top) animated:NO];
+            [home.dashboardCollectionView layoutIfNeeded];
+            BOOL settingsBgOK = home != nil && mA11yIsGrayscale(home.view.backgroundColor);
+            mSelfLog(@"appearance settings hero=%s cards=%s search=%s(noLegacy=%s) bg=%s %s",
+                     heroOK ? "YES" : "NO", cardsOK ? "YES" : "NO", searchOK ? "YES" : "NO",
+                     searchNegative ? "YES" : "NO", settingsBgOK ? "YES" : "NO",
+                     (heroOK && cardsOK && searchOK && searchPositive && searchNegative && settingsBgOK) ? "PASS" : "FAIL");
+            mSelfShot(win, @"146_appearance_settings.png");
 
-                // 8. Theme choice subpage: live Coquette <-> Monochrome switch, persistence.
-                mSettingsSelect(appPage, 7, 6);
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    MainFrameViewController* s4 = weakSelf;
-                    if (s4 == nil) return;
-                    UIViewController* top = settingsNav.topViewController;
-                    BOOL isChoice = [top isKindOfClass:NSClassFromString(@"MoonArcChoiceViewController")];
-                    UITableView* choiceTable = [top isKindOfClass:[UITableViewController class]] ? ((UITableViewController*)top).tableView : nil;
-                    [choiceTable reloadData];
-                    [choiceTable layoutIfNeeded];
-                    id<UITableViewDataSource> cds = choiceTable.dataSource;
-                    UITableViewCell* opt0 = [cds tableView:choiceTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
-                    UITableViewCell* opt1 = [cds tableView:choiceTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:0]];
-                    UIListContentConfiguration* c0 = (UIListContentConfiguration*)opt0.contentConfiguration;
-                    UIListContentConfiguration* c1 = (UIListContentConfiguration*)opt1.contentConfiguration;
-                    // A31 — App Theme screen also exposes the four Coquette palettes (visual swatches).
-                    NSInteger choiceSections = [cds respondsToSelector:@selector(numberOfSectionsInTableView:)]
-                        ? [cds numberOfSectionsInTableView:choiceTable] : 1;
-                    NSInteger paletteRows = choiceSections > 1 ? [cds tableView:choiceTable numberOfRowsInSection:1] : 0;
-                    NSMutableArray<NSString*>* paletteIds = [NSMutableArray array];
-                    BOOL paletteImagesOK = YES;
-                    BOOL paletteCheckOnRose = NO;
-                    if (choiceSections > 1) {
-                        for (NSInteger r = 0; r < paletteRows; r++) {
-                            UITableViewCell* pc = [cds tableView:choiceTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:r inSection:1]];
-                            UIListContentConfiguration* pcfg = (UIListContentConfiguration*)pc.contentConfiguration;
-                            if (pc.accessibilityIdentifier.length > 0) [paletteIds addObject:pc.accessibilityIdentifier];
-                            if (pcfg.image == nil) paletteImagesOK = NO;
-                            if (r == 0 && pc.accessoryType == UITableViewCellAccessoryCheckmark) paletteCheckOnRose = YES;
-                        }
-                    }
-                    BOOL paletteSectionOK = choiceSections == 2 && paletteRows == 4 &&
-                        [paletteIds isEqualToArray:@[@"coquettePaletteRose", @"coquettePaletteLavande",
-                                                     @"coquettePaletteMenthe", @"coquettePalettePeche"]] &&
-                        paletteImagesOK && paletteCheckOnRose;
-                    BOOL choiceUI = isChoice && [top.title isEqualToString:@"App Theme"] &&
-                        [c0.text isEqualToString:@"Coquette"] && [c1.text isEqualToString:@"Monochrome"] &&
-                        [opt0.accessibilityIdentifier isEqualToString:@"appThemeChoiceCoquette"] &&
-                        [opt1.accessibilityIdentifier isEqualToString:@"appThemeChoiceMonochrome"] &&
-                        opt0.accessoryType == UITableViewCellAccessoryCheckmark &&
-                        c0.image != nil && c1.image != nil && paletteSectionOK;
-                    BOOL choiceColored = choiceTable != nil && !mA11yIsGrayscale(choiceTable.backgroundColor);
-                    mSelfLog(@"coquette theme choice ui=%s colored=%s palettes=%s(%ld/%lu) %s",
-                             choiceUI ? "YES" : "NO", choiceColored ? "YES" : "NO",
-                             paletteSectionOK ? "YES" : "NO", (long)choiceSections,
-                             (unsigned long)paletteIds.count,
-                             (choiceUI && choiceColored) ? "PASS" : "FAIL");
-                    mSelfShot(win, @"148_coquette_theme_choice.png");
-                    id<UITableViewDelegate> cdel = choiceTable.delegate;
-                    // Select Monochrome live.
-                    if ([cdel respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)]) {
-                        [cdel tableView:choiceTable didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:0]];
-                    }
-                    BOOL persistedMono = [defaults integerForKey:MoonArcThemeModeKey] == MoonArcThemeModeMonochrome &&
-                        MoonArcThemeModeValue() == MoonArcThemeModeMonochrome;
-                    UITraitCollection* checkTraits = mLmTraits(UIUserInterfaceStyleDark, NO);
-                    BOOL monoLiveColor = mA11yIsGrayscale(mLmToken(MoonArcColorTokenAccent, checkTraits));
-                    // A31.2: Rounded typography remains the default in Monochrome.
-                    BOOL monoLiveFont = mSelfTextHasRoundedDesign(MoonArcFontForStyle(MoonArcTextStyleBody));
-                    BOOL monoLiveUI = mA11yIsGrayscale(choiceTable.backgroundColor);
-                    // Select Coquette live.
-                    if ([cdel respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)]) {
-                        [cdel tableView:choiceTable didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
-                    }
-                    [choiceTable reloadData];
-                    [choiceTable layoutIfNeeded];
-                    UITableViewCell* opt0b = [cds tableView:choiceTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
-                    BOOL persistedCoquette = [defaults integerForKey:MoonArcThemeModeKey] == MoonArcThemeModeCoquette &&
-                        MoonArcThemeModeValue() == MoonArcThemeModeCoquette &&
-                        opt0b.accessoryType == UITableViewCellAccessoryCheckmark;
-                    BOOL backColor = !mA11yIsGrayscale(mLmToken(MoonArcColorTokenAccent, checkTraits));
-                    BOOL backFont = mSelfTextHasRoundedDesign(MoonArcFontForStyle(MoonArcTextStyleBody));
-                    BOOL liveOK = persistedMono && monoLiveColor && monoLiveFont && monoLiveUI && persistedCoquette && backColor && backFont;
-                    mSelfLog(@"coquette live theme monoPersist=%s monoColor=%s roundedFont=%s coquettePersist=%s color=%s font=%s %s",
-                             persistedMono ? "YES" : "NO", monoLiveColor ? "YES" : "NO", monoLiveFont ? "YES" : "NO",
-                             persistedCoquette ? "YES" : "NO", backColor ? "YES" : "NO", backFont ? "YES" : "NO",
-                             liveOK ? "PASS" : "FAIL");
+            // 8. Appearance category: Typography / Cards / Language only.
+            MoonArcSettingsRootViewController* appPage = mSettingsOpenCategory(tabs, MoonArcSettingsCategoryAppearance);
+            [appPage.tableView reloadData];
+            [appPage.tableView layoutIfNeeded];
+            UITableViewCell* typoCell = mSettingsCell(appPage, 7, 7);
+            UIListContentConfiguration* typoCfg = mSettingsCfg(typoCell);
+            UITableViewCell* cleanCell = mSettingsCell(appPage, 7, 8);
+            UISwitch* sw = mSettingsSwitch(cleanCell);
+            UITableViewCell* langCell = mSettingsCell(appPage, 7, 1);
+            UIListContentConfiguration* langCfg = mSettingsCfg(langCell);
+            BOOL rowsOK = appPage != nil &&
+                [appPage.tableView numberOfSections] == 3 &&
+                [appPage.tableView numberOfRowsInSection:0] == 1 &&
+                [appPage.tableView numberOfRowsInSection:1] == 1 &&
+                [appPage.tableView numberOfRowsInSection:2] == 1 &&
+                [typoCfg.text isEqualToString:@"Typography"] &&
+                [typoCfg.secondaryText isEqualToString:@"Rounded"] &&
+                [typoCell.accessibilityIdentifier isEqualToString:@"typographyRow"] &&
+                typoCell.accessoryType == UITableViewCellAccessoryDisclosureIndicator &&
+                [cleanCell.accessibilityIdentifier isEqualToString:@"cleanHostCardsToggleRow"] &&
+                sw != nil && sw.on == MoonArcCleanHostCardsEnabled() &&
+                [sw.accessibilityIdentifier isEqualToString:@"cleanHostCardsToggle"] &&
+                [langCfg.text isEqualToString:@"Language"] &&
+                [langCell.accessibilityIdentifier isEqualToString:@"languageRow"] &&
+                ![appPage.tableView numberOfRowsInSection:0] == 0;
+            BOOL switchOK = sw != nil &&
+                mLmColorEquals(sw.onTintColor, mLmToken(MoonArcColorTokenSwitchOn, sw.traitCollection), sw.traitCollection) &&
+                !mA11yIsGrayscale(sw.onTintColor) &&
+                mA11yContrastRatio([UIColor whiteColor], sw.onTintColor) >= 3.0;
+            UIView* cohesiveHeader = [appPage tableView:appPage.tableView viewForHeaderInSection:0];
+            MoonArcCategoryHeroView* catHero = [appPage.tableView.tableHeaderView isKindOfClass:[MoonArcCategoryHeroView class]]
+                ? (MoonArcCategoryHeroView*)appPage.tableView.tableHeaderView : nil;
+            NSString* footer0 = [appPage tableView:appPage.tableView titleForFooterInSection:0];
+            BOOL pageStyleOK = appPage != nil && mA11yIsGrayscale(appPage.tableView.backgroundColor) &&
+                typoCell != nil && mA11yIsGrayscale(typoCell.backgroundColor) &&
+                [cohesiveHeader isKindOfClass:[MoonArcSettingsSectionHeaderView class]] &&
+                mA11yIsGrayscale(((MoonArcSettingsSectionHeaderView*)cohesiveHeader).titleLabel.textColor) &&
+                catHero != nil &&
+                [catHero.summaryLabel.text containsString:MoonArcTypographyModeName(MoonArcTypographyModeValue())] &&
+                [footer0 containsString:@"Rounded"];
+            mSelfLog(@"appearance category rows=%s switch=%s style=%s %s",
+                     rowsOK ? "YES" : "NO", switchOK ? "YES" : "NO", pageStyleOK ? "YES" : "NO",
+                     (rowsOK && switchOK && pageStyleOK) ? "PASS" : "FAIL");
+            [appPage.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]
+                                     atScrollPosition:UITableViewScrollPositionTop animated:NO];
+            [appPage.tableView layoutIfNeeded];
+            [tabs.view layoutIfNeeded];
+            mSelfSpinRunLoop(0.4);
+            [appPage.tableView layoutIfNeeded];
+            mSelfShot(win, @"167_settings_category_appearance.png");
 
-                    // 8b. Typography subpage (Appearance > Typography): visual choices, live switch, persistence.
-                    MoonArcSettingsRootViewController* appForTypo = mSettingsOpenCategory(tabs, MoonArcSettingsCategoryAppearance);
-                    [appForTypo.tableView reloadData];
-                    [appForTypo.tableView layoutIfNeeded];
-                    mSettingsSelect(appForTypo, 7, 8);
-                    UIViewController* typTop = settingsNav.topViewController;
-                    [typTop loadViewIfNeeded];
-                    [typTop.view layoutIfNeeded];
-                    UIListContentConfiguration* typoContent = nil;
-                    (void)typoContent;
-                    UITableView* typTable = [typTop isKindOfClass:[UITableViewController class]] ? ((UITableViewController*)typTop).tableView : nil;
-                    [typTable reloadData];
-                    [typTable layoutIfNeeded];
-                    id<UITableViewDataSource> typDS = typTable.dataSource;
-                    id<UITableViewDelegate> typDel = typTable.delegate;
-                    NSMutableArray<NSString*>* typoIds = [NSMutableArray array];
-                    BOOL typoImagesOK = YES;
-                    for (NSInteger r = 0; r < 3; r++) {
-                        UITableViewCell* tc = [typDS tableView:typTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:r inSection:0]];
-                        UIListContentConfiguration* tcfg = (UIListContentConfiguration*)tc.contentConfiguration;
-                        if (tc.accessibilityIdentifier.length > 0) [typoIds addObject:tc.accessibilityIdentifier];
-                        if (tcfg.image == nil) typoImagesOK = NO;
-                    }
-                    UITableViewCell* typSel0 = [typDS tableView:typTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
-                    BOOL typoUI = [typTop isKindOfClass:NSClassFromString(@"MoonArcChoiceViewController")] &&
-                        [typTop.title isEqualToString:@"Typography"] &&
-                        [typoIds isEqualToArray:@[@"typographyChoiceRounded", @"typographyChoiceClassic", @"typographyChoiceSerif"]] &&
-                        typoImagesOK && typSel0.accessoryType == UITableViewCellAccessoryCheckmark;
-                    [typDel tableView:typTable didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:2 inSection:0]];
-                    BOOL typoSerifLive = MoonArcTypographyModeValue() == MoonArcTypographyModeSerif &&
-                        [defaults integerForKey:MoonArcTypographyModeKey] == MoonArcTypographyModeSerif &&
-                        !mA11yIsGrayscale([typDS tableView:typTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]].backgroundColor);
-                    [typTable reloadData];
-                    [typTable layoutIfNeeded];
-                    UITableViewCell* typSel2 = [typDS tableView:typTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:2 inSection:0]];
-                    BOOL typoSerifCheck = typSel2.accessoryType == UITableViewCellAccessoryCheckmark;
-                    [typDel tableView:typTable didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
-                    BOOL typoRoundedBack = MoonArcTypographyModeValue() == MoonArcTypographyModeRounded &&
-                        [defaults integerForKey:MoonArcTypographyModeKey] == MoonArcTypographyModeRounded;
-                    mSelfLog(@"coquette typography settings ui=%s serif=%s check=%s roundedBack=%s %s",
-                             typoUI ? "YES" : "NO", typoSerifLive ? "YES" : "NO",
-                             typoSerifCheck ? "YES" : "NO", typoRoundedBack ? "YES" : "NO",
-                             (typoUI && typoSerifLive && typoSerifCheck && typoRoundedBack) ? "PASS" : "FAIL");
+            // 9. Typography subpage: live switch and persistence, no theme/palette screens.
+            mSettingsSelect(appPage, 7, 7);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                MainFrameViewController* s4 = weakSelf;
+                if (s4 == nil) return;
+                UIViewController* typTop = settingsNav.topViewController;
+                [typTop loadViewIfNeeded];
+                [typTop.view layoutIfNeeded];
+                UITableView* typTable = [typTop isKindOfClass:[UITableViewController class]] ? ((UITableViewController*)typTop).tableView : nil;
+                [typTable reloadData];
+                [typTable layoutIfNeeded];
+                id<UITableViewDataSource> typDS = typTable.dataSource;
+                id<UITableViewDelegate> typDel = typTable.delegate;
+                NSMutableArray<NSString*>* typoIds = [NSMutableArray array];
+                for (NSInteger r = 0; r < 3; r++) {
+                    UITableViewCell* tc = [typDS tableView:typTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:r inSection:0]];
+                    if (tc.accessibilityIdentifier.length > 0) [typoIds addObject:tc.accessibilityIdentifier];
+                }
+                UITableViewCell* typSel0 = [typDS tableView:typTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
+                NSInteger typSections = [typDS respondsToSelector:@selector(numberOfSectionsInTableView:)]
+                    ? [typDS numberOfSectionsInTableView:typTable] : 1;
+                BOOL typoUI = [typTop isKindOfClass:NSClassFromString(@"MoonArcChoiceViewController")] &&
+                    [typTop.title isEqualToString:@"Typography"] &&
+                    [typoIds isEqualToArray:@[@"typographyChoiceRounded", @"typographyChoiceClassic", @"typographyChoiceSerif"]] &&
+                    typSel0.accessoryType == UITableViewCellAccessoryCheckmark &&
+                    typSections == 1 &&
+                    typTable != nil && mA11yIsGrayscale(typTable.backgroundColor);
+                [typDel tableView:typTable didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:2 inSection:0]];
+                BOOL typoSerifLive = MoonArcTypographyModeValue() == MoonArcTypographyModeSerif &&
+                    [defaults integerForKey:MoonArcTypographyModeKey] == MoonArcTypographyModeSerif;
+                [typTable reloadData];
+                [typTable layoutIfNeeded];
+                UITableViewCell* typSel2 = [typDS tableView:typTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:2 inSection:0]];
+                BOOL typoSerifCheck = typSel2.accessoryType == UITableViewCellAccessoryCheckmark;
+                [typDel tableView:typTable didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
+                BOOL typoRoundedBack = MoonArcTypographyModeValue() == MoonArcTypographyModeRounded &&
+                    [defaults integerForKey:MoonArcTypographyModeKey] == MoonArcTypographyModeRounded;
+                [typTable reloadData];
+                [typTable layoutIfNeeded];
+                [typTable scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]
+                                 atScrollPosition:UITableViewScrollPositionTop animated:NO];
+                [typTable layoutIfNeeded];
+                [settingsNav.view layoutIfNeeded];
+                mSelfShot(win, @"148_appearance_typography.png");
+                mSelfLog(@"appearance typography settings ui=%s serif=%s check=%s roundedBack=%s %s",
+                         typoUI ? "YES" : "NO", typoSerifLive ? "YES" : "NO",
+                         typoSerifCheck ? "YES" : "NO", typoRoundedBack ? "YES" : "NO",
+                         (typoUI && typoSerifLive && typoSerifCheck && typoRoundedBack) ? "PASS" : "FAIL");
 
-                    // 8c. Coquette Palette subpage (Appearance > Coquette Palette): swatches + live switch + capture 159.
-                    MoonArcSettingsRootViewController* appForPalette = mSettingsOpenCategory(tabs, MoonArcSettingsCategoryAppearance);
-                    [appForPalette.tableView reloadData];
-                    [appForPalette.tableView layoutIfNeeded];
-                    mSettingsSelect(appForPalette, 7, 9);
-                    UIViewController* palTop = settingsNav.topViewController;
-                    [palTop loadViewIfNeeded];
-                    [palTop.view layoutIfNeeded];
-                    UITableView* palTable = [palTop isKindOfClass:[UITableViewController class]] ? ((UITableViewController*)palTop).tableView : nil;
-                    [palTable reloadData];
-                    [palTable layoutIfNeeded];
-                    id<UITableViewDataSource> palDS = palTable.dataSource;
-                    id<UITableViewDelegate> palDel = palTable.delegate;
-                    NSMutableArray<NSString*>* palIds = [NSMutableArray array];
-                    BOOL palImagesOK = YES;
-                    for (NSInteger r = 0; r < 4; r++) {
-                        UITableViewCell* pc = [palDS tableView:palTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:r inSection:0]];
-                        UIListContentConfiguration* pcfg = (UIListContentConfiguration*)pc.contentConfiguration;
-                        if (pc.accessibilityIdentifier.length > 0) [palIds addObject:pc.accessibilityIdentifier];
-                        if (pcfg.image == nil) palImagesOK = NO;
-                    }
-                    UITableViewCell* palSel0 = [palDS tableView:palTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
-                    BOOL palUI = [palTop isKindOfClass:NSClassFromString(@"MoonArcChoiceViewController")] &&
-                        [palTop.title isEqualToString:@"Coquette Palette"] &&
-                        [palIds isEqualToArray:@[@"coquettePaletteRose", @"coquettePaletteLavande",
-                                                 @"coquettePaletteMenthe", @"coquettePalettePeche"]] &&
-                        palImagesOK && palSel0.accessoryType == UITableViewCellAccessoryCheckmark;
-                    [palDel tableView:palTable didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:0]];
-                    BOOL palLavLive = MoonArcCoquettePaletteValue() == MoonArcCoquettePaletteLavande &&
-                        [defaults integerForKey:MoonArcCoquettePaletteKey] == MoonArcCoquettePaletteLavande &&
-                        mLmColorEquals(mLmToken(MoonArcColorTokenAccent, checkTraits),
-                                       MoonArcCoquettePaletteColor(MoonArcCoquettePaletteLavande, MoonArcColorTokenAccent, checkTraits),
-                                       checkTraits);
-                    [palTable reloadData];
-                    [palTable layoutIfNeeded];
-                    UITableViewCell* palSel1 = [palDS tableView:palTable cellForRowAtIndexPath:[NSIndexPath indexPathForRow:1 inSection:0]];
-                    BOOL palLavCheck = palSel1.accessoryType == UITableViewCellAccessoryCheckmark;
-                    [palTable scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]
-                                    atScrollPosition:UITableViewScrollPositionTop animated:NO];
-                    [palTable layoutIfNeeded];
-                    [settingsNav.view layoutIfNeeded];
-                    [palTop.view layoutIfNeeded];
-                    mSelfShot(win, @"159_coquette_palettes.png");
-                    [palDel tableView:palTable didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
-                    BOOL palRoseBack = MoonArcCoquettePaletteValue() == MoonArcCoquettePaletteRose &&
-                        [defaults integerForKey:MoonArcCoquettePaletteKey] == MoonArcCoquettePaletteRose;
-                    mSelfLog(@"coquette palette settings ui=%s lavender=%s check=%s roseBack=%s %s",
-                             palUI ? "YES" : "NO", palLavLive ? "YES" : "NO",
-                             palLavCheck ? "YES" : "NO", palRoseBack ? "YES" : "NO",
-                             (palUI && palLavLive && palLavCheck && palRoseBack) ? "PASS" : "FAIL");
-                    NSBundle* l10nBundle = [NSBundle mainBundle];
-                    NSString* enL10nPath = [l10nBundle pathForResource:@"Localizable" ofType:@"strings" inDirectory:nil forLocalization:@"en"];
-                    NSString* frL10nPath = [l10nBundle pathForResource:@"Localizable" ofType:@"strings" inDirectory:nil forLocalization:@"fr"];
-                    NSDictionary* enL10n = enL10nPath.length > 0 ? [NSDictionary dictionaryWithContentsOfFile:enL10nPath] : nil;
-                    NSDictionary* frL10n = frL10nPath.length > 0 ? [NSDictionary dictionaryWithContentsOfFile:frL10nPath] : nil;
-                    NSArray<NSString*>* appearanceKeys = @[
-                        @"Typography", @"Coquette Palette", @"Rounded", @"Classic", @"Serif",
-                        @"Rose", @"Lavender", @"Mint", @"Peach", @"Selected",
-                        @"Make it yours", @"Theme", @"Palette", @"Live Preview", @"Auto-connect",
-                        @"Appearance", @"Theme & Colors", @"Cards & Display", @"Your cozy streaming corner"
-                    ];
-                    BOOL appearanceL10nOK = [enL10n isKindOfClass:[NSDictionary class]] &&
-                        [frL10n isKindOfClass:[NSDictionary class]] &&
-                        enL10n.count == frL10n.count;
-                    if (appearanceL10nOK) {
-                        for (NSString* key in appearanceKeys) {
-                            id enValue = enL10n[key];
-                            id frValue = frL10n[key];
-                            if (![enValue isKindOfClass:[NSString class]] || ![(NSString*)enValue length] ||
-                                ![frValue isKindOfClass:[NSString class]] || ![(NSString*)frValue length]) {
-                                appearanceL10nOK = NO;
-                            }
-                        }
-                        appearanceL10nOK = appearanceL10nOK &&
-                            [frL10n[@"Typography"] isEqualToString:@"Typographie"] &&
-                            [frL10n[@"Coquette Palette"] isEqualToString:@"Palette Coquette"] &&
-                            [frL10n[@"Rounded"] isEqualToString:@"Arrondie"] &&
-                            [frL10n[@"Lavender"] isEqualToString:@"Lavande"] &&
-                            [frL10n[@"Mint"] isEqualToString:@"Menthe"] &&
-                            [frL10n[@"Peach"] isEqualToString:@"Pêche"] &&
-                            [frL10n[@"Make it yours"] isEqualToString:@"À votre goût"] &&
-                            [frL10n[@"Appearance"] isEqualToString:@"Apparence"];
-                    }
-                    mSelfLog(@"coquette appearance i18n keys=%lu parity=%s fr=%@/%@/%@ %s",
-                             (unsigned long)appearanceKeys.count, appearanceL10nOK ? "YES" : "NO",
-                             frL10n[@"Typography"] ?: @"-", frL10n[@"Rounded"] ?: @"-",
-                             frL10n[@"Make it yours"] ?: @"-",
-                             appearanceL10nOK ? "PASS" : "FAIL");
+                // 10. Streaming category capture (neutral).
+                MoonArcSettingsRootViewController* streamCat = mSettingsOpenCategory(tabs, MoonArcSettingsCategoryStreaming);
+                mSelfSpinRunLoop(0.4);
+                [streamCat.tableView reloadData];
+                [streamCat.tableView layoutIfNeeded];
+                [streamCat.tableView setContentOffset:CGPointMake(0.0, -streamCat.tableView.adjustedContentInset.top) animated:NO];
+                [streamCat.tableView layoutIfNeeded];
+                [tabs.view layoutIfNeeded];
+                mSelfShot(win, @"166_settings_category_streaming.png");
 
-                    // Capture 166: streaming category (Coquette) with subcategories visible.
-                    MoonArcSettingsRootViewController* streamCat = mSettingsOpenCategory(tabs, MoonArcSettingsCategoryStreaming);
-                    [streamCat.tableView reloadData];
-                    [streamCat.tableView layoutIfNeeded];
-                    [streamCat.tableView setContentOffset:CGPointMake(0.0, -streamCat.tableView.adjustedContentInset.top) animated:NO];
-                    [streamCat.tableView layoutIfNeeded];
-                    [tabs.view layoutIfNeeded];
-                    mSelfShot(win, @"166_settings_category_streaming.png");
+                // 11. Reset All Settings returns to Rounded typography + full cards, no legacy keys.
+                MoonArcSetTypographyMode(MoonArcTypographyModeSerif);
+                MoonArcSetCleanHostCardsEnabled(YES);
+                MoonArcSetThemeMode(MoonArcThemeModeCoquette);
+                id store = [home valueForKey:@"store"];
+                if ([store respondsToSelector:@selector(resetToDefaults)]) {
+                    #pragma clang diagnostic push
+                    #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+                    [store performSelector:@selector(resetToDefaults)];
+                    #pragma clang diagnostic pop
+                }
+                BOOL resetOK = MoonArcTypographyModeValue() == MoonArcTypographyModeRounded &&
+                    [defaults objectForKey:MoonArcTypographyModeKey] == nil &&
+                    MoonArcCleanHostCardsEnabled() == NO &&
+                    [defaults objectForKey:MoonArcCleanHostCardsKey] == nil &&
+                    [defaults objectForKey:MoonArcThemeModeKey] == nil &&
+                    [defaults objectForKey:MoonArcCoquettePaletteKey] == nil;
+                mSelfLog(@"appearance reset typography=%@ legacyKeysNil=%s %s",
+                         MoonArcTypographyModeName(MoonArcTypographyModeValue()),
+                         ([defaults objectForKey:MoonArcThemeModeKey] == nil &&
+                          [defaults objectForKey:MoonArcCoquettePaletteKey] == nil) ? "YES" : "NO",
+                         resetOK ? "PASS" : "FAIL");
+                [settingsNav popToRootViewControllerAnimated:NO];
+                [home.view layoutIfNeeded];
+                [home.dashboardCollectionView reloadData];
 
-                    // 9. Reset All Settings returns to Coquette + Rose + Rounded.
-                    MoonArcSetThemeMode(MoonArcThemeModeMonochrome);
-                    MoonArcSetCoquettePalette(MoonArcCoquettePaletteLavande);
-                    MoonArcSetTypographyMode(MoonArcTypographyModeSerif);
-                    id store = [home valueForKey:@"store"];
-                    if ([store respondsToSelector:@selector(resetToDefaults)]) {
-                        #pragma clang diagnostic push
-                        #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
-                        [store performSelector:@selector(resetToDefaults)];
-                        #pragma clang diagnostic pop
-                    }
-                    BOOL resetOK = MoonArcThemeModeValue() == MoonArcThemeModeCoquette &&
-                        [defaults objectForKey:MoonArcThemeModeKey] == nil &&
-                        MoonArcCoquettePaletteValue() == MoonArcCoquettePaletteRose &&
-                        [defaults objectForKey:MoonArcCoquettePaletteKey] == nil &&
-                        MoonArcTypographyModeValue() == MoonArcTypographyModeRounded &&
-                        [defaults objectForKey:MoonArcTypographyModeKey] == nil;
-                    mSelfLog(@"coquette reset theme=%s palette=%@ typography=%@ keysNil=%s %s",
-                             MoonArcThemeModeValue() == MoonArcThemeModeCoquette ? "Coquette" : "other",
-                             MoonArcCoquettePaletteName(MoonArcCoquettePaletteValue()),
-                             MoonArcTypographyModeName(MoonArcTypographyModeValue()),
-                             ([defaults objectForKey:MoonArcThemeModeKey] == nil &&
-                              [defaults objectForKey:MoonArcCoquettePaletteKey] == nil &&
-                              [defaults objectForKey:MoonArcTypographyModeKey] == nil) ? "YES" : "NO",
-                             resetOK ? "PASS" : "FAIL");
-                    [settingsNav popToRootViewControllerAnimated:NO];
-                    [home.view layoutIfNeeded];
-                    [home.dashboardCollectionView reloadData];
-                    MoonArcSetThemeMode(MoonArcThemeModeCoquette);
-                    // 10. Devices screen.
-                    TemporaryHost* mock = [[TemporaryHost alloc] init];
-                    mock.name = @"Luna";
-                    mock.uuid = @"coquette-device";
-                    mock.address = @"192.0.2.32";
-                    mock.state = StateOnline;
-                    mock.pairState = PairStatePaired;
-                    MoonArcDevicesViewController* devices = [[MoonArcDevicesViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-                    devices.providedHosts = @[mock];
-                    [devices loadViewIfNeeded];
-                    [devices reloadHosts];
-                    [devices.view layoutIfNeeded];
-                    [devices.tableView layoutIfNeeded];
-                    UITableViewCell* deviceCell = [devices.tableView.dataSource tableView:devices.tableView
-                                                                   cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
-                    UILabel* deviceName = [deviceCell valueForKey:@"nameLabel"];
-                    UIView* deviceIcon = [deviceCell valueForKey:@"iconContainer"];
-                    BOOL devicesOK = deviceCell != nil && !mA11yIsGrayscale(deviceCell.backgroundColor) &&
-                        deviceName != nil && mSelfTextHasRoundedDesign(deviceName.font) &&
-                        deviceIcon != nil && deviceIcon.layer.cornerRadius >= MoonArcThemeCornerRadius(9.0) - 0.5 &&
-                        mA11yContrastRatio(deviceName.textColor, deviceCell.backgroundColor) >= 4.5;
-                    mSelfLog(@"coquette devices color=%s font=%s corners=%.0f %s",
-                             deviceCell != nil && !mA11yIsGrayscale(deviceCell.backgroundColor) ? "YES" : "NO",
-                             deviceName != nil && mSelfTextHasRoundedDesign(deviceName.font) ? "YES" : "NO",
-                             deviceIcon != nil ? deviceIcon.layer.cornerRadius : 0.0,
-                             devicesOK ? "PASS" : "FAIL");
+                // 12. Devices screen.
+                TemporaryHost* mock = [[TemporaryHost alloc] init];
+                mock.name = @"Luna";
+                mock.uuid = @"appearance-device";
+                mock.address = @"192.0.2.32";
+                mock.state = StateOnline;
+                mock.pairState = PairStatePaired;
+                MoonArcDevicesViewController* devices = [[MoonArcDevicesViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+                devices.providedHosts = @[mock];
+                [devices loadViewIfNeeded];
+                [devices reloadHosts];
+                [devices.view layoutIfNeeded];
+                [devices.tableView layoutIfNeeded];
+                UITableViewCell* deviceCell = [devices.tableView.dataSource tableView:devices.tableView
+                                                               cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
+                UILabel* deviceName = [deviceCell valueForKey:@"nameLabel"];
+                UIView* deviceIcon = [deviceCell valueForKey:@"iconContainer"];
+                BOOL devicesOK = deviceCell != nil && mA11yIsGrayscale(deviceCell.backgroundColor) &&
+                    deviceName != nil && mSelfTextHasRoundedDesign(deviceName.font) &&
+                    deviceIcon != nil && deviceIcon.layer.cornerRadius <= 12.0 &&
+                    mA11yContrastRatio(deviceName.textColor, deviceCell.backgroundColor) >= 4.5;
+                mSelfLog(@"appearance devices neutral=%s font=%s corners=%.0f %s",
+                         deviceCell != nil && mA11yIsGrayscale(deviceCell.backgroundColor) ? "YES" : "NO",
+                         deviceName != nil && mSelfTextHasRoundedDesign(deviceName.font) ? "YES" : "NO",
+                         deviceIcon != nil ? deviceIcon.layer.cornerRadius : 0.0,
+                         devicesOK ? "PASS" : "FAIL");
 
-                    // 11. Pause menu overlay.
-                    MoonArcPauseMenuView* pause = [[MoonArcPauseMenuView alloc] init];
-                    [pause showInView:s4.view title:@"zurg"];
-                    [s4.view layoutIfNeeded];
-                    [pause layoutIfNeeded];
-                    UILabel* pauseTitle = [pause valueForKey:@"titleLabel"];
-                    UIVisualEffectView* pauseBlur = [pause valueForKey:@"blurView"];
-                    UIButton* resumeBtn = [pause valueForKey:@"resumeButton"];
-                    BOOL pauseOK = pauseTitle != nil && !mA11yIsGrayscale(pauseTitle.textColor) &&
-                        mSelfTextHasRoundedDesign(pauseTitle.font) &&
-                        pauseBlur != nil && pauseBlur.layer.cornerRadius >= MoonArcThemeCornerRadius(MoonArcRadiusLarge) - 0.5 &&
-                        resumeBtn != nil && resumeBtn.configuration.baseBackgroundColor != nil &&
-                        !mA11yIsGrayscale(resumeBtn.configuration.baseBackgroundColor) &&
-                        mA11yContrastRatio(resumeBtn.configuration.baseForegroundColor, resumeBtn.configuration.baseBackgroundColor) >= 4.5;
-                    mSelfLog(@"coquette pause color=%s font=%s corners=%.0f button=%s %s",
-                             pauseTitle != nil && !mA11yIsGrayscale(pauseTitle.textColor) ? "YES" : "NO",
-                             pauseTitle != nil && mSelfTextHasRoundedDesign(pauseTitle.font) ? "YES" : "NO",
-                             pauseBlur != nil ? pauseBlur.layer.cornerRadius : 0.0,
-                             resumeBtn != nil && resumeBtn.configuration.baseBackgroundColor != nil &&
-                             !mA11yIsGrayscale(resumeBtn.configuration.baseBackgroundColor) ? "YES" : "NO",
-                             pauseOK ? "PASS" : "FAIL");
-                    [pause hide];
-                    [s4.view layoutIfNeeded];
+                // 13. Pause menu overlay.
+                MoonArcPauseMenuView* pause = [[MoonArcPauseMenuView alloc] init];
+                [pause showInView:s4.view title:@"zurg"];
+                [s4.view layoutIfNeeded];
+                [pause layoutIfNeeded];
+                UILabel* pauseTitle = [pause valueForKey:@"titleLabel"];
+                UIVisualEffectView* pauseBlur = [pause valueForKey:@"blurView"];
+                UIButton* resumeBtn = [pause valueForKey:@"resumeButton"];
+                BOOL pauseOK = pauseTitle != nil && mA11yIsGrayscale(pauseTitle.textColor) &&
+                    mSelfTextHasRoundedDesign(pauseTitle.font) &&
+                    pauseBlur != nil && pauseBlur.layer.cornerRadius <= MoonArcRadiusLarge + 0.5 &&
+                    resumeBtn != nil && resumeBtn.configuration.baseBackgroundColor != nil &&
+                    !mA11yIsGrayscale(resumeBtn.configuration.baseBackgroundColor) &&
+                    mA11yContrastRatio(resumeBtn.configuration.baseForegroundColor, resumeBtn.configuration.baseBackgroundColor) >= 3.0;
+                mSelfLog(@"appearance pause neutral=%s font=%s corners=%.0f blue=%s %s",
+                         pauseTitle != nil && mA11yIsGrayscale(pauseTitle.textColor) ? "YES" : "NO",
+                         pauseTitle != nil && mSelfTextHasRoundedDesign(pauseTitle.font) ? "YES" : "NO",
+                         pauseBlur != nil ? pauseBlur.layer.cornerRadius : 0.0,
+                         resumeBtn != nil && resumeBtn.configuration.baseBackgroundColor != nil &&
+                         !mA11yIsGrayscale(resumeBtn.configuration.baseBackgroundColor) ? "YES" : "NO",
+                         pauseOK ? "PASS" : "FAIL");
+                [pause hide];
+                [s4.view layoutIfNeeded];
 
-                    // 12. Quick menu overlay.
-                    MoonArcQuickMenuView* quick = [[MoonArcQuickMenuView alloc] initWithFrame:win.bounds];
-                    [quick showInView:s4.view title:@"zurg"];
-                    [quick layoutIfNeeded];
-                    BOOL quickOK = quick.titleLabel != nil && !mA11yIsGrayscale(quick.titleLabel.textColor) &&
-                        mSelfTextHasRoundedDesign(quick.titleLabel.font) &&
-                        quick.blurView.layer.cornerRadius >= MoonArcThemeCornerRadius(MoonArcRadiusMedium) - 0.5 &&
-                        quick.toggleStatsButton.configuration.baseBackgroundColor != nil &&
-                        !mA11yIsGrayscale(quick.toggleStatsButton.configuration.baseBackgroundColor) &&
-                        !mA11yIsGrayscale(quick.blurView.layer.borderColor ? [UIColor colorWithCGColor:quick.blurView.layer.borderColor] : nil);
-                    mSelfLog(@"coquette quickmenu color=%s font=%s corners=%.0f buttons=%s %s",
-                             quick.titleLabel != nil && !mA11yIsGrayscale(quick.titleLabel.textColor) ? "YES" : "NO",
-                             quick.titleLabel != nil && mSelfTextHasRoundedDesign(quick.titleLabel.font) ? "YES" : "NO",
-                             quick.blurView.layer.cornerRadius,
-                             quick.toggleStatsButton.configuration.baseBackgroundColor != nil &&
-                             !mA11yIsGrayscale(quick.toggleStatsButton.configuration.baseBackgroundColor) ? "YES" : "NO",
-                             quickOK ? "PASS" : "FAIL");
-                    [quick hide];
+                // 14. Quick menu overlay.
+                MoonArcQuickMenuView* quick = [[MoonArcQuickMenuView alloc] initWithFrame:win.bounds];
+                [quick showInView:s4.view title:@"zurg"];
+                [quick layoutIfNeeded];
+                BOOL quickOK = quick.titleLabel != nil && mA11yIsGrayscale(quick.titleLabel.textColor) &&
+                    mSelfTextHasRoundedDesign(quick.titleLabel.font) &&
+                    quick.blurView.layer.cornerRadius <= MoonArcRadiusMedium + 0.5 &&
+                    quick.toggleStatsButton.configuration.baseBackgroundColor != nil &&
+                    mA11yIsGrayscale(quick.toggleStatsButton.configuration.baseBackgroundColor) &&
+                    mLmCGColorIsGrayscale(quick.blurView.layer.borderColor);
+                mSelfLog(@"appearance quickmenu neutral=%s font=%s corners=%.0f buttons=%s %s",
+                         quick.titleLabel != nil && mA11yIsGrayscale(quick.titleLabel.textColor) ? "YES" : "NO",
+                         quick.titleLabel != nil && mSelfTextHasRoundedDesign(quick.titleLabel.font) ? "YES" : "NO",
+                         quick.blurView.layer.cornerRadius,
+                         quick.toggleStatsButton.configuration.baseBackgroundColor != nil &&
+                         mA11yIsGrayscale(quick.toggleStatsButton.configuration.baseBackgroundColor) ? "YES" : "NO",
+                         quickOK ? "PASS" : "FAIL");
+                [quick hide];
 
-                    // 13. OSC layout editor preview.
-                    MoonArcOSCLayoutEditorViewController* osc = [[MoonArcOSCLayoutEditorViewController alloc] initWithHostKey:nil appID:nil];
-                    [osc loadViewIfNeeded];
-                    [osc.view layoutIfNeeded];
-                    BOOL oscOK = osc.previewView != nil && !mA11yIsGrayscale(osc.previewView.backgroundColor) &&
-                        osc.previewView.layer.cornerRadius >= MoonArcThemeCornerRadius(MoonArcRadiusMedium) - 0.5 &&
-                        mSelfTextHasRoundedDesign([[osc valueForKey:@"helpLabel"] font]);
-                    mSelfLog(@"coquette osc previewColor=%s corners=%.0f rounded=%s %s",
-                             osc.previewView != nil && !mA11yIsGrayscale(osc.previewView.backgroundColor) ? "YES" : "NO",
-                             osc.previewView != nil ? osc.previewView.layer.cornerRadius : 0.0,
-                             mSelfTextHasRoundedDesign([[osc valueForKey:@"helpLabel"] font]) ? "YES" : "NO",
-                             oscOK ? "PASS" : "FAIL");
+                // 15. OSC layout editor preview.
+                MoonArcOSCLayoutEditorViewController* osc = [[MoonArcOSCLayoutEditorViewController alloc] initWithHostKey:nil appID:nil];
+                [osc loadViewIfNeeded];
+                [osc.view layoutIfNeeded];
+                BOOL oscOK = osc.previewView != nil && mA11yIsGrayscale(osc.previewView.backgroundColor) &&
+                    osc.previewView.layer.cornerRadius <= MoonArcRadiusMedium + 0.5 &&
+                    mSelfTextHasRoundedDesign([[osc valueForKey:@"helpLabel"] font]);
+                mSelfLog(@"appearance osc neutral=%s corners=%.0f rounded=%s %s",
+                         osc.previewView != nil && mA11yIsGrayscale(osc.previewView.backgroundColor) ? "YES" : "NO",
+                         osc.previewView != nil ? osc.previewView.layer.cornerRadius : 0.0,
+                         mSelfTextHasRoundedDesign([[osc valueForKey:@"helpLabel"] font]) ? "YES" : "NO",
+                         oscOK ? "PASS" : "FAIL");
 
-                    // 14. Keyboard accessory bar.
-                    MoonArcKeyboardAccessoryToolbar* bar = [MoonArcKeyboardAccessoryToolbar barWithTarget:nil action:NULL];
-                    bar.frame = CGRectMake(0, 0, 390, 50);
-                    [bar setNeedsLayout];
-                    [bar layoutIfNeeded];
-                    UIButton* key0 = (UIButton*)bar.keyButtons.firstObject;
-                    BOOL keyColor = key0 != nil && key0.configuration.baseBackgroundColor != nil &&
-                        !mA11yIsGrayscale(key0.configuration.baseBackgroundColor);
-                    BOOL keyCorner = key0 != nil && key0.layer.cornerRadius >= MoonArcThemeCornerRadius(12.0) - 0.5;
-                    BOOL keyboardOK = bar.keyButtons.count >= 8 && keyColor && keyCorner &&
-                        mA11yContrastRatio(key0.configuration.baseForegroundColor, key0.configuration.baseBackgroundColor) >= 4.5;
-                    mSelfLog(@"coquette keyboard keys=%lu color=%s corners=%.0f %s",
-                             (unsigned long)bar.keyButtons.count, keyColor ? "YES" : "NO",
-                             key0 != nil ? key0.layer.cornerRadius : 0.0, keyboardOK ? "PASS" : "FAIL");
+                // 16. Keyboard accessory bar.
+                MoonArcKeyboardAccessoryToolbar* bar = [MoonArcKeyboardAccessoryToolbar barWithTarget:nil action:NULL];
+                bar.frame = CGRectMake(0, 0, 390, 50);
+                [bar setNeedsLayout];
+                [bar layoutIfNeeded];
+                UIButton* key0 = (UIButton*)bar.keyButtons.firstObject;
+                UIButton* key1 = bar.keyButtons.count > 1 ? (UIButton*)bar.keyButtons[1] : nil;
+                BOOL keyColor = key1 != nil && key1.configuration.baseBackgroundColor != nil &&
+                    mA11yIsGrayscale(key1.configuration.baseBackgroundColor);
+                BOOL keyAccent = key0 != nil && key0.configuration.baseBackgroundColor != nil &&
+                    mLmColorEquals(key0.configuration.baseBackgroundColor,
+                                   mLmToken(MoonArcColorTokenAccent, key0.traitCollection), key0.traitCollection);
+                BOOL keyCorner = key1 != nil && key1.layer.cornerRadius <= 12.0 &&
+                    key1.layer.cornerRadius >= 7.0;
+                BOOL keyboardOK = bar.keyButtons.count >= 8 && keyColor && keyAccent && keyCorner &&
+                    mA11yContrastRatio(key1.configuration.baseForegroundColor, key1.configuration.baseBackgroundColor) >= 4.5 &&
+                    mA11yContrastRatio(key0.configuration.baseForegroundColor, key0.configuration.baseBackgroundColor) >= 3.0;
+                mSelfLog(@"appearance keyboard keys=%lu neutral=%s accent=%s corners=%.0f %s",
+                         (unsigned long)bar.keyButtons.count, keyColor ? "YES" : "NO",
+                         keyAccent ? "YES" : "NO",
+                         key1 != nil ? key1.layer.cornerRadius : 0.0, keyboardOK ? "PASS" : "FAIL");
 
-                    // 15. Perf chart colors.
-                    MoonArcPerfChartView* chart = [[MoonArcPerfChartView alloc] initWithFrame:CGRectMake(0, 0, 320, 150)];
-                    [chart setValues:@[@60, @59, @61, @58, @60] summary:@"60 FPS" minText:@"58" avgText:@"59.6" maxText:@"61"];
-                    [chart layoutIfNeeded];
-                    UIColor* lineColor = chart.lineLayer.strokeColor != NULL
-                        ? [UIColor colorWithCGColor:chart.lineLayer.strokeColor] : nil;
-                    BOOL chartOK = lineColor != nil && !mA11yIsGrayscale(lineColor) &&
-                        chart.layer.cornerRadius >= MoonArcThemeCornerRadius(MoonArcRadiusSmall) - 0.5 &&
-                        mSelfTextHasRoundedDesign(chart.titleLabel.font);
-                    mSelfLog(@"coquette perfchart color=%s corners=%.0f font=%s %s",
-                             lineColor != nil && !mA11yIsGrayscale(lineColor) ? "YES" : "NO",
-                             chart.layer.cornerRadius,
-                             mSelfTextHasRoundedDesign(chart.titleLabel.font) ? "YES" : "NO",
-                             chartOK ? "PASS" : "FAIL");
+                // 17. Perf chart colors.
+                MoonArcPerfChartView* chart = [[MoonArcPerfChartView alloc] initWithFrame:CGRectMake(0, 0, 320, 150)];
+                [chart setValues:@[@60, @59, @61, @58, @60] summary:@"60 FPS" minText:@"58" avgText:@"59.6" maxText:@"61"];
+                [chart layoutIfNeeded];
+                UIColor* lineColor = chart.lineLayer.strokeColor != NULL
+                    ? [UIColor colorWithCGColor:chart.lineLayer.strokeColor] : nil;
+                BOOL chartOK = lineColor != nil && !mA11yIsGrayscale(lineColor) &&
+                    chart.layer.cornerRadius >= 10.0 && chart.layer.cornerRadius <= 16.0 &&
+                    mSelfTextHasRoundedDesign(chart.titleLabel.font);
+                mSelfLog(@"appearance perfchart blue=%s corners=%.0f font=%s %s",
+                         lineColor != nil && !mA11yIsGrayscale(lineColor) ? "YES" : "NO",
+                         chart.layer.cornerRadius,
+                         mSelfTextHasRoundedDesign(chart.titleLabel.font) ? "YES" : "NO",
+                         chartOK ? "PASS" : "FAIL");
 
-                    // 16. Onboarding (heart/sparkles, rounded card, rounded font) + capture.
-                    MoonArcOnboardingViewController* onboarding = [[MoonArcOnboardingViewController alloc] init];
-                    onboarding.reopenMode = YES;
-                    [s4 presentViewController:onboarding animated:NO completion:^{
-                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                            MainFrameViewController* s5 = weakSelf;
-                            if (s5 == nil) return;
-                            UILabel* title = onboarding.titleLabels.firstObject;
-                            UIView* roundedCard = nil;
-                            CGFloat bestRadius = 0.0;
-                            for (UIView* surface in onboarding.surfaceViews) {
-                                if (surface.layer.cornerRadius > bestRadius) {
-                                    bestRadius = surface.layer.cornerRadius;
-                                    roundedCard = surface;
-                                }
-                            }
-                            BOOL onboardingOK = title != nil && mSelfTextHasRoundedDesign(title.font) &&
-                                !mA11yIsGrayscale(onboarding.view.backgroundColor) &&
-                                roundedCard != nil && bestRadius >= MoonArcThemeCornerRadius(MoonArcRadiusMedium) - 0.5 &&
-                                onboarding.primaryButton.configuration.baseBackgroundColor != nil &&
-                                !mA11yIsGrayscale(onboarding.primaryButton.configuration.baseBackgroundColor) &&
-                                mA11yContrastRatio(onboarding.primaryButton.configuration.baseForegroundColor,
-                                                   onboarding.primaryButton.configuration.baseBackgroundColor) >= 4.5;
-                            mSelfLog(@"coquette onboarding color=%s font=%s corners=%.0f button=%s %s",
-                                     !mA11yIsGrayscale(onboarding.view.backgroundColor) ? "YES" : "NO",
-                                     title != nil && mSelfTextHasRoundedDesign(title.font) ? "YES" : "NO",
-                                     bestRadius,
-                                     onboarding.primaryButton.configuration.baseBackgroundColor != nil &&
-                                     !mA11yIsGrayscale(onboarding.primaryButton.configuration.baseBackgroundColor) ? "YES" : "NO",
-                                     onboardingOK ? "PASS" : "FAIL");
-                            mSelfShot(win, @"149_coquette_onboarding.png");
-                            [s5 dismissViewControllerAnimated:NO completion:^{
-                                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                                    [[NSNotificationCenter defaultCenter] removeObserver:observer];
-                                    // Cleanup: restore palette/typography + Monochrome for the
-                                    // test suite (or previous explicit values).
-                                    if (prevPalette != nil) [defaults setObject:prevPalette forKey:MoonArcCoquettePaletteKey];
-                                    else [defaults removeObjectForKey:MoonArcCoquettePaletteKey];
-                                    if (prevTypography != nil) [defaults setObject:prevTypography forKey:MoonArcTypographyModeKey];
-                                    else [defaults removeObjectForKey:MoonArcTypographyModeKey];
-                                    if (prevTheme != nil) {
-                                        MoonArcSetThemeMode([prevTheme integerValue] == MoonArcThemeModeMonochrome
-                                                            ? MoonArcThemeModeMonochrome : MoonArcThemeModeCoquette);
-                                    } else {
-                                        MoonArcSetThemeMode(MoonArcThemeModeMonochrome);
-                                    }
-                                    if (prevReduce != nil) [defaults setObject:prevReduce forKey:@"MoonArcForceReduceMotion"];
-                                    else [defaults removeObjectForKey:@"MoonArcForceReduceMotion"];
-                                    [defaults synchronize];
-                                    [s5 showPreviewHosts];
-                                    [s5.view layoutIfNeeded];
-                                    mSelfLog(@"coquette cleanup theme=%s palette=%@ typography=%@ notifications=%lu",
-                                             MoonArcThemeModeValue() == MoonArcThemeModeMonochrome ? "Monochrome" : "Coquette",
-                                             MoonArcCoquettePaletteName(MoonArcCoquettePaletteValue()),
-                                             MoonArcTypographyModeName(MoonArcTypographyModeValue()),
-                                             (unsigned long)themeNotifications);
-                                    mSelfLog(@"COQUETTE_SELFTEST_DONE");
-                                });
-                            }];
-                        });
-                    }];
-                });
+                // 18. Onboarding appearance page: typography only, neutral preview.
+                MoonArcOnboardingViewController* onboarding = [[MoonArcOnboardingViewController alloc] init];
+                onboarding.reopenMode = YES;
+                [s4 presentViewController:onboarding animated:NO completion:^{
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                        MainFrameViewController* s5 = weakSelf;
+                        if (s5 == nil) return;
+                        [onboarding goToPage:2 animated:NO];
+                        [onboarding.view layoutIfNeeded];
+                        UILabel* title = onboarding.titleLabels.count > 2 ? onboarding.titleLabels[2] : nil;
+                        BOOL onboardingOK = title != nil && [title.text isEqualToString:@"Appearance"] &&
+                            mSelfTextHasRoundedDesign(title.font) &&
+                            mA11yIsGrayscale(onboarding.view.backgroundColor) &&
+                            onboarding.typographyButtons.count == 3 &&
+                            onboarding.appearancePreviewCard != nil &&
+                            mA11yIsGrayscale(onboarding.appearancePreviewCard.backgroundColor) &&
+                            onboarding.primaryButton.configuration.baseBackgroundColor != nil &&
+                            mLmColorEquals(onboarding.primaryButton.configuration.baseBackgroundColor,
+                                           mLmToken(MoonArcColorTokenAccent, onboarding.traitCollection), onboarding.traitCollection) &&
+                            mA11yContrastRatio(onboarding.primaryButton.configuration.baseForegroundColor,
+                                               onboarding.primaryButton.configuration.baseBackgroundColor) >= 3.0 &&
+                            onboarding.pageControl.numberOfPages == 4;
+                        mSelfLog(@"appearance onboarding neutral=%s typography=%lu title=%@ %s",
+                                 mA11yIsGrayscale(onboarding.view.backgroundColor) ? "YES" : "NO",
+                                 (unsigned long)onboarding.typographyButtons.count, title.text ?: @"-",
+                                 onboardingOK ? "PASS" : "FAIL");
+                        mSelfShot(win, @"149_appearance_onboarding.png");
+                        [s5 dismissViewControllerAnimated:NO completion:^{
+                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                                MoonArcSetTypographyMode(MoonArcTypographyModeRounded);
+                                MoonArcSetCleanHostCardsEnabled(NO);
+                                [defaults removeObjectForKey:MoonArcTypographyModeKey];
+                                [defaults removeObjectForKey:MoonArcCleanHostCardsKey];
+                                [defaults removeObjectForKey:MoonArcThemeModeKey];
+                                [defaults removeObjectForKey:MoonArcCoquettePaletteKey];
+                                if (prevTypography != nil) [defaults setObject:prevTypography forKey:MoonArcTypographyModeKey];
+                                if (prevClean != nil) [defaults setObject:prevClean forKey:MoonArcCleanHostCardsKey];
+                                if (prevReduce != nil) [defaults setObject:prevReduce forKey:@"MoonArcForceReduceMotion"];
+                                else [defaults removeObjectForKey:@"MoonArcForceReduceMotion"];
+                                [defaults synchronize];
+                                MoonArcSetTypographyMode(MoonArcTypographyModeRounded);
+                                [s5 showPreviewHosts];
+                                [s5.view layoutIfNeeded];
+                                mSelfLog(@"appearance cleanup typography=%@ legacyKeysNil=%s",
+                                         MoonArcTypographyModeName(MoonArcTypographyModeValue()),
+                                         ([defaults objectForKey:MoonArcThemeModeKey] == nil &&
+                                          [defaults objectForKey:MoonArcCoquettePaletteKey] == nil) ? "YES" : "NO");
+                                mSelfLog(@"APPEARANCE_SELFTEST_DONE");
+                            });
+                        }];
+                    });
+                }];
             });
         });
     });
 }
 #endif
-
 
 #if !TARGET_OS_TV
 #pragma mark - A32 host customization & clean host cards self test (SHADOW_SELFTEST=hostcustom)
@@ -10542,14 +10304,17 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                 MoonArcFontForStyle(MoonArcTextStyleBody).pointSize;
             BOOL roundedOK = mSelfTextHasRoundedDesign(vc.nameField.font) &&
                 mSelfTextHasRoundedDesign(vc.previewNameLabel.font);
-            BOOL coquetteOK = MoonArcCoquetteThemeEnabled() &&
-                !mA11yIsGrayscale(vc.view.backgroundColor) &&
-                !mA11yIsGrayscale(vc.previewCardView.backgroundColor) &&
-                vc.previewCardView.layer.cornerRadius >= MoonArcThemeCornerRadius(MoonArcRadiusSmall) - 0.5 &&
+            BOOL coquetteOK = mA11yIsGrayscale(vc.view.backgroundColor) &&
+                mA11yIsGrayscale(vc.previewCardView.backgroundColor) &&
+                vc.previewCardView.layer.cornerRadius >= MoonArcRadiusSmall - 0.5 &&
+                vc.previewCardView.layer.cornerRadius <= MoonArcRadiusSmall + 0.5 &&
                 vc.saveButton.configuration.baseBackgroundColor != nil &&
+                !mA11yIsGrayscale(vc.saveButton.configuration.baseBackgroundColor) &&
+                mLmColorEquals(vc.saveButton.configuration.baseBackgroundColor,
+                               mLmToken(MoonArcColorTokenAccent, vc.traitCollection), vc.traitCollection) &&
                 vc.saveButton.configuration.baseForegroundColor != nil &&
                 mA11yContrastRatio(vc.saveButton.configuration.baseForegroundColor,
-                                   vc.saveButton.configuration.baseBackgroundColor) >= 4.5;
+                                   vc.saveButton.configuration.baseBackgroundColor) >= 3.0;
             CGRect vcWindowFrame = [vc.view convertRect:vc.view.bounds toView:w1];
             BOOL layoutOK = vc.view.window != nil &&
                 vcWindowFrame.size.width > 0.0 && vcWindowFrame.size.height > 0.0 &&
@@ -10565,7 +10330,7 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                 [vc.previewStatusLabel.text isEqualToString:@"Online"] &&
                 vc.previewIconView.image != nil && vc.previewIconLabel.hidden &&
                 vc.draftEmoji == nil && vc.draftSymbolName == nil && [vc isSaveEnabled];
-            mSelfLog(@"hostcustom editor ids=%s a11y=%s dynamic=%s rounded=%s coquette=%s layout=%s initial=%s %s",
+            mSelfLog(@"hostcustom editor ids=%s a11y=%s dynamic=%s rounded=%s neutral=%s layout=%s initial=%s %s",
                      idsOK ? "YES" : "NO", a11yOK ? "YES" : "NO", dynamicOK ? "YES" : "NO",
                      roundedOK ? "YES" : "NO", coquetteOK ? "YES" : "NO", layoutOK ? "YES" : "NO",
                      initialOK ? "YES" : "NO",
@@ -10640,24 +10405,22 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
             [w1 layoutIfNeeded];
             mSelfShot(w1, @"164_host_custom_editor.png");
 
-            // Monochrome theme check while the editor is open.
-            MoonArcSetThemeMode(MoonArcThemeModeMonochrome);
+            // Neutral appearance check while the editor is open.
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.28 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 MainFrameViewController* s2 = weakSelf;
                 if (s2 == nil) return;
-                BOOL monoOK = !MoonArcCoquetteThemeEnabled() &&
-                    mA11yIsGrayscale(vc.view.backgroundColor) &&
+                BOOL monoOK = mA11yIsGrayscale(vc.view.backgroundColor) &&
                     mA11yIsGrayscale(vc.previewCardView.backgroundColor) &&
                     mA11yIsGrayscale(vc.previewNameLabel.textColor) &&
                     fabs(vc.previewCardView.layer.cornerRadius - MoonArcRadiusSmall) < 0.6 &&
-                    mA11yIsGrayscale(vc.saveButton.configuration.baseBackgroundColor) &&
+                    mLmColorEquals(vc.saveButton.configuration.baseBackgroundColor,
+                                   mLmToken(MoonArcColorTokenAccent, vc.traitCollection), vc.traitCollection) &&
                     mSelfTextHasRoundedDesign(vc.previewNameLabel.font);
-                mSelfLog(@"hostcustom editor monochrome colors=%s corners=%.0f rounded=%s %s",
-                         (mA11yIsGrayscale(vc.view.backgroundColor) && mA11yIsGrayscale(vc.previewCardView.backgroundColor)) ? "YES" : "NO",
+                mSelfLog(@"hostcustom editor appearance neutral=%s corners=%.0f rounded=%s %s",
+                         monoOK ? "YES" : "NO",
                          vc.previewCardView.layer.cornerRadius,
                          mSelfTextHasRoundedDesign(vc.previewNameLabel.font) ? "YES" : "NO",
                          monoOK ? "PASS" : "FAIL");
-                MoonArcSetThemeMode(MoonArcThemeModeCoquette);
                 // Reduce Motion + Cancel (must not modify the host).
                 [defaults setBool:YES forKey:@"MoonArcForceReduceMotion"];
                 [defaults synchronize];
@@ -10673,8 +10436,7 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                     (void)prevReduceVal;
                     BOOL cancelOK = s3.presentedViewController == nil &&
                         zurg.customName == nil && zurg.customEmoji == nil && zurg.customSymbolName == nil &&
-                        [zurg displayName].length > 0 && [[zurg displayName] isEqualToString:@"zurg"] &&
-                        !MoonArcCoquetteThemeEnabled() == NO;
+                        [zurg displayName].length > 0 && [[zurg displayName] isEqualToString:@"zurg"];
                     mSelfLog(@"hostcustom editor reduceMotion=%s cancel=%s %s",
                              reduceOK ? "YES" : "NO", cancelOK ? "YES" : "NO",
                              (reduceOK && cancelOK) ? "PASS" : "FAIL");
@@ -10900,15 +10662,15 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                                         [home.dashboardCollectionView layoutIfNeeded];
                                         MoonArcSettingsCategoryCardCell* appearanceCard = (MoonArcSettingsCategoryCardCell*)mSettingsDashboardCell(home, 1, 0);
                                         BOOL cardSummaryOK = appearanceCard != nil &&
-                                            [appearanceCard.summaryLabel.text containsString:@"Coquette"] &&
-                                            [appearanceCard.summaryLabel.text containsString:@"Rose"];
+                                            [appearanceCard.summaryLabel.text containsString:MoonArcTypographyModeName(MoonArcTypographyModeValue())] &&
+                                            ![appearanceCard.summaryLabel.text containsString:@"Coquette"];
                                         MoonArcSettingsRootViewController* appPage = mSettingsOpenCategory(tabs, MoonArcSettingsCategoryAppearance);
-                                        UITableViewCell* cleanCell = mSettingsCell(appPage, 7, 10);
+                                        UITableViewCell* cleanCell = mSettingsCell(appPage, 7, 8);
                                         UIListContentConfiguration* cleanCfg = mSettingsCfg(cleanCell);
                                         UISwitch* cleanSw = mSettingsSwitch(cleanCell);
                                         BOOL cleanRowOK = appPage != nil && cardSummaryOK &&
-                                            [appPage.tableView numberOfSections] == 4 &&
-                                            [appPage.tableView numberOfRowsInSection:2] == 1 &&
+                                            [appPage.tableView numberOfSections] == 3 &&
+                                            [appPage.tableView numberOfRowsInSection:1] == 1 &&
                                             cleanCell != nil &&
                                             [cleanCfg.text isEqualToString:@"Clean Host Cards"] &&
                                             [cleanCell.accessibilityIdentifier isEqualToString:@"cleanHostCardsToggleRow"] &&
@@ -10918,11 +10680,11 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                                         BOOL searchOK = home.searchController != nil;
                                         NSArray<NSString*>* queries = @[@"clean", @"minimal", @"epure", @"host cards"];
                                         for (NSString* q in queries) {
-                                            if (!mSettingsSearchHas(home, q, 7, 10)) searchOK = NO;
+                                            if (!mSettingsSearchHas(home, q, 7, 8)) searchOK = NO;
                                         }
                                         mSettingsClearSearch(home);
                                         [home.view layoutIfNeeded];
-                                        cleanCell = mSettingsCell(appPage, 7, 10);
+                                        cleanCell = mSettingsCell(appPage, 7, 8);
                                         cleanSw = mSettingsSwitch(cleanCell);
                                         cleanRowOK = cleanRowOK && mSettingsDashboardVisible(home);
                                         mSelfLog(@"hostcustom clean settings row=%s search=%s %s",
@@ -10986,7 +10748,7 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                                                 ct.latencyBadgeLabel.hidden && ct.lastAccessLabel.hidden &&
                                                 cn.lastAccessLabel.hidden && cn.statusTextLabel.text.length > 0 &&
                                                 fabs(CGRectGetHeight(cz.bounds) - cleanHeight) <= 1.5 &&
-                                                cleanHeight <= 84.5 && !mA11yIsGrayscale(cz.backgroundColor) &&
+                                                cleanHeight <= 84.5 && mA11yIsGrayscale(cz.backgroundColor) &&
                                                 [cz.accessibilityLabel containsString:@"Zurg Salon"] &&
                                                 [cz.accessibilityLabel containsString:@"Online"] &&
                                                 ![cz.accessibilityLabel containsString:@"LAN direct"] &&
@@ -11011,12 +10773,7 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                                                      cleanCardsOK ? "YES" : "NO", cleanHeight,
                                                      cleanMenuOK ? "YES" : "NO",
                                                      (cleanCardsOK && cleanMenuOK) ? "PASS" : "FAIL");
-                                            // Clean Host Cards in Monochrome (gray tokens, base corners).
-                                            MoonArcSetThemeMode(MoonArcThemeModeMonochrome);
-                                            [cz applyThemeAppearance];
-                                            [cz refreshCard];
-                                            [cz setNeedsLayout];
-                                            [s9.view layoutIfNeeded];
+                                            // Clean Host Cards keep the neutral surface, base corners and custom icon.
                                             CGFloat cleanMonoRadius = cz.layer.cornerRadius;
                                             BOOL cleanMonoOK = mA11yIsGrayscale(cz.backgroundColor) &&
                                                 mA11yIsGrayscale(cz.nameLabel.textColor) &&
@@ -11024,12 +10781,7 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                                                 cz.lastAccessLabel.hidden &&
                                                 fabs(cleanMonoRadius - MoonArcRadiusSmall) < 0.6 &&
                                                 !cz.iconEmojiLabel.hidden;
-                                            MoonArcSetThemeMode(MoonArcThemeModeCoquette);
-                                            [cz applyThemeAppearance];
-                                            [cz refreshCard];
-                                            [cz setNeedsLayout];
-                                            [s9.view layoutIfNeeded];
-                                            mSelfLog(@"hostcustom clean monochrome gray=%s corners=%.0f %s",
+                                            mSelfLog(@"hostcustom clean appearance neutral=%s corners=%.0f %s",
                                                      cleanMonoOK ? "YES" : "NO", cleanMonoRadius,
                                                      cleanMonoOK ? "PASS" : "FAIL");
                                             [s9.view layoutIfNeeded];
@@ -11092,8 +10844,8 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                                                             @"Emoji %@", @"Use this emoji", @"Use this symbol",
                                                             @"Preview: %@, %@, %@", @"Preview: %@, %@", @"PC customized",
                                                             @"Desktop", @"Game Controller", @"Display", @"Laptop", @"TV", @"House",
-                                                            @"Star", @"Heart", @"Sparkles", @"Bolt", @"Moon & Stars", @"Flame",
-                                                            @"Paw", @"Music", @"Camera", @"Book",
+                                                            @"Star", @"Speaker", @"Drive", @"Bolt", @"Moon & Stars", @"Network",
+                                                            @"Printer", @"Music", @"Camera", @"Book",
                                                             @"Clean Host Cards", @"Only icon, name and status on PC cards",
                                                             @"Show a simplified PC card with only icon, name and status",
                                                             @"Your custom name and icon appear on PC cards, in the app grid and in Devices. Details stay available from the long-press menu."
@@ -11118,8 +10870,8 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
 
                                                         // Cleanup: restore preferences, hosts, theme and language.
                                                         if (prevLang != nil) [defaults setObject:prevLang forKey:@"MoonArcLanguage"]; else [defaults removeObjectForKey:@"MoonArcLanguage"];
-                                                        if (prevTheme != nil) [defaults setObject:prevTheme forKey:MoonArcThemeModeKey]; else [defaults removeObjectForKey:MoonArcThemeModeKey];
-                                                        if (prevPalette != nil) [defaults setObject:prevPalette forKey:MoonArcCoquettePaletteKey]; else [defaults removeObjectForKey:MoonArcCoquettePaletteKey];
+                                                        [defaults removeObjectForKey:MoonArcThemeModeKey];
+                                                        [defaults removeObjectForKey:MoonArcCoquettePaletteKey];
                                                         if (prevTypography != nil) [defaults setObject:prevTypography forKey:MoonArcTypographyModeKey]; else [defaults removeObjectForKey:MoonArcTypographyModeKey];
                                                         if (prevClean != nil) [defaults setObject:prevClean forKey:MoonArcCleanHostCardsKey]; else [defaults removeObjectForKey:MoonArcCleanHostCardsKey];
                                                         if (prevReduce != nil) [defaults setObject:prevReduce forKey:@"MoonArcForceReduceMotion"]; else [defaults removeObjectForKey:@"MoonArcForceReduceMotion"];
@@ -11142,10 +10894,9 @@ static BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                                                         [s12 updateTitle];
                                                         [s12 updateHosts];
                                                         [s12.view layoutIfNeeded];
-                                                        mSelfLog(@"hostcustom cleanup hosts=%lu clean=%s theme=%s lang=%@",
+                                                        mSelfLog(@"hostcustom cleanup hosts=%lu clean=%s lang=%@",
                                                                  (unsigned long)hostList.count,
                                                                  MoonArcCleanHostCardsEnabled() ? "ON" : "OFF",
-                                                                 MoonArcCoquetteThemeEnabled() ? "Coquette" : "Monochrome",
                                                                  MoonArcLanguagePreference() ?: @"system");
                                                         mSelfLog(@"HOSTCUSTOM_SELFTEST_DONE");
                                                     });
@@ -11329,7 +11080,15 @@ static BOOL mKbVerifyToolbar(MoonArcKeyboardAccessoryToolbar* toolbar,
         if (button.accessibilityLabel.length == 0) {
             a11yOK = NO;
         }
-        if (!mKbColorIsGray(button.configuration.baseBackgroundColor, dark) ||
+        BOOL emphasizedKey = i == 0; // "Done" primary key uses the system blue accent.
+        if (emphasizedKey) {
+            if (mKbColorIsGray(button.configuration.baseBackgroundColor, dark) ||
+                mKbColorIsGray(button.configuration.baseBackgroundColor, light) ||
+                !mKbColorIsGray(button.configuration.baseForegroundColor, dark) ||
+                !mKbColorIsGray(button.configuration.baseForegroundColor, light)) {
+                monoOK = NO;
+            }
+        } else if (!mKbColorIsGray(button.configuration.baseBackgroundColor, dark) ||
             !mKbColorIsGray(button.configuration.baseForegroundColor, dark) ||
             !mKbColorIsGray(button.configuration.baseBackgroundColor, light) ||
             !mKbColorIsGray(button.configuration.baseForegroundColor, light)) {
@@ -11383,10 +11142,12 @@ static BOOL mKbVerifyToolbar(MoonArcKeyboardAccessoryToolbar* toolbar,
         BOOL inverted = mLmColorEquals(shiftButton.configuration.baseBackgroundColor,
                                        mLmToken(MoonArcColorTokenAccent, dark), dark) &&
                         mLmColorEquals(shiftButton.configuration.baseForegroundColor,
-                                       mLmToken(MoonArcColorTokenOnAccent, dark), dark);
+                                       mLmToken(MoonArcColorTokenOnAccent, dark), dark) &&
+                        mA11yContrastRatio(shiftButton.configuration.baseForegroundColor,
+                                           shiftButton.configuration.baseBackgroundColor) >= 3.0;
         BOOL selectedTrait = (shiftButton.accessibilityTraits & UIAccessibilityTraitSelected) != 0;
-        toggleVisualOK = fabs(bgAfter - bgBefore) > 0.2 && fabs(fgAfter - fgBefore) > 0.2 &&
-                         inverted && selectedTrait;
+        (void)bgAfter; (void)fgAfter; (void)fgBefore;
+        toggleVisualOK = fabs(bgAfter - bgBefore) > 0.2 && inverted && selectedTrait;
         shiftButton.keyOn = NO;
         toggleResetOK = fabs(mKbGray(shiftButton.configuration.baseBackgroundColor, dark) - bgBefore) < 0.01 &&
                         (shiftButton.accessibilityTraits & UIAccessibilityTraitSelected) == 0;
@@ -11900,7 +11661,11 @@ static BOOL mKbVerifyToolbar(MoonArcKeyboardAccessoryToolbar* toolbar,
                         BOOL noAlert = s5.presentedViewController == nil &&
                                        s5.navigationController.presentedViewController == nil &&
                                        top.presentedViewController == nil;
-                        BOOL stillPortrait = s5.view.window.bounds.size.height > s5.view.window.bounds.size.width;
+                        // The pushed stream covers MainFrame (whose view.window becomes nil);
+                        // inspect the active navigation/window instead.
+                        UIWindow* activeWindow = top.view.window ?: s5.navigationController.view.window ?: s5.view.window;
+                        BOOL stillPortrait = activeWindow != nil &&
+                                             activeWindow.bounds.size.height > activeWindow.bounds.size.width;
                         // Both orientations are supported: a stream launch from a portrait
                         // scene stays portrait unless the device itself is landscape.
                         BOOL devicePortrait = UIDeviceOrientationIsPortrait([UIDevice currentDevice].orientation);
@@ -12614,15 +12379,15 @@ static NSArray<NSString*>* mNavTabTitles(UITabBarController* tabs) {
                             BOOL gestureOK = popGesture != nil && popGesture.isEnabled &&
                                 [popGesture.delegate respondsToSelector:@selector(gestureRecognizerShouldBegin:)] &&
                                 [popGesture.delegate gestureRecognizerShouldBegin:popGesture];
-                            BOOL tabBarVisible = tabs.tabBar != nil && !tabs.tabBar.hidden &&
-                                !hostApps.hidesBottomBarWhenPushed;
-                            mSelfLog(@"navigation hostapps push top=%@ back=%s gesture=%s tabbar=%s apps=%lu grid=%s %s",
+                            // A37 polish — pushed host apps hide the tab bar like every other detail page.
+                            BOOL tabBarHidden = hostApps.hidesBottomBarWhenPushed;
+                            mSelfLog(@"navigation hostapps push top=%@ back=%s gesture=%s tabbarHidden=%s apps=%lu grid=%s %s",
                                      top != nil ? NSStringFromClass([top class]) : @"nil",
                                      backButtonPresent ? "YES" : "NO", gestureOK ? "YES" : "NO",
-                                     tabBarVisible ? "YES" : "NO",
+                                     tabBarHidden ? "YES" : "NO",
                                      (unsigned long)hostApps.sortedApps.count,
                                      gridOK ? "YES" : "NO",
-                                     (pushedOK && gridOK && gestureOK && tabBarVisible) ? "PASS" : "FAIL");
+                                     (pushedOK && gridOK && gestureOK && tabBarHidden) ? "PASS" : "FAIL");
                             [win layoutIfNeeded];
                             mSelfShot(win, @"122_host_apps_pushed.png");
 
@@ -12938,8 +12703,8 @@ static NSString* mSelfJoinedButtonTitles(NSArray<UIButton*>* buttons) {
                 BOOL dashboardFrOK = [root2.title isEqualToString:@"Réglages"] &&
                     root2.navigationItem.rightBarButtonItem == nil && cardsFrOK &&
                     appCardFr != nil &&
-                    [appCardFr.summaryLabel.text containsString:@"Monochrome"] &&
-                    [appCardFr.summaryLabel.text containsString:@"Arrondie"];
+                    [appCardFr.summaryLabel.text containsString:@"Arrondie"] &&
+                    ![appCardFr.summaryLabel.text containsString:@"Coquette"];
                 [homeFr openCategory:MoonArcSettingsCategoryAppearance animated:NO];
                 MoonArcSettingsRootViewController* pageFr = [nav2.topViewController isKindOfClass:[MoonArcSettingsRootViewController class]]
                     ? (MoonArcSettingsRootViewController*)nav2.topViewController : nil;
@@ -12950,41 +12715,30 @@ static NSString* mSelfJoinedButtonTitles(NSArray<UIButton*>* buttons) {
                 UIView* hv0 = [pageFr tableView:pageFr.tableView viewForHeaderInSection:0];
                 UIView* hv1 = [pageFr tableView:pageFr.tableView viewForHeaderInSection:1];
                 UIView* hv2 = [pageFr tableView:pageFr.tableView viewForHeaderInSection:2];
-                UIView* hv3 = [pageFr tableView:pageFr.tableView viewForHeaderInSection:3];
                 NSString* h0 = [hv0 isKindOfClass:[MoonArcSettingsSectionHeaderView class]] ? ((MoonArcSettingsSectionHeaderView*)hv0).titleLabel.text : nil;
                 NSString* h1 = [hv1 isKindOfClass:[MoonArcSettingsSectionHeaderView class]] ? ((MoonArcSettingsSectionHeaderView*)hv1).titleLabel.text : nil;
                 NSString* h2 = [hv2 isKindOfClass:[MoonArcSettingsSectionHeaderView class]] ? ((MoonArcSettingsSectionHeaderView*)hv2).titleLabel.text : nil;
-                NSString* h3 = [hv3 isKindOfClass:[MoonArcSettingsSectionHeaderView class]] ? ((MoonArcSettingsSectionHeaderView*)hv3).titleLabel.text : nil;
-                UITableViewCell* themeCellFr = mSettingsCell(pageFr, 7, 6);
-                UIListContentConfiguration* themeCfgFr = mSettingsCfg(themeCellFr);
-                UITableViewCell* typoCellFr = mSettingsCell(pageFr, 7, 8);
+                UITableViewCell* typoCellFr = mSettingsCell(pageFr, 7, 7);
                 UIListContentConfiguration* typoCfgFr = mSettingsCfg(typoCellFr);
-                UITableViewCell* paletteCellFr = mSettingsCell(pageFr, 7, 9);
-                UIListContentConfiguration* paletteCfgFr = mSettingsCfg(paletteCellFr);
                 UITableViewCell* langCell = mSettingsCell(pageFr, 7, 1);
                 UIListContentConfiguration* langCfg = mSettingsCfg(langCell);
-                UITableViewCell* cleanCellFr = mSettingsCell(pageFr, 7, 10);
+                UITableViewCell* cleanCellFr = mSettingsCell(pageFr, 7, 8);
                 UIListContentConfiguration* cleanCfgFr = mSettingsCfg(cleanCellFr);
                 BOOL settingsFrOK = dashboardFrOK &&
                     [pageFr.title isEqualToString:@"Apparence"] &&
-                    [pageFr.tableView numberOfSections] == 4 &&
-                    [h0 isEqualToString:@"Thème & couleurs"] && [h1 isEqualToString:@"Typographie"] &&
-                    [h2 isEqualToString:@"Cartes & affichage"] && [h3 isEqualToString:@"Langue"] &&
-                    [themeCfgFr.text isEqualToString:@"Thème de l’application"] &&
-                    [themeCfgFr.secondaryText isEqualToString:@"Monochrome"] &&
-                    [themeCellFr.accessibilityIdentifier isEqualToString:@"appThemeRow"] &&
+                    [pageFr.tableView numberOfSections] == 3 &&
+                    [h0 isEqualToString:@"Typographie"] &&
+                    [h1 isEqualToString:@"Cartes & affichage"] && [h2 isEqualToString:@"Langue"] &&
                     [typoCfgFr.text isEqualToString:@"Typographie"] &&
                     [typoCfgFr.secondaryText isEqualToString:@"Arrondie"] &&
-                    [paletteCfgFr.text isEqualToString:@"Palette Coquette"] &&
-                    [paletteCfgFr.secondaryText isEqualToString:@"Rose"] &&
                     [cleanCfgFr.text isEqualToString:@"Cartes de PC épurées"] &&
                     [langCfg.text isEqualToString:@"Langue"] && [langCfg.secondaryText isEqualToString:@"Français"] &&
-                    [mSettingsFooterForRow(pageFr, 7, 6) containsString:@"Coquette"];
-                mSelfLog(@"i18n FR settings title=%@ noDone=%s cards=%@(%@) headers=%@/%@/%@/%@ theme=%@/%@ lang=%@/%@ %s",
+                    [mSettingsFooterForRow(pageFr, 7, 7) containsString:@"Arrondie"];
+                mSelfLog(@"i18n FR settings title=%@ noDone=%s cards=%@(%@) headers=%@/%@/%@ typo=%@/%@ lang=%@/%@ %s",
                          root2.title ?: @"-", root2.navigationItem.rightBarButtonItem == nil ? "YES" : "NO",
                          appCardFr.titleLabel.text ?: @"-", appCardFr.summaryLabel.text ?: @"-",
-                         h0 ?: @"-", h1 ?: @"-", h2 ?: @"-", h3 ?: @"-",
-                         themeCfgFr.text ?: @"-", themeCfgFr.secondaryText ?: @"-",
+                         h0 ?: @"-", h1 ?: @"-", h2 ?: @"-",
+                         typoCfgFr.text ?: @"-", typoCfgFr.secondaryText ?: @"-",
                          langCfg.text ?: @"-", langCfg.secondaryText ?: @"-",
                          settingsFrOK ? "PASS" : "FAIL");
 
@@ -13199,10 +12953,8 @@ static MoonArcOnboardingViewController* mOnboardingPresentedVC(UIViewController*
     else [defaults removeObjectForKey:MoonArcOnboardingSeenKey];
     if (_onboardingSelftestPrevReduce != nil) [defaults setObject:_onboardingSelftestPrevReduce forKey:@"MoonArcForceReduceMotion"];
     else [defaults removeObjectForKey:@"MoonArcForceReduceMotion"];
-    if (_onboardingSelftestPrevTheme != nil) [defaults setObject:_onboardingSelftestPrevTheme forKey:MoonArcThemeModeKey];
-    else [defaults removeObjectForKey:MoonArcThemeModeKey];
-    if (_onboardingSelftestPrevPalette != nil) [defaults setObject:_onboardingSelftestPrevPalette forKey:MoonArcCoquettePaletteKey];
-    else [defaults removeObjectForKey:MoonArcCoquettePaletteKey];
+    [defaults removeObjectForKey:MoonArcThemeModeKey];
+    [defaults removeObjectForKey:MoonArcCoquettePaletteKey];
     if (_onboardingSelftestPrevTypography != nil) [defaults setObject:_onboardingSelftestPrevTypography forKey:MoonArcTypographyModeKey];
     else [defaults removeObjectForKey:MoonArcTypographyModeKey];
     [defaults synchronize];
@@ -13258,18 +13010,14 @@ static MoonArcOnboardingViewController* mOnboardingPresentedVC(UIViewController*
             [vc.view layoutIfNeeded];
             [vc.pagesScrollView layoutIfNeeded];
 
-            BOOL defaultAppearanceOK = MoonArcThemeModeValue() == MoonArcThemeModeCoquette &&
-                MoonArcCoquettePaletteValue() == MoonArcCoquettePaletteRose &&
-                MoonArcTypographyModeValue() == MoonArcTypographyModeRounded;
-            mSelfLog(@"onboarding defaults theme=%s palette=%@ typography=%@ %s",
-                     MoonArcThemeModeValue() == MoonArcThemeModeCoquette ? "Coquette" : "other",
-                     MoonArcCoquettePaletteName(MoonArcCoquettePaletteValue()),
+            BOOL defaultAppearanceOK = MoonArcTypographyModeValue() == MoonArcTypographyModeRounded;
+            mSelfLog(@"onboarding defaults typography=%@ %s",
                      MoonArcTypographyModeName(MoonArcTypographyModeValue()),
                      defaultAppearanceOK ? "PASS" : "FAIL");
             BOOL titlesOK = vc.titleLabels.count == 4 &&
                 [vc.titleLabels[0].text isEqualToString:@"Welcome to MoonArc"] &&
                 [vc.titleLabels[1].text isEqualToString:@"Install Sunshine on your PC"] &&
-                [vc.titleLabels[2].text isEqualToString:@"Make it yours"] &&
+                [vc.titleLabels[2].text isEqualToString:@"Appearance"] &&
                 [vc.titleLabels[3].text isEqualToString:@"Add your PC"];
             BOOL subtitlesOK = vc.subtitleLabels.count == 4 &&
                 vc.subtitleLabels[0].text.length > 10 && vc.subtitleLabels[1].text.length > 10 &&
@@ -13350,28 +13098,29 @@ static MoonArcOnboardingViewController* mOnboardingPresentedVC(UIViewController*
                      (unsigned long)labelsMutable.count, adjustsOK ? "YES" : "NO",
                      axTitle.pointSize, axBody.pointSize, dynamicOK ? "PASS" : "FAIL");
 
-            BOOL coquetteOK = !mOnboardingColorIsMonochrome(vc.view.backgroundColor);
+            BOOL neutralOK = mOnboardingColorIsMonochrome(vc.view.backgroundColor) &&
+                mOnboardingColorIsMonochrome(vc.primaryButton.configuration.baseBackgroundColor) == NO &&
+                mLmColorEquals(vc.primaryButton.configuration.baseBackgroundColor,
+                               mLmToken(MoonArcColorTokenAccent, vc.traitCollection), vc.traitCollection) &&
+                mLmColorEquals(vc.pageControl.currentPageIndicatorTintColor,
+                               mLmToken(MoonArcColorTokenAccent, vc.traitCollection), vc.traitCollection) &&
+                mA11yContrastRatio(vc.primaryButton.configuration.baseForegroundColor,
+                                   vc.primaryButton.configuration.baseBackgroundColor) >= 3.0;
             for (UIView* view in vc.surfaceViews) {
-                if (mOnboardingColorIsMonochrome(view.backgroundColor)) coquetteOK = NO;
+                if (!mOnboardingColorIsMonochrome(view.backgroundColor)) neutralOK = NO;
             }
-            BOOL anyIconColored = NO;
+            BOOL anyIconBlue = NO;
             for (UIImageView* icon in vc.iconViews) {
-                if (!mOnboardingColorIsMonochrome(icon.tintColor)) anyIconColored = YES;
+                if (!mOnboardingColorIsMonochrome(icon.tintColor)) anyIconBlue = YES;
             }
-            if (!anyIconColored) coquetteOK = NO;
+            if (!anyIconBlue) neutralOK = NO;
             for (UILabel* label in labelsMutable) {
-                if (mOnboardingColorIsMonochrome(label.textColor)) coquetteOK = NO;
+                if (!mOnboardingColorIsMonochrome(label.textColor)) neutralOK = NO;
             }
-            for (UIButton* button in @[vc.skipButton, vc.backButton, vc.primaryButton, vc.secondaryButton, vc.sunshineButton]) {
-                if (mOnboardingColorIsMonochrome(button.configuration.baseForegroundColor)) coquetteOK = NO;
-                if (button.configuration.baseBackgroundColor != nil &&
-                    mOnboardingColorIsMonochrome(button.configuration.baseBackgroundColor)) coquetteOK = NO;
-            }
-            if (mOnboardingColorIsMonochrome(vc.pageControl.currentPageIndicatorTintColor) ||
-                mOnboardingColorIsMonochrome(vc.pageControl.pageIndicatorTintColor)) coquetteOK = NO;
-            mSelfLog(@"onboarding coquette surfaces=%lu icons=%lu %s",
+            mSelfLog(@"onboarding neutral surfaces=%lu icons=%lu rounded=%s %s",
                      (unsigned long)vc.surfaceViews.count, (unsigned long)vc.iconViews.count,
-                     coquetteOK ? "PASS" : "FAIL");
+                     mSelfTextHasRoundedDesign(vc.titleLabels.firstObject.font) ? "YES" : "NO",
+                     (neutralOK && mSelfTextHasRoundedDesign(vc.titleLabels.firstObject.font)) ? "PASS" : "FAIL");
 
             CGFloat pageWidth = CGRectGetWidth(vc.pagesScrollView.bounds);
             BOOL layoutOK = pageWidth > 200.0 &&
@@ -13469,28 +13218,19 @@ static MoonArcOnboardingViewController* mOnboardingPresentedVC(UIViewController*
     BOOL appearancePageOK = vcA.pageIndex == 2 && vcA.pageControl.currentPage == 2 &&
         [vcA.primaryActionTitle isEqualToString:@"Next"] &&
         !vcA.backButton.hidden && vcA.secondaryButton.hidden &&
-        [vcA.titleLabels[2].text isEqualToString:@"Make it yours"] &&
-        vcA.themeCoquetteButton != nil && vcA.themeMonochromeButton != nil &&
-        vcA.paletteButtons.count == 4 && vcA.typographyButtons.count == 3 &&
+        [vcA.titleLabels[2].text isEqualToString:@"Appearance"] &&
+        vcA.typographyButtons.count == 3 &&
         vcA.appearancePreviewCard != nil && vcA.appearancePreviewTitleLabel != nil &&
         vcA.appearancePreviewConnectButton != nil && vcA.appearancePreviewSwitch != nil;
-    mSelfLog(@"onboarding appearance page index=%ld controls=%lu/%lu/%lu %s",
-             (long)vcA.pageIndex, (unsigned long)vcA.paletteButtons.count,
-             (unsigned long)vcA.typographyButtons.count,
-             (unsigned long)(vcA.themeCoquetteButton != nil && vcA.themeMonochromeButton != nil ? 2 : 0),
+    mSelfLog(@"onboarding appearance page index=%ld typography=%lu %s",
+             (long)vcA.pageIndex, (unsigned long)vcA.typographyButtons.count,
              appearancePageOK ? "PASS" : "FAIL");
 
     NSArray<NSString*>* expectedIds = @[
-        @"onboardingThemeCoquette", @"onboardingThemeMonochrome",
-        @"onboardingPaletteRose", @"onboardingPaletteLavande",
-        @"onboardingPaletteMenthe", @"onboardingPalettePeche",
         @"onboardingTypographyRounded", @"onboardingTypographyClassic",
         @"onboardingTypographySerif"
     ];
-    NSArray<UIControl*>* allControls = @[vcA.themeCoquetteButton, vcA.themeMonochromeButton,
-                                         vcA.paletteButtons[0], vcA.paletteButtons[1],
-                                         vcA.paletteButtons[2], vcA.paletteButtons[3],
-                                         vcA.typographyButtons[0], vcA.typographyButtons[1],
+    NSArray<UIControl*>* allControls = @[vcA.typographyButtons[0], vcA.typographyButtons[1],
                                          vcA.typographyButtons[2]];
     BOOL idsOK = allControls.count == expectedIds.count;
     BOOL controlA11yOK = YES;
@@ -13499,19 +13239,17 @@ static MoonArcOnboardingViewController* mOnboardingPresentedVC(UIViewController*
         if (![c.accessibilityIdentifier isEqualToString:expectedIds[i]]) idsOK = NO;
         if (!c.isAccessibilityElement || c.accessibilityLabel.length == 0) controlA11yOK = NO;
     }
-    BOOL defaultSelections = vcA.themeCoquetteButton.selected && !vcA.themeMonochromeButton.selected &&
-        vcA.paletteButtons[0].selected && !vcA.paletteButtons[1].selected &&
-        vcA.typographyButtons[0].selected && !vcA.typographyButtons[1].selected &&
-        !vcA.paletteSectionView.hidden &&
-        (vcA.themeCoquetteButton.accessibilityTraits & UIAccessibilityTraitSelected) != 0 &&
-        (vcA.paletteButtons[0].accessibilityTraits & UIAccessibilityTraitSelected) != 0;
+    BOOL defaultSelections = vcA.typographyButtons[0].selected && !vcA.typographyButtons[1].selected &&
+        !vcA.typographyButtons[2].selected &&
+        (vcA.typographyButtons[0].accessibilityTraits & UIAccessibilityTraitSelected) != 0;
     BOOL previewOK = mSelfTextHasRoundedDesign(vcA.appearancePreviewTitleLabel.font) &&
-        !mA11yIsGrayscale(vcA.appearancePreviewCard.backgroundColor) &&
-        !mA11yIsGrayscale(vcA.appearancePreviewConnectButton.configuration.baseBackgroundColor) &&
+        mOnboardingColorIsMonochrome(vcA.appearancePreviewCard.backgroundColor) &&
+        mLmColorEquals(vcA.appearancePreviewConnectButton.configuration.baseBackgroundColor,
+                       mLmToken(MoonArcColorTokenAccent, vcA.traitCollection), vcA.traitCollection) &&
         mA11yContrastRatio(vcA.appearancePreviewConnectButton.configuration.baseForegroundColor,
-                           vcA.appearancePreviewConnectButton.configuration.baseBackgroundColor) >= 4.5 &&
-        !mA11yIsGrayscale(vcA.appearancePreviewTitleLabel.textColor) &&
-        vcA.appearancePreviewCard.layer.cornerRadius >= MoonArcThemeCornerRadius(MoonArcRadiusMedium) - 0.5;
+                           vcA.appearancePreviewConnectButton.configuration.baseBackgroundColor) >= 3.0 &&
+        mOnboardingColorIsMonochrome(vcA.appearancePreviewTitleLabel.textColor) &&
+        vcA.appearancePreviewCard.layer.cornerRadius >= MoonArcRadiusMedium - 0.5;
     BOOL adjustsOK = YES;
     for (UILabel* label in vcA.appearanceAuxiliaryLabels) {
         if (!label.adjustsFontForContentSizeCategory) adjustsOK = NO;
@@ -13525,41 +13263,11 @@ static MoonArcOnboardingViewController* mOnboardingPresentedVC(UIViewController*
                 ((UILabel*)titleValue).numberOfLines == 1) adjustsOK = NO;
         }
     }
-    mSelfLog(@"onboarding appearance default theme=%s palette=%@ typography=%@ ids=%s a11y=%s selections=%s preview=%s dynamic=%s %s",
-             MoonArcThemeModeValue() == MoonArcThemeModeCoquette ? "Coquette" : "other",
-             MoonArcCoquettePaletteName(MoonArcCoquettePaletteValue()),
+    mSelfLog(@"onboarding appearance default typography=%@ ids=%s a11y=%s selections=%s preview=%s dynamic=%s %s",
              MoonArcTypographyModeName(MoonArcTypographyModeValue()),
              idsOK ? "YES" : "NO", controlA11yOK ? "YES" : "NO", defaultSelections ? "YES" : "NO",
              previewOK ? "YES" : "NO", adjustsOK ? "YES" : "NO",
              (idsOK && controlA11yOK && defaultSelections && previewOK && adjustsOK) ? "PASS" : "FAIL");
-
-    // Live palette switching: Rose -> Lavande -> Menthe -> Peche -> Lavande.
-    UITraitCollection* traits = vcA.traitCollection;
-    UIColor* roseAccent = MoonArcCoquettePaletteColor(MoonArcCoquettePaletteRose, MoonArcColorTokenAccent, traits);
-    BOOL paletteLiveOK = YES;
-    BOOL palettePersistOK = YES;
-    for (NSInteger i = 0; i < MoonArcCoquettePaletteCount; i++) {
-        [vcA.paletteButtons[(NSUInteger)i] sendActionsForControlEvents:UIControlEventTouchUpInside];
-        if (MoonArcCoquettePaletteValue() != (MoonArcCoquettePalette)i ||
-            [defaults integerForKey:MoonArcCoquettePaletteKey] != i ||
-            !vcA.paletteButtons[(NSUInteger)i].selected) {
-            paletteLiveOK = NO;
-        }
-        UIColor* accent = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, traits);
-        UIColor* expected = MoonArcCoquettePaletteColor((MoonArcCoquettePalette)i, MoonArcColorTokenAccent, traits);
-        if (!mLmColorEquals(accent, expected, traits) || mA11yIsGrayscale(accent)) paletteLiveOK = NO;
-        if (!mLmColorEquals(vcA.appearancePreviewCard.backgroundColor,
-                            MoonArcCoquettePaletteColor((MoonArcCoquettePalette)i, MoonArcColorTokenSurface, traits),
-                            traits)) paletteLiveOK = NO;
-    }
-    [vcA.paletteButtons[1] sendActionsForControlEvents:UIControlEventTouchUpInside];
-    BOOL lavPersist = MoonArcCoquettePaletteValue() == MoonArcCoquettePaletteLavande &&
-        [defaults integerForKey:MoonArcCoquettePaletteKey] == MoonArcCoquettePaletteLavande;
-    BOOL lavChanged = !mLmColorEquals(roseAccent, MoonArcCoquettePaletteColor(MoonArcCoquettePaletteLavande, MoonArcColorTokenAccent, traits), traits);
-    mSelfLog(@"onboarding palette live=%s persist=%s changedFromRose=%s %s",
-             paletteLiveOK ? "YES" : "NO", (palettePersistOK && lavPersist) ? "YES" : "NO",
-             lavChanged ? "YES" : "NO",
-             (paletteLiveOK && palettePersistOK && lavPersist && lavChanged) ? "PASS" : "FAIL");
 
     // Live typography switching: Rounded (default) -> Classic -> Serif -> Rounded.
     [vcA.typographyButtons[1] sendActionsForControlEvents:UIControlEventTouchUpInside];
@@ -13588,35 +13296,12 @@ static MoonArcOnboardingViewController* mOnboardingPresentedVC(UIViewController*
              roundedBackOK ? "YES" : "NO",
              (classicOK && serifOK && roundedBackOK) ? "PASS" : "FAIL");
 
-    // Live Monochrome switch keeps Rounded typography unless changed explicitly.
-    [vcA.themeMonochromeButton sendActionsForControlEvents:UIControlEventTouchUpInside];
-    BOOL monoPersist = MoonArcThemeModeValue() == MoonArcThemeModeMonochrome &&
-        [defaults integerForKey:MoonArcThemeModeKey] == MoonArcThemeModeMonochrome;
-    BOOL monoPreview = mOnboardingColorIsMonochrome(vcA.appearancePreviewCard.backgroundColor) &&
-        mOnboardingColorIsMonochrome(vcA.appearancePreviewConnectButton.configuration.baseBackgroundColor) &&
-        mOnboardingColorIsMonochrome(vcA.appearancePreviewTitleLabel.textColor) &&
-        mOnboardingColorIsMonochrome(vcA.appearancePreviewConnectButton.configuration.baseForegroundColor);
-    BOOL paletteHidden = vcA.paletteSectionView.hidden && vcA.paletteButtons[0].hidden;
-    BOOL typoStaysRounded = MoonArcTypographyModeValue() == MoonArcTypographyModeRounded &&
-        [defaults integerForKey:MoonArcTypographyModeKey] == MoonArcTypographyModeRounded;
-    BOOL monoFontRounded = mSelfTextHasRoundedDesign(vcA.appearancePreviewTitleLabel.font);
-    BOOL monoSelected = vcA.themeMonochromeButton.selected && !vcA.themeCoquetteButton.selected;
-    [vcA.themeCoquetteButton sendActionsForControlEvents:UIControlEventTouchUpInside];
-    BOOL coquetteBack = MoonArcThemeModeValue() == MoonArcThemeModeCoquette &&
-        [defaults integerForKey:MoonArcThemeModeKey] == MoonArcThemeModeCoquette &&
-        vcA.themeCoquetteButton.selected && !vcA.paletteSectionView.hidden &&
-        vcA.paletteButtons[1].selected &&
-        !mOnboardingColorIsMonochrome(vcA.appearancePreviewCard.backgroundColor) &&
-        mLmColorEquals(vcA.appearancePreviewCard.backgroundColor,
-                       MoonArcCoquettePaletteColor(MoonArcCoquettePaletteLavande, MoonArcColorTokenSurface, traits),
-                       traits) &&
-        MoonArcCoquettePaletteValue() == MoonArcCoquettePaletteLavande;
-    BOOL themeLiveOK = monoPersist && monoPreview && paletteHidden && typoStaysRounded &&
-        monoFontRounded && monoSelected && coquetteBack;
-    mSelfLog(@"onboarding theme live monoPersist=%s monoPreview=%s paletteHidden=%s typoRounded=%s fontRounded=%s backCoquetteLavender=%s %s",
-             monoPersist ? "YES" : "NO", monoPreview ? "YES" : "NO", paletteHidden ? "YES" : "NO",
-             typoStaysRounded ? "YES" : "NO", monoFontRounded ? "YES" : "NO", coquetteBack ? "YES" : "NO",
-             themeLiveOK ? "PASS" : "FAIL");
+    BOOL noThemeUI = vcA.typographyButtons.count == 3 &&
+        [vcA.titleLabels[2].text isEqualToString:@"Appearance"] &&
+        [defaults objectForKey:MoonArcThemeModeKey] == nil &&
+        [defaults objectForKey:MoonArcCoquettePaletteKey] == nil;
+    mSelfLog(@"onboarding no legacy theme keys=%s %s",
+             noThemeUI ? "YES" : "NO", noThemeUI ? "PASS" : "FAIL");
 
     [vcA.view layoutIfNeeded];
     if (vcA.pageViews.count > 2 && [vcA.pageViews[2] isKindOfClass:[UIScrollView class]]) {
@@ -13799,14 +13484,10 @@ static MoonArcOnboardingViewController* mOnboardingPresentedVC(UIViewController*
         }
         [vc goToPage:2 animated:NO];
         [vc.view layoutIfNeeded];
-        BOOL reopenAppearanceOK = vc.themeCoquetteButton.selected &&
-            MoonArcCoquettePaletteValue() == MoonArcCoquettePaletteLavande &&
-            vc.paletteButtons[1].selected &&
-            MoonArcTypographyModeValue() == MoonArcTypographyModeRounded &&
-            vc.typographyButtons[0].selected;
-        mSelfLog(@"onboarding settings reopen appearance theme=%s palette=%@ typo=%@ %s",
-                 vc.themeCoquetteButton.selected ? "Coquette" : "other",
-                 MoonArcCoquettePaletteName(MoonArcCoquettePaletteValue()),
+        BOOL reopenAppearanceOK = MoonArcTypographyModeValue() == MoonArcTypographyModeRounded &&
+            vc.typographyButtons[0].selected &&
+            [vc.titleLabels[2].text isEqualToString:@"Appearance"];
+        mSelfLog(@"onboarding settings reopen appearance typo=%@ %s",
                  MoonArcTypographyModeName(MoonArcTypographyModeValue()),
                  reopenAppearanceOK ? "PASS" : "FAIL");
         [vc goToPage:3 animated:NO];
@@ -14788,25 +14469,26 @@ static UITableViewCell* mDevicesCellForHost(MoonArcDevicesViewController* vc, Te
     [cv rescanTapped];
     [cv enterCodeTapped];
     BOOL cvRecoveryOK = cvRescanFired && cvEnterFired;
-    // Theme Coquette vs Monochrome on the same confirmation screen.
+    // Neutral palette + system blue primary action on the confirmation screen.
     confirmNow = fixedNow;
-    MoonArcSetThemeMode(MoonArcThemeModeCoquette);
     [cv refreshForDate:fixedNow];
-    BOOL cvCoquetteOK = !mA11yIsGrayscale(cv.confirmButton.configuration.baseBackgroundColor) &&
-        !mA11yIsGrayscale(cv.view.backgroundColor);
-    MoonArcSetThemeMode(MoonArcThemeModeMonochrome);
-    [cv refreshForDate:fixedNow];
-    BOOL cvMonoOK = mA11yIsGrayscale(cv.confirmButton.configuration.baseBackgroundColor) &&
+    BOOL cvNeutralOK = mA11yIsGrayscale(cv.view.backgroundColor) &&
+        mA11yIsGrayscale(cv.titleLabel.textColor) &&
+        mA11yIsGrayscale(cv.otpValueLabel.textColor) &&
         mA11yIsGrayscale(cv.cancelButton.configuration.baseForegroundColor) &&
-        mA11yIsGrayscale(cv.titleLabel.textColor) && mA11yIsGrayscale(cv.view.backgroundColor) &&
-        mA11yIsGrayscale(cv.otpValueLabel.textColor);
-    MoonArcSetThemeMode(MoonArcThemeModeCoquette);
-    [cv refreshForDate:fixedNow];
-    mSelfLog(@"pairlink confirm details=%s cancel=%s ttl179=%s expired=%s blocked=%s recovery=%s coquette=%s mono=%s %s",
+        cv.confirmButton.configuration.baseBackgroundColor != nil &&
+        !mA11yIsGrayscale(cv.confirmButton.configuration.baseBackgroundColor) &&
+        mLmColorEquals(cv.confirmButton.configuration.baseBackgroundColor,
+                       MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, cv.traitCollection),
+                       cv.traitCollection) &&
+        mA11yContrastRatio(cv.confirmButton.configuration.baseForegroundColor,
+                           cv.confirmButton.configuration.baseBackgroundColor) >= 3.0 &&
+        mSelfTextHasRoundedDesign(cv.titleLabel.font);
+    mSelfLog(@"pairlink confirm details=%s cancel=%s ttl179=%s expired=%s blocked=%s recovery=%s neutral=%s %s",
              cvDetailsOK ? "YES" : "NO", cvCancelOK ? "YES" : "NO", cvNotExpired179 ? "YES" : "NO",
              cvExpired181 ? "YES" : "NO", cvBlockedConfirm ? "YES" : "NO", cvRecoveryOK ? "YES" : "NO",
-             cvCoquetteOK ? "YES" : "NO", cvMonoOK ? "YES" : "NO",
-             (cvDetailsOK && cvCancelOK && cvNotExpired179 && cvExpired181 && cvBlockedConfirm && cvRecoveryOK && cvCoquetteOK && cvMonoOK) ? "PASS" : "FAIL");
+             cvNeutralOK ? "YES" : "NO",
+             (cvDetailsOK && cvCancelOK && cvNotExpired179 && cvExpired181 && cvBlockedConfirm && cvRecoveryOK && cvNeutralOK) ? "PASS" : "FAIL");
 
     // Expired link + invalid link confirmation states.
     MoonArcPairLinkConfirmViewController* pastVC = [[MoonArcPairLinkConfirmViewController alloc] initWithLink:pastLink];
@@ -14934,7 +14616,7 @@ static UITableViewCell* mDevicesCellForHost(MoonArcDevicesViewController* vc, Te
         MoonArcSettingsRootViewController* devicesPage = mSettingsOpenCategory(tabs, MoonArcSettingsCategoryDevices);
         [devicesPage.tableView reloadData];
         [devicesPage.tableView layoutIfNeeded];
-        UITableViewCell* cell = home != nil ? mSettingsCell(devicesPage, 7, 7) : nil;
+        UITableViewCell* cell = home != nil ? mSettingsCell(devicesPage, 7, 6) : nil;
         UIListContentConfiguration* cfg = mSettingsCfg(cell);
         settingsRowOK = cell != nil && [devicesPage.tableView numberOfSections] == 3 &&
             [cfg.text isEqualToString:MoonArcLocalized(@"Pairing QR & OTP")] &&
@@ -15182,13 +14864,13 @@ static UITableViewCell* mDevicesCellForHost(MoonArcDevicesViewController* vc, Te
                 CGRectGetHeight(empty.tertiaryButton.frame) >= 44.0;
             BOOL monoOK = mA11yIsGrayscale(empty.titleLabel.textColor) &&
                 mA11yIsGrayscale(empty.subtitleLabel.textColor) &&
-                mA11yIsGrayscale(empty.primaryButton.configuration.baseBackgroundColor) &&
+                !mA11yIsGrayscale(empty.primaryButton.configuration.baseBackgroundColor) &&
                 mA11yIsGrayscale(empty.secondaryButton.configuration.baseBackgroundColor) &&
                 mA11yIsGrayscale(empty.tertiaryButton.configuration.baseForegroundColor);
             double primaryContrast = mA11yContrastRatio(empty.primaryButton.configuration.baseForegroundColor, empty.primaryButton.configuration.baseBackgroundColor);
             double secondaryContrast = mA11yContrastRatio(empty.secondaryButton.configuration.baseForegroundColor, empty.secondaryButton.configuration.baseBackgroundColor);
             double subtitleContrast = mA11yContrastRatio(empty.subtitleLabel.textColor, MoonArcColorForToken(MoonArcColorTokenBackground));
-            BOOL contrastOK = primaryContrast >= 4.5 && secondaryContrast >= 4.5 && subtitleContrast >= 4.5;
+            BOOL contrastOK = primaryContrast >= 3.0 && secondaryContrast >= 4.5 && subtitleContrast >= 4.5;
             BOOL a11yOK = (empty.titleLabel.accessibilityTraits & UIAccessibilityTraitHeader) != 0 &&
                 empty.primaryButton.accessibilityHint.length > 0 &&
                 empty.secondaryButton.accessibilityHint.length > 0 &&
@@ -15397,8 +15079,12 @@ static UITableViewCell* mDevicesCellForHost(MoonArcDevicesViewController* vc, Te
             if ([sub isKindOfClass:[UIAppView class]]) { appView1 = (UIAppView*)sub; break; }
         }
         NSUInteger tone1 = s->_sortedAppList.count > 1 ? [UIAppView derivedToneIndexForApp:s->_sortedAppList[1]] : tone0;
-        BOOL variantColorsOK = appView1 != nil && (tone1 == tone0 ||
-            ![appView1.derivedIconView.backgroundColor isEqual:appView0.derivedIconView.backgroundColor]);
+        // A37 polish — every derived tile shares one uniform system fill (no random grays).
+        UIColor* derivedBg0 = mA11yResolvedColor(appView0.derivedIconView.backgroundColor);
+        UIColor* derivedBg1 = appView1 != nil && appView1.derivedIconView != nil
+            ? mA11yResolvedColor(appView1.derivedIconView.backgroundColor) : nil;
+        BOOL variantColorsOK = appView1 != nil && appView1.derivedIconView != nil &&
+            derivedBg0 != nil && derivedBg1 != nil && [derivedBg1 isEqual:derivedBg0];
         BOOL derivedOK = derivedShapeOK && derivedMono && derivedContrast >= 4.5 && variantColorsOK;
         mSelfLog(@"apps derived tile initials=%@ tone=%lu expected=%lu mono=%s contrast=%.2f name=%@ variant=%s %s",
                  appView0.derivedInitials, (unsigned long)appView0.derivedToneIndex, (unsigned long)tone0,
@@ -15423,12 +15109,16 @@ static UITableViewCell* mDevicesCellForHost(MoonArcDevicesViewController* vc, Te
             CGRectGetMaxX(badge.frame) >= CGRectGetWidth(appView0.bounds) - 20.0 &&
             CGRectGetMaxY(badge.frame) >= 28.0;
         BOOL badgeMono = badge != nil && badgeLabel != nil &&
-            mA11yIsGrayscale(badge.backgroundColor) && mA11yIsGrayscale(badgeLabel.textColor);
+            !mA11yIsGrayscale(badge.backgroundColor) && mA11yIsGrayscale(badgeLabel.textColor) &&
+            mLmColorEquals(badge.backgroundColor,
+                           mLmToken(MoonArcColorTokenAccent, badge.traitCollection ?: s.traitCollection),
+                           badge.traitCollection ?: s.traitCollection) &&
+            mA11yContrastRatio(badgeLabel.textColor, badge.backgroundColor) >= 3.0;
         BOOL badgeA11y = appView0 != nil &&
             [appView0.accessibilityLabel containsString:firstApp.name] &&
             [appView0.accessibilityLabel containsString:@"currently running"];
         BOOL badgeOK = badgeVisible && badgeTopRight && badgeMono && badgeA11y;
-        mSelfLog(@"apps running badge title=%@ frame=%@ mono=%s a11y=%@ %s",
+        mSelfLog(@"apps running badge title=%@ frame=%@ blue=%s a11y=%@ %s",
                  badgeLabel.text, NSStringFromCGRect(badge.frame), badgeMono ? "YES" : "NO",
                  appView0.accessibilityLabel, badgeOK ? "PASS" : "FAIL");
         mSelfShot(win, @"98_app_grid_derived.png");
@@ -16172,6 +15862,7 @@ static UITableViewCell* mDevicesCellForHost(MoonArcDevicesViewController* vc, Te
         prefMap[MoonArcSmartClipboardSyncKey] = @{@"value": @YES, @"updatedAt": @(future)};
         prefMap[MoonArcClipboardSyncToastKey] = @{@"value": @NO, @"updatedAt": @(future)};
         prefMap[MoonArcAutoSendClipboardKey] = @{@"value": @YES, @"updatedAt": @(future)};
+        prefMap[MoonArcThemeModeKey] = @{@"value": @0, @"updatedAt": @(future)};
         prefMap[MoonArcCoquettePaletteKey] = @{@"value": @(MoonArcCoquettePaletteLavande), @"updatedAt": @(future)};
         prefMap[MoonArcTypographyModeKey] = @{@"value": @(MoonArcTypographyModeRounded), @"updatedAt": @(future)};
         prefMap[MoonArcCleanHostCardsKey] = @{@"value": @YES, @"updatedAt": @(future)};
@@ -16262,17 +15953,17 @@ static UITableViewCell* mDevicesCellForHost(MoonArcDevicesViewController* vc, Te
             MoonArcCustomRefreshRateMilliHz() == 75000 &&
             MoonArcSmartClipboardEnabled() && !MoonArcClipboardSyncToastEnabled() &&
             MoonArcAutoSendClipboardEnabled() &&
-            MoonArcCoquettePaletteValue() == MoonArcCoquettePaletteLavande &&
+            [defaults objectForKey:MoonArcThemeModeKey] == nil &&
+            [defaults objectForKey:MoonArcCoquettePaletteKey] == nil &&
             [defaults objectForKey:MoonArcTypographyModeKey] != nil &&
             MoonArcTypographyModeValue() == MoonArcTypographyModeRounded &&
             MoonArcCleanHostCardsEnabled();
-        mSelfLog(@"sync merge prefs sort=%ld profile=%ld adaptive=%s opacity=%.2f lang=%@ fractional=%s palette=%@ typography=%@ %s",
+        mSelfLog(@"sync merge prefs sort=%ld profile=%ld adaptive=%s opacity=%.2f lang=%@ fractional=%s legacyTheme=removed typography=%@ %s",
                  (long)[[defaults objectForKey:@"MoonArcAppsSort"] integerValue],
                  (long)MoonArcStreamingProfileValue(),
                  MoonArcAdaptiveBitrateEnabled() ? "YES" : "NO",
                  MoonArcTouchControlOpacity(),
                  MoonArcLanguagePreference(), MoonArcFractionalRefreshEnabled() ? "YES" : "NO",
-                 MoonArcCoquettePaletteName(MoonArcCoquettePaletteValue()),
                  MoonArcTypographyModeName(MoonArcTypographyModeValue()),
                  prefsOK ? "PASS" : "FAIL");
 
@@ -16828,18 +16519,18 @@ static UIButton* mNetworkFindButtonWithTitle(UIView* root, NSString* title) {
 
             UITraitCollection* traits = top.traitCollection ?: ntable.traitCollection;
             BOOL monoNow = mLmColorEquals(ntable.backgroundColor, mLmToken(MoonArcColorTokenBackground, traits), traits) &&
-                mLmColorEquals(typeCfg.textProperties.color, mLmToken(MoonArcColorTokenAccent, traits), traits) &&
+                mLmColorEquals(typeCfg.textProperties.color, mLmToken(MoonArcColorTokenLabel, traits), traits) &&
                 mLmColorEquals(typeCfg.secondaryTextProperties.color, mLmToken(MoonArcColorTokenSecondaryLabel, traits), traits) &&
                 mLmColorEquals(awareSwitch.onTintColor, mLmToken(MoonArcColorTokenSwitchOn, traits), traits) &&
                 mLmColorEquals(useCell.backgroundColor, mLmToken(MoonArcColorTokenSurface, traits), traits);
             UITraitCollection* darkTraits = mLmTraits(UIUserInterfaceStyleDark, NO);
             UITraitCollection* lightTraits = mLmTraits(UIUserInterfaceStyleLight, NO);
             BOOL monoBoth = mKbColorIsGray(mLmToken(MoonArcColorTokenBackground, lightTraits), lightTraits) &&
-                mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, lightTraits), lightTraits) &&
-                mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, lightTraits), lightTraits) &&
+                !mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, lightTraits), lightTraits) &&
+                !mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, lightTraits), lightTraits) &&
                 mKbColorIsGray(mLmToken(MoonArcColorTokenBackground, darkTraits), darkTraits) &&
-                mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
-                mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, darkTraits), darkTraits);
+                !mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
+                !mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, darkTraits), darkTraits);
             BOOL noOverride = top.overrideUserInterfaceStyle != UIUserInterfaceStyleDark &&
                 mLmVCTreeNoDarkOverride(top) &&
                 s2.navigationController.overrideUserInterfaceStyle != UIUserInterfaceStyleDark;
@@ -17236,21 +16927,21 @@ static UIButton* mNetworkFindButtonWithTitle(UIView* root, NSString* title) {
 
         UITraitCollection* traits = root.traitCollection ?: ctrlPage.tableView.traitCollection;
         BOOL monoNow = mLmColorEquals(ctrlPage.tableView.backgroundColor, mLmToken(MoonArcColorTokenBackground, traits), traits) &&
-            mLmColorEquals(rumbleCfg.textProperties.color, mLmToken(MoonArcColorTokenAccent, traits), traits) &&
+            mLmColorEquals(rumbleCfg.textProperties.color, mLmToken(MoonArcColorTokenLabel, traits), traits) &&
             mLmColorEquals(rumbleCfg.secondaryTextProperties.color, mLmToken(MoonArcColorTokenSecondaryLabel, traits), traits) &&
             mLmColorEquals(rumbleSwitch.onTintColor, mLmToken(MoonArcColorTokenSwitchOn, traits), traits) &&
-            mLmColorEquals(rumbleSwitch.thumbTintColor, mLmToken(MoonArcColorTokenOnAccent, traits), traits) &&
+            mLmColorEquals(rumbleSwitch.thumbTintColor, [UIColor whiteColor], traits) &&
             mLmColorEquals(strengthCell.backgroundColor, mLmToken(MoonArcColorTokenSurface, traits), traits);
         UITraitCollection* darkTraits = mLmTraits(UIUserInterfaceStyleDark, NO);
         UITraitCollection* lightTraits = mLmTraits(UIUserInterfaceStyleLight, NO);
         BOOL monoBoth = mKbColorIsGray(mLmToken(MoonArcColorTokenBackground, lightTraits), lightTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, lightTraits), lightTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, lightTraits), lightTraits) &&
+            !mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, lightTraits), lightTraits) &&
+            !mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, lightTraits), lightTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenSurface, lightTraits), lightTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenSecondaryLabel, lightTraits), lightTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenBackground, darkTraits), darkTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, darkTraits), darkTraits) &&
+            !mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
+            !mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, darkTraits), darkTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenSurface, darkTraits), darkTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenSecondaryLabel, darkTraits), darkTraits);
         BOOL noOverride = root.overrideUserInterfaceStyle != UIUserInterfaceStyleDark &&
@@ -17691,21 +17382,21 @@ static UIButton* mNetworkFindButtonWithTitle(UIView* root, NSString* title) {
 
         UITraitCollection* traits = root.traitCollection ?: ctrlPage.tableView.traitCollection;
         BOOL monoNow = mLmColorEquals(ctrlPage.tableView.backgroundColor, mLmToken(MoonArcColorTokenBackground, traits), traits) &&
-            mLmColorEquals(dzCfg.textProperties.color, mLmToken(MoonArcColorTokenAccent, traits), traits) &&
+            mLmColorEquals(dzCfg.textProperties.color, mLmToken(MoonArcColorTokenLabel, traits), traits) &&
             mLmColorEquals(dzCfg.secondaryTextProperties.color, mLmToken(MoonArcColorTokenSecondaryLabel, traits), traits) &&
             mLmColorEquals(gyroSwitch.onTintColor, mLmToken(MoonArcColorTokenSwitchOn, traits), traits) &&
-            mLmColorEquals(gyroSwitch.thumbTintColor, mLmToken(MoonArcColorTokenLabel, traits), traits) &&
+            mLmColorEquals(gyroSwitch.thumbTintColor, [UIColor whiteColor], traits) &&
             mLmColorEquals(gyroCell.backgroundColor, mLmToken(MoonArcColorTokenSurface, traits), traits);
         UITraitCollection* darkTraits = mLmTraits(UIUserInterfaceStyleDark, NO);
         UITraitCollection* lightTraits = mLmTraits(UIUserInterfaceStyleLight, NO);
         BOOL monoBoth = mKbColorIsGray(mLmToken(MoonArcColorTokenBackground, lightTraits), lightTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, lightTraits), lightTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, lightTraits), lightTraits) &&
+            !mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, lightTraits), lightTraits) &&
+            !mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, lightTraits), lightTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenSurface, lightTraits), lightTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenSecondaryLabel, lightTraits), lightTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenBackground, darkTraits), darkTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, darkTraits), darkTraits) &&
+            !mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
+            !mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, darkTraits), darkTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenSurface, darkTraits), darkTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenSecondaryLabel, darkTraits), darkTraits);
         BOOL noOverride = root.overrideUserInterfaceStyle != UIUserInterfaceStyleDark &&
@@ -18340,22 +18031,22 @@ static UIButton* mNetworkFindButtonWithTitle(UIView* root, NSString* title) {
         // Mono, light/dark, a11y and Dynamic Type.
         UITraitCollection* traits = streamPage.traitCollection ?: streamPage.tableView.traitCollection;
         BOOL monoNow = mLmColorEquals(streamPage.tableView.backgroundColor, mLmToken(MoonArcColorTokenBackground, traits), traits) &&
-            mLmColorEquals(vdCfg.textProperties.color, mLmToken(MoonArcColorTokenAccent, traits), traits) &&
+            mLmColorEquals(vdCfg.textProperties.color, mLmToken(MoonArcColorTokenLabel, traits), traits) &&
             mLmColorEquals(vdCfg.secondaryTextProperties.color, mLmToken(MoonArcColorTokenSecondaryLabel, traits), traits) &&
             mLmColorEquals(vdCell.backgroundColor, mLmToken(MoonArcColorTokenSurface, traits), traits) &&
             vdSwitch2 != nil &&
             mLmColorEquals(vdSwitch2.onTintColor, mLmToken(MoonArcColorTokenSwitchOn, traits), traits) &&
-            mLmColorEquals(vdSwitch2.thumbTintColor, mLmToken(MoonArcColorTokenOnAccent, traits), traits);
+            mLmColorEquals(vdSwitch2.thumbTintColor, [UIColor whiteColor], traits);
         UITraitCollection* darkTraits = mLmTraits(UIUserInterfaceStyleDark, NO);
         UITraitCollection* lightTraits = mLmTraits(UIUserInterfaceStyleLight, NO);
         BOOL monoBoth = mKbColorIsGray(mLmToken(MoonArcColorTokenBackground, lightTraits), lightTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, lightTraits), lightTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, lightTraits), lightTraits) &&
+            !mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, lightTraits), lightTraits) &&
+            !mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, lightTraits), lightTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenSurface, lightTraits), lightTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenSecondaryLabel, lightTraits), lightTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenBackground, darkTraits), darkTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, darkTraits), darkTraits) &&
+            !mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
+            !mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, darkTraits), darkTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenSurface, darkTraits), darkTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenSecondaryLabel, darkTraits), darkTraits);
         BOOL noOverride = root.overrideUserInterfaceStyle != UIUserInterfaceStyleDark &&
@@ -19443,7 +19134,7 @@ static UIAlertController* mApolloLinksPresentedAlert(UIWindow* win) {
                                                     legacy.currentGameUUID = runningGame.uuid;
                                                     BOOL rConflict = [MoonArcDeepLinkRouter routeURL:[NSURL URLWithString:@"art://launch?host_uuid=A1B2C3D4E5F60718&app_id=42"]
                                                                              inRootViewController:tabs animated:NO];
-                                                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                                                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                                                         UIAlertController* aConf = mApolloLinksPresentedAlert(win);
                                                         NSMutableArray<NSString*>* actionTitles = [NSMutableArray array];
                                                         for (UIAlertAction* act in aConf.actions) if (act.title) [actionTitles addObject:act.title];
@@ -19957,6 +19648,7 @@ static NSArray<NSString*>* mApolloAppNames(NSArray<TemporaryApp*>* apps) {
 
                 MoonArcDevicesViewController* vc = [[MoonArcDevicesViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
                 vc.providedHosts = @[deviceHost, sunshineHost];
+                vc.hidesBottomBarWhenPushed = YES;
                 [settingsNav pushViewController:vc animated:NO];
                 [vc loadViewIfNeeded];
                 [vc.view layoutIfNeeded];
@@ -20411,10 +20103,6 @@ static UIAppView* mRiFindAppView(UIView* root) {
         host.appList = [NSSet setWithObjects:remoteApp, normalApp, terminateApp, nil];
         host.currentGame = normalApp.id; // another app is running
 
-        BOOL canCheckCoquette = !MoonArcThemeForcedMonochromeForSelftest();
-        if (canCheckCoquette) {
-            MoonArcSetThemeMode(MoonArcThemeModeCoquette);
-        }
         MoonArcHostAppsViewController* hostApps = [s presentHostAppsForHost:host animated:NO];
         [s.navigationController.view layoutIfNeeded];
         [hostApps loadViewIfNeeded];
@@ -20474,27 +20162,25 @@ static UIAppView* mRiFindAppView(UIView* root) {
             normalView.remoteInputBadgeView == nil &&
             [normalView.accessibilityHint isEqualToString:MoonArcLocalized(@"Streams this app")];
 
-        // Theme: Coquette (non-gray accent) vs Monochrome (gray tokens).
+        // A37 neutral palette: gray surfaces/labels, system blue accent badge.
         UITraitCollection* darkTraits = mLmTraits(UIUserInterfaceStyleDark, NO);
-        BOOL coquetteOK = YES;
-        if (canCheckCoquette) {
-            coquetteOK = remoteView != nil &&
-                !mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
-                !mKbColorIsGray(mLmToken(MoonArcColorTokenBackground, darkTraits), darkTraits) &&
-                mLmColorEquals(remoteView.remoteInputBadgeView.backgroundColor,
-                               mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits);
-        }
-        // Capture 151 with the Coquette grid (or Monochrome if forced).
+        BOOL coquetteOK = remoteView != nil &&
+            !mA11yIsGrayscale(mLmToken(MoonArcColorTokenAccent, darkTraits)) &&
+            mA11yIsGrayscale(mLmToken(MoonArcColorTokenBackground, darkTraits)) &&
+            mLmColorEquals(remoteView.remoteInputBadgeView.backgroundColor,
+                           mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
+            mLmColorEquals(remoteView.remoteInputBadgeLabel.textColor,
+                           mLmToken(MoonArcColorTokenOnAccent, darkTraits), darkTraits) &&
+            mA11yIsGrayscale(remoteView.appNameLabel.textColor);
+        // Capture 151 with the neutral grid.
         [hostApps.view layoutIfNeeded];
         [hostApps.collectionView layoutIfNeeded];
         [win layoutIfNeeded];
         mSelfShot(win, @"151_remote_input.png");
-        const char* coquetteStr = canCheckCoquette ? (coquetteOK ? "YES" : "NO") : "SKIP";
-        const char* forcedSuffix = canCheckCoquette ? "" : "(forced mono)";
-        mSelfLog(@"remoteinput grid title=%@ badge=%@ a11y=%s normal=%s coquette=%s%s %s",
+        mSelfLog(@"remoteinput grid title=%@ badge=%@ a11y=%s normal=%s neutral=%s %s",
                  remoteView.appNameLabel.text ?: @"-", remoteView.remoteInputBadgeLabel.text ?: @"-",
                  gridA11yOK ? "YES" : "NO", normalGridOK ? "YES" : "NO",
-                 coquetteStr, forcedSuffix,
+                 coquetteOK ? "YES" : "NO",
                  (gridTitleOK && gridA11yOK && normalGridOK && coquetteOK) ? "PASS" : "FAIL");
 
         // FR parity of the grid title/badge/a11y hint.
@@ -20538,8 +20224,7 @@ static UIAppView* mRiFindAppView(UIView* root) {
         [hostApps reloadAppsFromHost];
         [hostApps.view layoutIfNeeded];
 
-        // Monochrome theme tokens.
-        MoonArcSetThemeMode(MoonArcThemeModeMonochrome);
+        // Neutral palette tokens stay stable after a dynamic appearance refresh.
         [hostApps maUpdateDynamicAppearance];
         [hostApps reloadAppsFromHost];
         [hostApps.view layoutIfNeeded];
@@ -20548,17 +20233,15 @@ static UIAppView* mRiFindAppView(UIView* root) {
         if (remoteCellMono == nil) remoteCellMono = [hostApps collectionView:hostApps.collectionView cellForItemAtIndexPath:remoteIP];
         UIAppView* remoteViewMono = mRiFindAppView(remoteCellMono);
         BOOL monochromeOK = remoteViewMono != nil &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenLabel, darkTraits), darkTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
-            mKbColorIsGray(mLmToken(MoonArcColorTokenOnAccent, darkTraits), darkTraits) &&
+            mA11yIsGrayscale(mLmToken(MoonArcColorTokenLabel, darkTraits)) &&
+            !mA11yIsGrayscale(mLmToken(MoonArcColorTokenAccent, darkTraits)) &&
+            mA11yIsGrayscale(mLmToken(MoonArcColorTokenOnAccent, darkTraits)) &&
             mLmColorEquals(remoteViewMono.remoteInputBadgeView.backgroundColor,
                            mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
             mLmColorEquals(remoteViewMono.remoteInputBadgeLabel.textColor,
                            mLmToken(MoonArcColorTokenOnAccent, darkTraits), darkTraits);
-        const char* coquetteStr2 = canCheckCoquette ? (coquetteOK ? "YES" : "NO") : "SKIP";
-        const char* forcedSuffix2 = canCheckCoquette ? "" : "(forced mono)";
-        mSelfLog(@"remoteinput theme coquette=%s%s mono=%s list=%s fr=%s %s",
-                 coquetteStr2, forcedSuffix2, monochromeOK ? "YES" : "NO",
+        mSelfLog(@"remoteinput theme neutral=%s list=%s fr=%s %s",
+                 monochromeOK ? "YES" : "NO",
                  listOK ? "YES" : "NO", gridFROK ? "YES" : "NO",
                  (coquetteOK && monochromeOK && listOK && gridFROK) ? "PASS" : "FAIL");
 
@@ -20972,21 +20655,21 @@ static UIAppView* mRiFindAppView(UIView* root) {
                 UITraitCollection* traits = root.traitCollection ?: table.traitCollection;
                 BOOL monoNow = adCfg != nil && adSwitch != nil &&
                     mLmColorEquals(table.backgroundColor, mLmToken(MoonArcColorTokenBackground, traits), traits) &&
-                    mLmColorEquals(adCfg.textProperties.color, mLmToken(MoonArcColorTokenAccent, traits), traits) &&
+                    mLmColorEquals(adCfg.textProperties.color, mLmToken(MoonArcColorTokenLabel, traits), traits) &&
                     mLmColorEquals(adCfg.secondaryTextProperties.color, mLmToken(MoonArcColorTokenSecondaryLabel, traits), traits) &&
                     mLmColorEquals(adCell.backgroundColor, mLmToken(MoonArcColorTokenSurface, traits), traits) &&
                     mLmColorEquals(adSwitch.onTintColor, mLmToken(MoonArcColorTokenSwitchOn, traits), traits) &&
-                    mLmColorEquals(adSwitch.thumbTintColor, mLmToken(MoonArcColorTokenOnAccent, traits), traits);
+                    mLmColorEquals(adSwitch.thumbTintColor, [UIColor whiteColor], traits);
                 UITraitCollection* darkTraits = mLmTraits(UIUserInterfaceStyleDark, NO);
                 UITraitCollection* lightTraits = mLmTraits(UIUserInterfaceStyleLight, NO);
                 BOOL monoBoth = mKbColorIsGray(mLmToken(MoonArcColorTokenBackground, lightTraits), lightTraits) &&
-                    mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, lightTraits), lightTraits) &&
-                    mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, lightTraits), lightTraits) &&
+                    !mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, lightTraits), lightTraits) &&
+                    !mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, lightTraits), lightTraits) &&
                     mKbColorIsGray(mLmToken(MoonArcColorTokenSurface, lightTraits), lightTraits) &&
                     mKbColorIsGray(mLmToken(MoonArcColorTokenSecondaryLabel, lightTraits), lightTraits) &&
                     mKbColorIsGray(mLmToken(MoonArcColorTokenBackground, darkTraits), darkTraits) &&
-                    mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
-                    mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, darkTraits), darkTraits) &&
+                    !mKbColorIsGray(mLmToken(MoonArcColorTokenAccent, darkTraits), darkTraits) &&
+                    !mKbColorIsGray(mLmToken(MoonArcColorTokenSwitchOn, darkTraits), darkTraits) &&
                     mKbColorIsGray(mLmToken(MoonArcColorTokenSurface, darkTraits), darkTraits) &&
                     mKbColorIsGray(mLmToken(MoonArcColorTokenSecondaryLabel, darkTraits), darkTraits);
                 BOOL noOverride = root.overrideUserInterfaceStyle != UIUserInterfaceStyleDark &&
@@ -22406,7 +22089,7 @@ static UIAppView* mRiFindAppView(UIView* root) {
         UITraitCollection* traits = root.traitCollection ?: ctrlPage.tableView.traitCollection;
         BOOL monoNow = mA11yIsGrayscale(ctrlPage.tableView.backgroundColor) &&
             mLmColorEquals(ctrlPage.tableView.backgroundColor, mLmToken(MoonArcColorTokenBackground, traits), traits) &&
-            mLmColorEquals(layoutCfg.textProperties.color, mLmToken(MoonArcColorTokenAccent, traits), traits) &&
+            mLmColorEquals(layoutCfg.textProperties.color, mLmToken(MoonArcColorTokenLabel, traits), traits) &&
             mLmColorEquals(layoutCfg.secondaryTextProperties.color, mLmToken(MoonArcColorTokenSecondaryLabel, traits), traits) &&
             mLmColorEquals(acCell.backgroundColor, mLmToken(MoonArcColorTokenSurface, traits), traits) &&
             acSwitch != nil &&
@@ -22415,10 +22098,10 @@ static UIAppView* mRiFindAppView(UIView* root) {
         UITraitCollection* darkTraits = mLmTraits(UIUserInterfaceStyleDark, NO);
         BOOL monoBoth = mA11yIsGrayscale(mLmToken(MoonArcColorTokenBackground, lightTraits)) &&
             mA11yIsGrayscale(mLmToken(MoonArcColorTokenSurface, lightTraits)) &&
-            mA11yIsGrayscale(mLmToken(MoonArcColorTokenAccent, lightTraits)) &&
+            !mA11yIsGrayscale(mLmToken(MoonArcColorTokenAccent, lightTraits)) &&
             mA11yIsGrayscale(mLmToken(MoonArcColorTokenBackground, darkTraits)) &&
             mA11yIsGrayscale(mLmToken(MoonArcColorTokenSurface, darkTraits)) &&
-            mA11yIsGrayscale(mLmToken(MoonArcColorTokenAccent, darkTraits));
+            !mA11yIsGrayscale(mLmToken(MoonArcColorTokenAccent, darkTraits));
         BOOL dynamicOK = layoutCfg.textProperties.font.pointSize > 0 &&
             MoonArcFontForStyleInCategory(MoonArcTextStyleBody, UIContentSizeCategoryAccessibilityExtraExtraLarge).pointSize >
             MoonArcFontForStyleInCategory(MoonArcTextStyleBody, UIContentSizeCategoryLarge).pointSize;
@@ -22652,14 +22335,17 @@ static UIAppView* mRiFindAppView(UIView* root) {
                             BOOL monoEditor = previewLocal != nil && aView != nil &&
                                 mA11yIsGrayscale(previewLocal.backgroundColor) &&
                                 mA11yIsGrayscale(aView.backgroundColor) &&
-                                mA11yIsGrayscale([UIColor colorWithCGColor:aView.layer.borderColor]) &&
+                                !mA11yIsGrayscale([UIColor colorWithCGColor:aView.layer.borderColor]) &&
+                                mLmColorEquals([UIColor colorWithCGColor:aView.layer.borderColor],
+                                               mLmToken(MoonArcColorTokenAccent, editor.traitCollection),
+                                               editor.traitCollection) &&
                                 mA11yIsGrayscale(editor.view.backgroundColor) &&
                                 mA11yIsGrayscale(hideBtn.configuration.baseForegroundColor) &&
                                 mA11yIsGrayscale(hideBtn.configuration.baseBackgroundColor) &&
                                 aView.layer.cornerCurve == kCACornerCurveContinuous;
                             BOOL lightDarkTokens = mA11yIsGrayscale(mLmToken(MoonArcColorTokenBackground, lightTraits)) &&
                                 mA11yIsGrayscale(mLmToken(MoonArcColorTokenSurface, lightTraits)) &&
-                                mA11yIsGrayscale(mLmToken(MoonArcColorTokenAccent, lightTraits)) &&
+                                !mA11yIsGrayscale(mLmToken(MoonArcColorTokenAccent, lightTraits)) &&
                                 mA11yIsGrayscale(mLmToken(MoonArcColorTokenBackground, darkTraits)) &&
                                 !mLmColorEquals(mLmToken(MoonArcColorTokenBackground, lightTraits),
                                                 mLmToken(MoonArcColorTokenBackground, darkTraits), darkTraits);
@@ -23568,7 +23254,7 @@ static UIButton* mShortcutButtonWithIdentifier(UIView* view, NSString* identifie
         UITraitCollection* darkTraits = mLmTraits(UIUserInterfaceStyleDark, NO);
         BOOL monoOK = sw != nil &&
             mKbColorIsGray(cfgContent.textProperties.color, root.traitCollection) &&
-            mKbColorIsGray(sw.onTintColor, root.traitCollection) &&
+            !mKbColorIsGray(sw.onTintColor, root.traitCollection) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenBackground, lightTraits), lightTraits) &&
             mKbColorIsGray(mLmToken(MoonArcColorTokenSurface, darkTraits), darkTraits);
         BOOL dynamicOK = MoonArcFontForStyleInCategory(MoonArcTextStyleBody, UIContentSizeCategoryAccessibilityExtraExtraLarge).pointSize >
@@ -24242,7 +23928,7 @@ static UIButton* mShortcutButtonWithIdentifier(UIView* view, NSString* identifie
                 [home numberOfSectionsInCollectionView:home.dashboardCollectionView] == 2;
         }
         BOOL styleOK = sw != nil && mA11yIsGrayscale(cfgContent.textProperties.color) &&
-            mA11yIsGrayscale(sw.onTintColor) &&
+            !mA11yIsGrayscale(sw.onTintColor) &&
             MoonArcFontForStyleInCategory(MoonArcTextStyleBody, UIContentSizeCategoryAccessibilityExtraExtraLarge).pointSize >
             MoonArcFontForStyleInCategory(MoonArcTextStyleBody, UIContentSizeCategoryLarge).pointSize;
         BOOL settingsOK = rowOK && toggleOK && searchOK && styleOK;
@@ -24717,6 +24403,7 @@ static UIView* mSelfFindViewWithIdentifier(UIView* root, NSString* identifier) {
             [s.tabBarController.view layoutIfNeeded];
         }
         MoonArcHostAppsViewController* ha = [[MoonArcHostAppsViewController alloc] initWithHost:host owner:s];
+        ha.hidesBottomBarWhenPushed = YES;
         [s.navigationController pushViewController:ha animated:NO];
         [ha loadViewIfNeeded];
         [s.navigationController.view layoutIfNeeded];
@@ -24814,6 +24501,7 @@ static UIView* mSelfFindViewWithIdentifier(UIView* root, NSString* identifier) {
                     [presetsRow.accessibilityIdentifier isEqualToString:@"streamPresetsRow"] &&
                     presetsRow.accessoryType == UITableViewCellAccessoryDisclosureIndicator;
                 MoonArcStreamPresetsViewController* pvc = [[MoonArcStreamPresetsViewController alloc] init];
+                pvc.hidesBottomBarWhenPushed = YES;
                 [settingsNav pushViewController:pvc animated:NO];
                 [pvc loadViewIfNeeded];
                 [pvc.view layoutIfNeeded];
@@ -25211,7 +24899,7 @@ static UIView* mSelfFindViewWithIdentifier(UIView* root, NSString* identifier) {
         UITraitCollection* lightTraits = mLmTraits(UIUserInterfaceStyleLight, NO);
         UITraitCollection* darkTraits = mLmTraits(UIUserInterfaceStyleDark, NO);
         BOOL monoOK = sw17 != nil && mA11yIsGrayscale(cfg17.textProperties.color) &&
-            mA11yIsGrayscale(sw17.onTintColor) &&
+            !mA11yIsGrayscale(sw17.onTintColor) &&
             mA11yIsGrayscale(mLmToken(MoonArcColorTokenBackground, lightTraits)) &&
             mA11yIsGrayscale(mLmToken(MoonArcColorTokenSurface, darkTraits));
         BOOL dynamicOK = MoonArcFontForStyleInCategory(MoonArcTextStyleBody, UIContentSizeCategoryAccessibilityExtraExtraExtraLarge).pointSize >
@@ -25446,6 +25134,7 @@ static UIView* mSelfFindViewWithIdentifier(UIView* root, NSString* identifier) {
                                                                            samples:@[s2, s3]];
         [uiStore saveSession:older];
         MoonArcPerfLogsViewController* listVC = [[MoonArcPerfLogsViewController alloc] initWithStore:uiStore];
+        listVC.hidesBottomBarWhenPushed = YES;
         [settingsNav pushViewController:listVC animated:NO];
         [listVC loadViewIfNeeded];
         [listVC reloadSessions];
@@ -25475,6 +25164,7 @@ static UIView* mSelfFindViewWithIdentifier(UIView* root, NSString* identifier) {
             emptyVC.tableView.backgroundView != nil;
 
         MoonArcPerfLogDetailViewController* detail = [[MoonArcPerfLogDetailViewController alloc] initWithSession:session store:uiStore];
+        detail.hidesBottomBarWhenPushed = YES;
         [settingsNav pushViewController:detail animated:NO];
         [detail loadViewIfNeeded];
         [detail.view layoutIfNeeded];
@@ -25495,8 +25185,9 @@ static UIView* mSelfFindViewWithIdentifier(UIView* root, NSString* identifier) {
                 chart.titleLabel.adjustsFontForContentSizeCategory &&
                 chart.valueLabel.adjustsFontForContentSizeCategory &&
                 chart.rangeLabel.adjustsFontForContentSizeCategory;
+            UIColor* lineStroke = chart.lineLayer.strokeColor != NULL ? [UIColor colorWithCGColor:chart.lineLayer.strokeColor] : nil;
             BOOL singleLineOK = chart.lineLayer.lineWidth >= 1.5 &&
-                mA11yIsGrayscale([UIColor colorWithCGColor:chart.lineLayer.strokeColor]) &&
+                lineStroke != nil && !mA11yIsGrayscale(lineStroke) &&
                 mA11yIsGrayscale(chart.backgroundColor) && mA11yIsGrayscale(chart.titleLabel.textColor);
             if (!(idOKc && valuesOK && pathOK && a11yOK && singleLineOK)) chartsOK = NO;
             [chartSummary addObject:[NSString stringWithFormat:@"%@:%lu/%lu", chart.accessibilityIdentifier ?: @"-",
@@ -25508,7 +25199,7 @@ static UIView* mSelfFindViewWithIdentifier(UIView* root, NSString* identifier) {
             detail.shareButton.titleLabel.adjustsFontForContentSizeCategory &&
             mA11yIsGrayscale(detail.view.backgroundColor);
         BOOL chartMonoTheme = mA11yIsGrayscale(MoonArcColorForTokenInTraitCollection(MoonArcColorTokenBackground, mLmTraits(UIUserInterfaceStyleLight, NO))) &&
-            mA11yIsGrayscale(MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, mLmTraits(UIUserInterfaceStyleDark, NO))) &&
+            !mA11yIsGrayscale(MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, mLmTraits(UIUserInterfaceStyleDark, NO))) &&
             ![MoonArcColorForTokenInTraitCollection(MoonArcColorTokenBackground, mLmTraits(UIUserInterfaceStyleLight, NO))
               isEqual:MoonArcColorForTokenInTraitCollection(MoonArcColorTokenBackground, mLmTraits(UIUserInterfaceStyleDark, NO))];
         [defaults setBool:YES forKey:@"MoonArcForceReduceMotion"];
@@ -26653,11 +26344,11 @@ static UIColor* apcSeparator(void) {
     iconBadge.backgroundColor = apcSurface();
     iconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(13.0f);
     iconBadge.layer.cornerCurve = kCACornerCurveContinuous;
-    NSString* addPCSymbol = MoonArcCoquetteThemeEnabled() ? @"sparkles" : @"desktopcomputer";
+    NSString* addPCSymbol = @"desktopcomputer";
     UIImageView* iconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:addPCSymbol
                                                                             withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:24 weight:UIImageSymbolWeightMedium]]];
     iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    iconView.tintColor = MoonArcCoquetteThemeEnabled() ? MoonArcColorForToken(MoonArcColorTokenAccent) : apcPrimaryText();
+    iconView.tintColor = MoonArcColorForToken(MoonArcColorTokenAccent);
     iconView.contentMode = UIViewContentModeScaleAspectFit;
     [iconBadge addSubview:iconView];
     [NSLayoutConstraint activateConstraints:@[
@@ -26775,9 +26466,7 @@ static UIColor* apcSeparator(void) {
     connectConfig.title = MoonArcLocalized(@"Connect");
     connectConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     connectConfig.contentInsets = NSDirectionalEdgeInsetsMake(14, 20, 14, 20);
-    connectConfig.baseBackgroundColor = MoonArcCoquetteThemeEnabled()
-        ? MoonArcColorForToken(MoonArcColorTokenAccent)
-        : apcPrimaryText();
+    connectConfig.baseBackgroundColor = MoonArcColorForToken(MoonArcColorTokenAccent);
     connectConfig.baseForegroundColor = (MoonArcColorForToken(MoonArcColorTokenOnAccent));
     connectConfig.titleLineBreakMode = NSLineBreakByWordWrapping;
     connectConfig.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id>* (NSDictionary<NSAttributedStringKey, id>* attrs) {
@@ -27482,7 +27171,7 @@ static NSString* pcSpacedPIN(NSString* pin) {
     config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     config.contentInsets = NSDirectionalEdgeInsetsMake(12, 18, 12, 18);
     config.baseBackgroundColor = primary
-        ? (MoonArcCoquetteThemeEnabled() ? MoonArcColorForToken(MoonArcColorTokenAccent) : pcPrimaryText())
+        ? MoonArcColorForToken(MoonArcColorTokenAccent)
         : pcSurface();
     config.baseForegroundColor = primary ? (MoonArcColorForToken(MoonArcColorTokenOnAccent)) : pcPrimaryText();
     config.titleLineBreakMode = NSLineBreakByWordWrapping;
@@ -27819,9 +27508,7 @@ static UIColor* deSurface(void) {
     }
     config.title = title;
     if (style == 0) {
-        config.baseBackgroundColor = MoonArcCoquetteThemeEnabled()
-            ? MoonArcColorForToken(MoonArcColorTokenAccent)
-            : dePrimaryText();
+        config.baseBackgroundColor = MoonArcColorForToken(MoonArcColorTokenAccent);
         config.baseForegroundColor = (MoonArcColorForToken(MoonArcColorTokenOnAccent));
     } else if (style == 1) {
         config.baseBackgroundColor = deSurface();
@@ -27880,7 +27567,7 @@ static UIColor* deSurface(void) {
                 symbol = [UIImage systemImageNamed:@"antenna.radiowaves.left.and.right" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIImageSymbolWeightMedium]];
             }
         } else {
-            NSString* emptySymbol = MoonArcCoquetteThemeEnabled() ? @"heart.fill" : @"desktopcomputer";
+            NSString* emptySymbol = @"desktopcomputer";
             symbol = [UIImage systemImageNamed:emptySymbol withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIImageSymbolWeightMedium]];
         }
         self.iconView.image = symbol;

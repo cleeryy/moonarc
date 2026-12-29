@@ -2,7 +2,7 @@
 //  MoonArcShortcutsEditorViewController.h
 //  Moonlight (MoonArc fork)
 //
-//  A25.5 — Monochrome editor for custom keyboard shortcuts / macros.
+//  A25.5 — Native editor for custom keyboard shortcuts / macros.
 //
 
 #import <UIKit/UIKit.h>

@@ -2,7 +2,7 @@
 //  MoonArcOSCLayoutEditorViewController.h
 //  Moonlight (MoonArc fork)
 //
-//  A25.3 — Native monochrome editor for the on-screen control layout:
+//  A25.3 — Native editor for the on-screen control layout:
 //  drag to move, pinch or toolbar to resize, hide/show, reset, import/export
 //  JSON through the pasteboard. Optional host/app scope with global fallback.
 //

@@ -2,7 +2,7 @@
 //  MoonArcPerfLogsViewController.h
 //  Moonlight (MoonArc fork)
 //
-//  A26.4 — Monochrome Performance Logs list, detail screen with simple
+//  A26.4 — Performance Logs list, detail screen with simple
 //  UIBezierPath/CAShapeLayer charts, Share/Export (CSV + JSON) and Delete.
 //
 

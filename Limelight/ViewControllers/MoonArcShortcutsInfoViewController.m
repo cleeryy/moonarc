@@ -187,7 +187,7 @@ static UIColor* scAccent(void) {
     content.secondaryTextProperties.font = copyable
         ? [UIFont monospacedSystemFontOfSize:13.0 weight:UIFontWeightRegular]
         : MoonArcFontForStyle(MoonArcTextStyleSubheadline);
-    content.secondaryTextProperties.color = copyable ? scAccent() : scSecondary();
+    content.secondaryTextProperties.color = scSecondary();
     content.secondaryTextProperties.numberOfLines = 0;
     if (copyable) {
         content.image = [UIImage systemImageNamed:@"doc.on.doc"];
@@ -198,7 +198,7 @@ static UIColor* scAccent(void) {
         content.image = [UIImage systemImageNamed:@"bolt.circle"];
         content.imageProperties.tintColor = scAccent();
     } else {
-        content.image = [UIImage systemImageNamed:@"sparkles"];
+        content.image = [UIImage systemImageNamed:@"link"];
         content.imageProperties.tintColor = scAccent();
     }
     cell.contentConfiguration = content;

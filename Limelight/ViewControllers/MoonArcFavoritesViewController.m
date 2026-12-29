@@ -2,7 +2,7 @@
 //  MoonArcFavoritesViewController.m
 //  Moonlight (MoonArc fork)
 //
-//  A21.3 — Cross-host Favorites & Recents tab. Native, monochrome inset-grouped
+//  A21.3 — Cross-host Favorites & Recents tab. Native inset-grouped
 //  list backed by the existing per-host preferences. Resolves hosts and apps
 //  by id, ignores orphan entries, and offers direct actions (open PC grid,
 //  launch stream, remove from favorites/recents).
@@ -328,18 +328,8 @@ static BOOL faAnimationsEnabled(void) {
         self.metaLabel.attributedText = nil;
         self.metaLabel.text = metaTail;
     }
-    if (MoonArcCoquetteThemeEnabled()) {
-        if (host.state == StateOnline && host.pairState == PairStatePaired) {
-            _statusDot.backgroundColor = faAccent();
-        } else if (host.state == StateOnline) {
-            _statusDot.backgroundColor = MoonArcColorForToken(MoonArcColorTokenTertiaryLabel);
-        } else if (host.state == StateOffline) {
-            _statusDot.backgroundColor = faSecondary();
-        } else {
-            _statusDot.backgroundColor = faTertiary();
-        }
-    } else if (host.state == StateOnline && host.pairState == PairStatePaired) {
-        _statusDot.backgroundColor = faLabel();
+    if (host.state == StateOnline && host.pairState == PairStatePaired) {
+        _statusDot.backgroundColor = [UIColor systemGreenColor];
     } else if (host.state == StateOnline) {
         _statusDot.backgroundColor = faTertiary();
     } else if (host.state == StateOffline) {
@@ -374,7 +364,8 @@ static BOOL faAnimationsEnabled(void) {
         _boxArtView.hidden = YES;
         MoonArcDerivedIconView* derived = [[MoonArcDerivedIconView alloc]
             initWithInitials:[UIAppView derivedInitialsForAppName:entry.appName ?: MoonArcLocalized(@"App")]
-                   toneIndex:[UIAppView derivedToneIndexForApp:entry.app]];
+                   toneIndex:[UIAppView derivedToneIndexForApp:entry.app]
+                  symbolName:[UIAppView derivedSymbolNameForAppName:entry.appName]];
         derived.translatesAutoresizingMaskIntoConstraints = NO;
         [_iconContainer addSubview:derived];
         [NSLayoutConstraint activateConstraints:@[
@@ -840,7 +831,7 @@ static BOOL faAnimationsEnabled(void) {
     stack.spacing = MoonArcSpacingMedium;
 
     UIImageSymbolConfiguration* symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:34.0 weight:UIImageSymbolWeightMedium];
-    NSString* emptySymbol = MoonArcCoquetteThemeEnabled() ? @"heart.fill" : @"star";
+    NSString* emptySymbol = @"star";
     UIImageView* icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:emptySymbol withConfiguration:symbolConfig]];
     icon.tintColor = faSecondary();
     icon.contentMode = UIViewContentModeScaleAspectFit;

@@ -196,6 +196,15 @@
 		A23400212F00000100000001 /* MoonArcPairLink.m in Sources */ = {isa = PBXBuildFile; fileRef = A23400022F00000100000001 /* MoonArcPairLink.m */; };
 		A23400122F00000100000001 /* MoonArcPairingUI.m in Sources */ = {isa = PBXBuildFile; fileRef = A23400042F00000100000001 /* MoonArcPairingUI.m */; };
 		A23400222F00000100000001 /* MoonArcPairingUI.m in Sources */ = {isa = PBXBuildFile; fileRef = A23400042F00000100000001 /* MoonArcPairingUI.m */; };
+		A35000012F00000100000001 /* MoonArcCloudSync.m in Sources */ = {isa = PBXBuildFile; fileRef = A16000022F00000100000001 /* MoonArcCloudSync.m */; };
+		A35000022F00000100000001 /* MoonArcHaptics.m in Sources */ = {isa = PBXBuildFile; fileRef = A25000022F00000100000001 /* MoonArcHaptics.m */; };
+		A35B00022F00000100000001 /* MoonArcTVTheme.m in Sources */ = {isa = PBXBuildFile; fileRef = A35A00022F00000100000001 /* MoonArcTVTheme.m */; };
+		A35B00042F00000100000001 /* MoonArcTVSupportViewControllers.m in Sources */ = {isa = PBXBuildFile; fileRef = A35A00042F00000100000001 /* MoonArcTVSupportViewControllers.m */; };
+		A35B00062F00000100000001 /* MoonArcTVHostsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A35A00062F00000100000001 /* MoonArcTVHostsViewController.m */; };
+		A35B00082F00000100000001 /* MoonArcTVAppsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A35A00082F00000100000001 /* MoonArcTVAppsViewController.m */; };
+		A35B000A2F00000100000001 /* MoonArcTVSettingsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A35A000A2F00000100000001 /* MoonArcTVSettingsViewController.m */; };
+		A35B000C2F00000100000001 /* MoonArcTVRootViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A35A000C2F00000100000001 /* MoonArcTVRootViewController.m */; };
+		A35B000E2F00000100000001 /* MoonArcTVSelfTest.m in Sources */ = {isa = PBXBuildFile; fileRef = A35A000E2F00000100000001 /* MoonArcTVSelfTest.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -482,6 +491,20 @@
 		A23400022F00000100000001 /* MoonArcPairLink.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcPairLink.m; sourceTree = "<group>"; };
 		A23400032F00000100000001 /* MoonArcPairingUI.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcPairingUI.h; sourceTree = "<group>"; };
 		A23400042F00000100000001 /* MoonArcPairingUI.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcPairingUI.m; sourceTree = "<group>"; };
+		A35A00012F00000100000001 /* MoonArcTVTheme.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcTVTheme.h; sourceTree = "<group>"; };
+		A35A00022F00000100000001 /* MoonArcTVTheme.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcTVTheme.m; sourceTree = "<group>"; };
+		A35A00032F00000100000001 /* MoonArcTVSupportViewControllers.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcTVSupportViewControllers.h; sourceTree = "<group>"; };
+		A35A00042F00000100000001 /* MoonArcTVSupportViewControllers.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcTVSupportViewControllers.m; sourceTree = "<group>"; };
+		A35A00052F00000100000001 /* MoonArcTVHostsViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcTVHostsViewController.h; sourceTree = "<group>"; };
+		A35A00062F00000100000001 /* MoonArcTVHostsViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcTVHostsViewController.m; sourceTree = "<group>"; };
+		A35A00072F00000100000001 /* MoonArcTVAppsViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcTVAppsViewController.h; sourceTree = "<group>"; };
+		A35A00082F00000100000001 /* MoonArcTVAppsViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcTVAppsViewController.m; sourceTree = "<group>"; };
+		A35A00092F00000100000001 /* MoonArcTVSettingsViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcTVSettingsViewController.h; sourceTree = "<group>"; };
+		A35A000A2F00000100000001 /* MoonArcTVSettingsViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcTVSettingsViewController.m; sourceTree = "<group>"; };
+		A35A000B2F00000100000001 /* MoonArcTVRootViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcTVRootViewController.h; sourceTree = "<group>"; };
+		A35A000C2F00000100000001 /* MoonArcTVRootViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcTVRootViewController.m; sourceTree = "<group>"; };
+		A35A000D2F00000100000001 /* MoonArcTVSelfTest.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcTVSelfTest.h; sourceTree = "<group>"; };
+		A35A000E2F00000100000001 /* MoonArcTVSelfTest.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcTVSelfTest.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -814,6 +837,20 @@
 				A23400042F00000100000001 /* MoonArcPairingUI.m */,
 				A266000D2F00000100000001 /* MoonArcShortcutsInfoViewController.h */,
 				A266000E2F00000100000001 /* MoonArcShortcutsInfoViewController.m */,
+				A35A00012F00000100000001 /* MoonArcTVTheme.h */,
+				A35A00022F00000100000001 /* MoonArcTVTheme.m */,
+				A35A00032F00000100000001 /* MoonArcTVSupportViewControllers.h */,
+				A35A00042F00000100000001 /* MoonArcTVSupportViewControllers.m */,
+				A35A00052F00000100000001 /* MoonArcTVHostsViewController.h */,
+				A35A00062F00000100000001 /* MoonArcTVHostsViewController.m */,
+				A35A00072F00000100000001 /* MoonArcTVAppsViewController.h */,
+				A35A00082F00000100000001 /* MoonArcTVAppsViewController.m */,
+				A35A00092F00000100000001 /* MoonArcTVSettingsViewController.h */,
+				A35A000A2F00000100000001 /* MoonArcTVSettingsViewController.m */,
+				A35A000B2F00000100000001 /* MoonArcTVRootViewController.h */,
+				A35A000C2F00000100000001 /* MoonArcTVRootViewController.m */,
+				A35A000D2F00000100000001 /* MoonArcTVSelfTest.h */,
+				A35A000E2F00000100000001 /* MoonArcTVSelfTest.m */,
 );
 			path = ViewControllers;
 			sourceTree = "<group>";
@@ -1141,7 +1178,6 @@
 			files = (
 				9827E7A42514366900F25707 /* HapticContext.m in Sources */,
 				9897B6A62212732C00966419 /* Controller.m in Sources */,
-				9865DC3E21332D660005B9B9 /* MainFrameViewController.m in Sources */,
 				9865DC36213287F30005B9B9 /* AppDelegate.m in Sources */,
 				FB1A6819213284FB00507771 /* UIComputerView.m in Sources */,
 				FB1A681A213284FB00507771 /* UIAppView.m in Sources */,
@@ -1188,26 +1224,26 @@
 				A25200032F00000100000001 /* MoonArcStickSettings.m in Sources */,
 				A25300032F00000100000001 /* MoonArcOSCLayout.m in Sources */,
 				A25400032F00000100000001 /* MoonArcTouchSettings.m in Sources */,
-				A25300072F00000100000001 /* MoonArcOSCLayoutEditorViewController.m in Sources */,
 				A25500052F00000100000001 /* MoonArcKeyboardShortcuts.m in Sources */,
 				A25500072F00000100000001 /* MoonArcPointerSettings.m in Sources */,
-				A25500152F00000100000001 /* MoonArcShortcutsEditorViewController.m in Sources */,
 				A26100032F00000100000001 /* MoonArcSettingsProfiles.m in Sources */,
-				A26100132F00000100000001 /* MoonArcSettingsProfilesViewController.m in Sources */,
 				A26200032F00000100000001 /* MoonArcStreamPresets.m in Sources */,
-				A26200132F00000100000001 /* MoonArcStreamPresetsViewController.m in Sources */,
-				A32000032F00000100000001 /* MoonArcHostCustomizationViewController.m in Sources */,
 				A26300032F00000100000001 /* MoonArcStreamSessionSummary.m in Sources */,
 				A26610032F00000100000001 /* MoonArcQuickMenu.m in Sources */,
 				A26610062F00000100000001 /* MoonArcPerfLogStore.m in Sources */,
-				A26610092F00000100000001 /* MoonArcPerfLogsViewController.m in Sources */,
 				A266100C2F00000100000001 /* MoonArcDeepLink.m in Sources */,
 				A23400112F00000100000001 /* MoonArcPairLink.m in Sources */,
-				A23400122F00000100000001 /* MoonArcPairingUI.m in Sources */,
-				A266100F2F00000100000001 /* MoonArcShortcutsInfoViewController.m in Sources */,
-				A25500172F00000100000001 /* MoonArcControllerDiagnosticsViewController.m in Sources */,
 				FB1A67A12132458C00507771 /* main.m in Sources */,
-			);
+							A35000012F00000100000001 /* MoonArcCloudSync.m in Sources */,
+				A35000022F00000100000001 /* MoonArcHaptics.m in Sources */,
+				A35B00022F00000100000001 /* MoonArcTVTheme.m in Sources */,
+				A35B00042F00000100000001 /* MoonArcTVSupportViewControllers.m in Sources */,
+				A35B00062F00000100000001 /* MoonArcTVHostsViewController.m in Sources */,
+				A35B00082F00000100000001 /* MoonArcTVAppsViewController.m in Sources */,
+				A35B000A2F00000100000001 /* MoonArcTVSettingsViewController.m in Sources */,
+				A35B000C2F00000100000001 /* MoonArcTVRootViewController.m in Sources */,
+				A35B000E2F00000100000001 /* MoonArcTVSelfTest.m in Sources */,
+);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		FB290CEA19B2C406004C83CF /* Sources */ = {

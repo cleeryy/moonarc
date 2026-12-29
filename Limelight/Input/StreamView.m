@@ -18,9 +18,9 @@
 #import "AbsoluteTouchHandler.h"
 #import "KeyboardInputField.h"
 #import "LoadingFrameViewController.h"
+#import "MoonArcKeyboardShortcuts.h"
 #if !TARGET_OS_TV
 #import "MoonArcHaptics.h"
-#import "MoonArcKeyboardShortcuts.h"
 #import "MoonArcPointerSettings.h"
 #endif
 
@@ -160,7 +160,7 @@ static UIImage* MoonArcKeyboardIconForSpec(NSDictionary* spec) {
     self = [super initWithFrame:frame];
     if (self != nil) {
         self.translatesAutoresizingMaskIntoConstraints = NO;
-        self.layer.cornerRadius = 12.0;
+        self.layer.cornerRadius = 10.0;
         self.layer.cornerCurve = kCACornerCurveContinuous;
         self.clipsToBounds = YES;
         self.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
@@ -207,8 +207,10 @@ static UIImage* MoonArcKeyboardIconForSpec(NSDictionary* spec) {
 }
 
 - (void)refreshAppearance {
-    self.layer.cornerRadius = MoonArcThemeCornerRadius(12.0);
+    self.layer.cornerRadius = 10.0;
     UIButtonConfiguration* config = self.configuration ?: [UIButtonConfiguration plainButtonConfiguration];
+    config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    config.background.cornerRadius = 10.0;
     config.image = self.iconImage;
     config.imagePadding = 0.0;
     config.contentInsets = NSDirectionalEdgeInsetsZero;

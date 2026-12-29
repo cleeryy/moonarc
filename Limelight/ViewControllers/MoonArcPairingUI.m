@@ -20,7 +20,7 @@
 
 NSInteger const MoonArcQRCodeErrorCorrectionLength = 6;
 
-#pragma mark - Palette & controls helpers
+#pragma mark - Colors & controls helpers
 
 static UIColor* puiBackground(void) { return MoonArcColorForToken(MoonArcColorTokenBackground); }
 static UIColor* puiSurface(void) { return MoonArcColorForToken(MoonArcColorTokenSurface); }
@@ -31,6 +31,20 @@ static UIColor* puiSecondaryColor(void) { return MoonArcColorForToken(MoonArcCol
 static UIColor* puiTertiaryColor(void) { return MoonArcColorForToken(MoonArcColorTokenTertiaryLabel); }
 static UIColor* puiAccentColor(void) { return MoonArcColorForToken(MoonArcColorTokenAccent); }
 static UIColor* puiOnAccentColor(void) { return MoonArcColorForToken(MoonArcColorTokenOnAccent); }
+
+// Wrap a colon-separated SHA-256 fingerprint at byte boundaries (8 octets per
+// line) so the sheet never breaks mid-octet like "AB:C / D:EF".
+static NSString* puiWrappedFingerprint(NSString* formatted) {
+    if (formatted.length == 0) return @"";
+    NSArray<NSString*>* pairs = [formatted componentsSeparatedByString:@":"];
+    if (pairs.count != 32) return formatted;
+    NSMutableArray<NSString*>* lines = [NSMutableArray arrayWithCapacity:8];
+    for (NSUInteger i = 0; i < pairs.count; i += 8) {
+        NSUInteger len = MIN((NSUInteger)8, pairs.count - i);
+        [lines addObject:[[pairs subarrayWithRange:NSMakeRange(i, len)] componentsJoinedByString:@":"]];
+    }
+    return [lines componentsJoinedByString:@"\n"];
+}
 
 static UILabel* puiLabel(NSString* text, MoonArcTextStyle style, UIFontWeight weight, UIColor* color) {
     UILabel* label = [[UILabel alloc] init];
@@ -90,7 +104,7 @@ static void puiStyleButtonColors(UIButton* button, BOOL primary, BOOL plain) {
         config.baseBackgroundColor = [UIColor clearColor];
         config.baseForegroundColor = puiLabelColor();
     } else if (primary) {
-        config.baseBackgroundColor = MoonArcCoquetteThemeEnabled() ? puiAccentColor() : puiLabelColor();
+        config.baseBackgroundColor = puiAccentColor();
         config.baseForegroundColor = puiOnAccentColor();
     } else {
         config.baseBackgroundColor = puiSurfaceElevated();
@@ -130,7 +144,7 @@ static UIView* puiIconBadge(NSString* symbol, UIImageView* __strong *outImageVie
     UIImageView* imageView = [[UIImageView alloc] initWithImage:image];
     imageView.translatesAutoresizingMaskIntoConstraints = NO;
     imageView.contentMode = UIViewContentModeScaleAspectFit;
-    imageView.tintColor = MoonArcCoquetteThemeEnabled() ? puiAccentColor() : puiLabelColor();
+    imageView.tintColor = puiAccentColor();
     imageView.isAccessibilityElement = NO;
     [badge addSubview:imageView];
     [NSLayoutConstraint activateConstraints:@[
@@ -389,7 +403,7 @@ static UIStackView* puiErrorRow(UILabel* errorLabel, UIImageView* __strong *outI
     _contentStack.spacing = 12.0;
     [_scrollView addSubview:_contentStack];
 
-    UIView* iconBadge = puiIconBadge(MoonArcCoquetteThemeEnabled() ? @"link.circle.fill" : @"link", &_iconView);
+    UIView* iconBadge = puiIconBadge(@"link", &_iconView);
     _titleLabel = puiLabel(MoonArcLocalized(@"Enter pairing link"), MoonArcTextStyleTitle2, UIFontWeightBold, puiLabelColor());
     _titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
     _titleLabel.accessibilityIdentifier = @"pairLinkTitle";
@@ -486,7 +500,7 @@ static UIStackView* puiErrorRow(UILabel* errorLabel, UIImageView* __strong *outI
     _errorIconView.tintColor = puiLabelColor();
     _closeButton.backgroundColor = puiSurface();
     _closeButton.tintColor = puiLabelColor();
-    _iconView.tintColor = MoonArcCoquetteThemeEnabled() ? puiAccentColor() : puiLabelColor();
+    _iconView.tintColor = puiAccentColor();
     puiStyleButtonColors(_continueButton, YES, NO);
     puiStyleButtonColors(_pasteButton, NO, NO);
     puiStyleButtonColors(_scanButton, NO, NO);
@@ -699,7 +713,7 @@ static UIStackView* puiErrorRow(UILabel* errorLabel, UIImageView* __strong *outI
     [_scrollView addSubview:_contentStack];
 
     NSString* badgeSymbol = _invalid ? @"exclamationmark.triangle.fill"
-        : (MoonArcCoquetteThemeEnabled() ? @"heart.text.square.fill" : @"checkmark.shield.fill");
+        : @"checkmark.shield.fill";
     UIView* iconBadge = puiIconBadge(badgeSymbol, &_iconView);
     _titleLabel = puiLabel(@"", MoonArcTextStyleTitle2, UIFontWeightBold, puiLabelColor());
     _titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
@@ -758,9 +772,12 @@ static UIStackView* puiErrorRow(UILabel* errorLabel, UIImageView* __strong *outI
 
     _fingerprintTitleLabel = puiLabel(MoonArcLocalized(@"Certificate fingerprint"), MoonArcTextStyleFootnote, UIFontWeightSemibold, puiSecondaryColor());
     _fingerprintValueLabel = puiLabel(@"", MoonArcTextStyleFootnote, UIFontWeightRegular, puiLabelColor());
-    _fingerprintValueLabel.font = [UIFont monospacedSystemFontOfSize:12.0 weight:UIFontWeightRegular];
+    UIFont* fingerprintBaseFont = [UIFont monospacedSystemFontOfSize:12.0 weight:UIFontWeightRegular];
+    _fingerprintValueLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote]
+        scaledFontForFont:fingerprintBaseFont maximumPointSize:16.0];
     _fingerprintValueLabel.adjustsFontForContentSizeCategory = YES;
-    _fingerprintValueLabel.lineBreakMode = NSLineBreakByCharWrapping;
+    _fingerprintValueLabel.lineBreakMode = NSLineBreakByWordWrapping;
+    _fingerprintValueLabel.numberOfLines = 0;
     UIStackView* fingerprintStack = [[UIStackView alloc] initWithArrangedSubviews:@[_fingerprintTitleLabel, _fingerprintValueLabel]];
     fingerprintStack.axis = UILayoutConstraintAxisVertical;
     fingerprintStack.alignment = UIStackViewAlignmentFill;
@@ -861,7 +878,7 @@ static UIStackView* puiErrorRow(UILabel* errorLabel, UIImageView* __strong *outI
     _errorPanel.backgroundColor = puiSurfaceElevated();
     _errorPanel.layer.cornerRadius = MoonArcThemeCornerRadius(12.0);
     _errorIconView.tintColor = puiLabelColor();
-    _iconView.tintColor = MoonArcCoquetteThemeEnabled() ? puiAccentColor() : puiLabelColor();
+    _iconView.tintColor = puiAccentColor();
     puiStyleButtonColors(_confirmButton, YES, NO);
     puiStyleButtonColors(_cancelButton, NO, YES);
     puiStyleButtonColors(_rescanButton, NO, NO);
@@ -953,9 +970,9 @@ static UIStackView* puiErrorRow(UILabel* errorLabel, UIImageView* __strong *outI
     }
     BOOL hasFingerprint = _link.hasCertificateFingerprint;
     _fingerprintRow.hidden = !hasFingerprint;
-    _fingerprintValueLabel.text = hasFingerprint ? [_link formattedFingerprint] : @"";
+    _fingerprintValueLabel.text = hasFingerprint ? puiWrappedFingerprint([_link formattedFingerprint]) : @"";
     _fingerprintValueLabel.accessibilityLabel = hasFingerprint
-        ? MoonArcLocalizedFormat(@"Certificate fingerprint: %@", _fingerprintValueLabel.text ?: @"")
+        ? MoonArcLocalizedFormat(@"Certificate fingerprint: %@", [_link formattedFingerprint] ?: @"")
         : nil;
 
     if (!hasOTP) {
@@ -1080,7 +1097,7 @@ static UIStackView* puiErrorRow(UILabel* errorLabel, UIImageView* __strong *outI
     [path moveToPoint:CGPointMake(len, height - lineWidth * 0.5)];
     [path addLineToPoint:CGPointMake(lineWidth * 0.5, height - lineWidth * 0.5)];
     [path addLineToPoint:CGPointMake(lineWidth * 0.5, height - len)];
-    UIColor* stroke = MoonArcCoquetteThemeEnabled() ? puiAccentColor() : puiLabelColor();
+    UIColor* stroke = puiAccentColor();
     [stroke setStroke];
     [path stroke];
 }
@@ -1144,7 +1161,7 @@ static UIStackView* puiErrorRow(UILabel* errorLabel, UIImageView* __strong *outI
     _contentStack.spacing = 12.0;
     [_scrollView addSubview:_contentStack];
 
-    UIView* iconBadge = puiIconBadge(MoonArcCoquetteThemeEnabled() ? @"qrcode" : @"qrcode.viewfinder", &_iconView);
+    UIView* iconBadge = puiIconBadge(@"qrcode.viewfinder", &_iconView);
     _titleLabel = puiLabel(MoonArcLocalized(@"Scan QR code"), MoonArcTextStyleTitle2, UIFontWeightBold, puiLabelColor());
     _titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
     _titleLabel.accessibilityIdentifier = @"pairScannerTitle";
@@ -1343,7 +1360,7 @@ static UIStackView* puiErrorRow(UILabel* errorLabel, UIImageView* __strong *outI
     _closeButton.tintColor = puiLabelColor();
     _torchButton.backgroundColor = puiSurfaceElevated();
     _torchButton.tintColor = puiLabelColor();
-    _iconView.tintColor = MoonArcCoquetteThemeEnabled() ? puiAccentColor() : puiLabelColor();
+    _iconView.tintColor = puiAccentColor();
     puiStyleButtonColors(_pasteButton, YES, NO);
     puiStyleButtonColors(_photoButton, NO, NO);
     puiStyleButtonColors(_manualButton, NO, NO);
@@ -1699,7 +1716,7 @@ didOutputMetadataObjects:(NSArray<__kindof AVMetadataObject*>*)metadataObjects
     _contentStack.spacing = 12.0;
     [_scrollView addSubview:_contentStack];
 
-    UIView* iconBadge = puiIconBadge(MoonArcCoquetteThemeEnabled() ? @"key.fill" : @"key", &_iconView);
+    UIView* iconBadge = puiIconBadge(@"key", &_iconView);
     _titleLabel = puiLabel(MoonArcLocalized(@"Pair with OTP"), MoonArcTextStyleTitle2, UIFontWeightBold, puiLabelColor());
     _titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
     _titleLabel.accessibilityIdentifier = @"pairOTPTitle";
@@ -1852,7 +1869,7 @@ didOutputMetadataObjects:(NSArray<__kindof AVMetadataObject*>*)metadataObjects
     _errorLabel.textColor = puiLabelColor();
     _closeButton.backgroundColor = puiSurface();
     _closeButton.tintColor = puiLabelColor();
-    _iconView.tintColor = MoonArcCoquetteThemeEnabled() ? puiAccentColor() : puiLabelColor();
+    _iconView.tintColor = puiAccentColor();
     puiStyleButtonColors(_regenerateButton, YES, NO);
     puiStyleButtonColors(_verifyButton, NO, NO);
     puiStyleButtonColors(_cancelPairingButton, NO, YES);
@@ -2012,7 +2029,7 @@ didOutputMetadataObjects:(NSArray<__kindof AVMetadataObject*>*)metadataObjects
     _contentStack.spacing = 12.0;
     [_scrollView addSubview:_contentStack];
 
-    UIView* iconBadge = puiIconBadge(MoonArcCoquetteThemeEnabled() ? @"qrcode" : @"qrcode.viewfinder", &_iconView);
+    UIView* iconBadge = puiIconBadge(@"qrcode.viewfinder", &_iconView);
     _titleLabel = puiLabel(MoonArcLocalized(@"Pairing QR & OTP"), MoonArcTextStyleTitle2, UIFontWeightBold, puiLabelColor());
     _titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
     _subtitleLabel = puiLabel(MoonArcLocalized(@"Scan a QR code, paste a link or use a one-time code"), MoonArcTextStyleSubheadline, UIFontWeightRegular, puiSecondaryColor());
@@ -2069,7 +2086,7 @@ didOutputMetadataObjects:(NSArray<__kindof AVMetadataObject*>*)metadataObjects
     self.view.backgroundColor = puiBackground();
     _titleLabel.textColor = puiLabelColor();
     _subtitleLabel.textColor = puiSecondaryColor();
-    _iconView.tintColor = MoonArcCoquetteThemeEnabled() ? puiAccentColor() : puiLabelColor();
+    _iconView.tintColor = puiAccentColor();
     puiStyleButtonColors(_scanButton, YES, NO);
     puiStyleButtonColors(_pasteButton, NO, NO);
     puiStyleButtonColors(_manualButton, NO, NO);

@@ -2,7 +2,7 @@
 //  MoonArcOSCLayoutEditorViewController.m
 //  Moonlight (MoonArc fork)
 //
-//  A25.3 — On-screen controls layout editor (monochrome, Dynamic Type,
+//  A25.3 — On-screen controls layout editor (neutral, Dynamic Type,
 //  VoiceOver, light/dark tokens, Reduce Motion aware).
 //
 

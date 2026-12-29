@@ -147,6 +147,14 @@ BOOL MoonArcQuickMenuHoldUpdate(MoonArcQuickMenuHoldState* state,
                            identifier:(NSString*)identifier;
 @end
 
+static UIBlurEffect* mlQuickMenuBlurEffect(void) {
+#if TARGET_OS_TV
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleRegular];
+#else
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+#endif
+}
+
 @implementation MoonArcQuickMenuView {
     UIView* _card;
     UIVisualEffectView* _blurView;
@@ -193,7 +201,7 @@ BOOL MoonArcQuickMenuHoldUpdate(MoonArcQuickMenuHoldState* state,
         _card.accessibilityIdentifier = @"quickMenuCard";
         [self addSubview:_card];
 
-        _blurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial]];
+        _blurView = [[UIVisualEffectView alloc] initWithEffect:mlQuickMenuBlurEffect()];
         _blurView.translatesAutoresizingMaskIntoConstraints = NO;
         _blurView.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusMedium);
         _blurView.layer.cornerCurve = kCACornerCurveContinuous;
@@ -202,7 +210,7 @@ BOOL MoonArcQuickMenuHoldUpdate(MoonArcQuickMenuHoldState* state,
         _blurView.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
         [_card addSubview:_blurView];
 
-        NSString* quickSymbol = MoonArcCoquetteThemeEnabled() ? @"sparkles" : @"bolt.circle.fill";
+        NSString* quickSymbol = @"bolt.circle.fill";
         UIImageView* iconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:quickSymbol
                                                                withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:24.0
                                                                                                                                       weight:UIImageSymbolWeightSemibold]]];
@@ -374,7 +382,7 @@ BOOL MoonArcQuickMenuHoldUpdate(MoonArcQuickMenuHoldState* state,
 
 - (void)maUpdateDynamicAppearance {
     if (_blurView != nil) {
-        _blurView.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+        _blurView.effect = mlQuickMenuBlurEffect();
         _blurView.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusMedium);
         _blurView.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
     }
@@ -649,7 +657,7 @@ BOOL MoonArcQuickMenuHoldUpdate(MoonArcQuickMenuHoldState* state,
 - (void)refreshAppearance {
     UIImageConfiguration* symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:20.0
                                                                                          weight:UIImageSymbolWeightSemibold];
-    NSString* quickSymbol = MoonArcCoquetteThemeEnabled() ? @"heart.circle.fill" : @"ellipsis.circle";
+    NSString* quickSymbol = @"ellipsis.circle";
     UIImage* image = [UIImage systemImageNamed:quickSymbol withConfiguration:symbolConfig];
     if (image == nil) image = [UIImage systemImageNamed:@"ellipsis" withConfiguration:symbolConfig];
     [self setImage:image forState:UIControlStateNormal];

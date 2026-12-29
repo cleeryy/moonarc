@@ -2,7 +2,7 @@
 //  MoonArcStreamSessionSummary.h
 //  Moonlight (MoonArc fork)
 //
-//  A26.5 — Post-stream session summary and discreet monochrome toast.
+//  A26.5 — Post-stream session summary and discreet toast.
 //  The summary is a pure calculation over A22 health samples collected at
 //  1 Hz in StreamFrameViewController; the toast presenter observes the
 //  end-of-stream notification and shows a ~4 s non-blocking banner on the

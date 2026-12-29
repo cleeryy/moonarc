@@ -4,7 +4,7 @@
 //
 //  A21.1 — Native root tab bar (PCs | Favorites | Settings).
 //  Each tab has its own UINavigationController; the bar uses the system
-//  translucent material with the A11/A19 monochrome tokens (light/dark/high
+//  translucent material with the neutral tokens (light/dark/high
 //  contrast). No drawer, no pan gesture, no gear button.
 //
 
@@ -190,8 +190,8 @@ MoonArcTabBarPresentationMode MoonArcPreferredTabBarModeForIdiomWithSidebarSuppo
                                               selectedImage:[UIImage systemImageNamed:@"desktopcomputer"]];
     pcsNav.tabBarItem.accessibilityIdentifier = @"tabPCs";
 
-    NSString* favSymbol = MoonArcCoquetteThemeEnabled() ? @"heart" : @"star";
-    NSString* favSelectedSymbol = MoonArcCoquetteThemeEnabled() ? @"heart.fill" : @"star.fill";
+    NSString* favSymbol = @"star";
+    NSString* favSelectedSymbol = @"star.fill";
     favNav.tabBarItem = [[UITabBarItem alloc] initWithTitle:MoonArcLocalized(@"Favorites")
                                                       image:[UIImage systemImageNamed:favSymbol]
                                               selectedImage:[UIImage systemImageNamed:favSelectedSymbol]];
@@ -235,8 +235,8 @@ MoonArcTabBarPresentationMode MoonArcPreferredTabBarModeForIdiomWithSidebarSuppo
     UITabBarAppearance* appearance = [[UITabBarAppearance alloc] init];
     [appearance configureWithDefaultBackground];
     appearance.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
-    appearance.backgroundColor = [MoonArcColorForToken(MoonArcColorTokenBackground) colorWithAlphaComponent:(MoonArcCoquetteThemeEnabled() ? 0.88f : 0.80f)];
-    appearance.shadowColor = [MoonArcColorForToken(MoonArcColorTokenSeparator) colorWithAlphaComponent:(MoonArcCoquetteThemeEnabled() ? 0.55f : 0.70f)];
+    appearance.backgroundColor = [MoonArcColorForToken(MoonArcColorTokenBackground) colorWithAlphaComponent:0.82f];
+    appearance.shadowColor = [MoonArcColorForToken(MoonArcColorTokenSeparator) colorWithAlphaComponent:0.60f];
 
     UIColor* normalColor = MoonArcColorForToken(MoonArcColorTokenSecondaryLabel);
     UIColor* selectedColor = MoonArcColorForToken(MoonArcColorTokenAccent);

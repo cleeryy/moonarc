@@ -35,7 +35,7 @@ RESULTS_DIR="${RESULTS_DIR:-./selftest-results}"
 MODES=(
     main settings landscape connect hosts controller accessibility
     addpc pairing discovery apps favorites streaming theme responsive ipad
-    i18n onboarding devices sync perf lightmode keyboard network navigation haptics sticks virtualdisplay apollo remoteinput clipboard smartclipboard adaptivebitrate displayfeatures externaldisplay oscinput shortcuts absolutemouse controllerdebug textcommit profiles presets poststream quickmenu perflogs appshortcuts coquette hostcustom servercmds apollolinks snapshots
+    i18n onboarding devices sync perf lightmode keyboard network navigation haptics sticks virtualdisplay apollo remoteinput clipboard smartclipboard adaptivebitrate displayfeatures externaldisplay oscinput shortcuts absolutemouse controllerdebug textcommit profiles presets poststream quickmenu perflogs appshortcuts appearance hostcustom servercmds apollolinks snapshots
 )
 
 shquote() {
@@ -154,7 +154,7 @@ wait_timeout() {
         quickmenu|perflogs) echo 45 ;;
         appshortcuts) echo 55 ;;
         pairing) echo 55 ;;
-        coquette) echo 65 ;;
+        appearance) echo 75 ;;
         hostcustom) echo 50 ;;
         servercmds) echo 55 ;;
         smartclipboard) echo 65 ;;
@@ -177,11 +177,9 @@ run_mode() {
     if [ "$mode" = "settings" ]; then
         env SIMCTL_CHILD_SHADOW_PREVIEW_SETTINGS=1 SIMCTL_CHILD_SHADOW_SELFTEST="$mode" \
             xcrun simctl launch "$UDID" "$BUNDLE_ID" >&2
-    elif [ "$mode" = "remoteinput" ] || [ "$mode" = "externaldisplay" ] || [ "$mode" = "servercmds" ] || [ "$mode" = "onboarding" ] || [ "$mode" = "smartclipboard" ] || [ "$mode" = "apollolinks" ] || [ "$mode" = "hostcustom" ]; then
-        # A23.5/A24.4/A23.6/A31: the harness verifies Coquette (non-gray tokens,
-        # palettes, appearance step) and Monochrome; SHADOW_PREVIEW_COQUETTE=1
-        # disables the selftest mono forcing so the live switch can be exercised.
-        env SIMCTL_CHILD_SHADOW_PREVIEW_COQUETTE=1 SIMCTL_CHILD_SHADOW_SELFTEST="$mode" \
+    elif [ "$mode" = "appearance" ]; then
+        # A37: neutral Apple palette + system blue accent; no preview flag needed.
+        env SIMCTL_CHILD_SHADOW_SELFTEST="$mode" \
             xcrun simctl launch "$UDID" "$BUNDLE_ID" >&2
     else
         env SIMCTL_CHILD_SHADOW_SELFTEST="$mode" \
@@ -268,7 +266,7 @@ run_mode poststream
 run_mode quickmenu
 run_mode perflogs
 run_mode appshortcuts
-run_mode coquette
+run_mode appearance
 run_mode hostcustom
 run_mode servercmds
 run_mode apollolinks

@@ -4,7 +4,7 @@
 //
 //  A32 — Native sheet editor for per-host personalization: custom name,
 //  emoji or SF Symbol icon (one mode at a time) with a live card preview,
-//  Coquette/Monochrome theming, Dynamic Type, VoiceOver and Reduce Motion.
+//  Neutral appearance, Dynamic Type, VoiceOver and Reduce Motion.
 //
 
 #import <UIKit/UIKit.h>

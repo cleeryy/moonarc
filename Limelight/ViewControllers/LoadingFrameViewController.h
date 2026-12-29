@@ -10,7 +10,7 @@
 
 @class TemporaryHost;
 
-// A11.1: semantic typography, monochrome color and layout tokens.
+// A11.1/A37: semantic typography, neutral color and layout tokens.
 typedef NS_ENUM(NSInteger, MoonArcTextStyle) {
     MoonArcTextStyleTitle1 = 0,
     MoonArcTextStyleTitle2,
@@ -59,12 +59,12 @@ FOUNDATION_EXPORT UIFontWeight MoonArcBaseFontWeightForStyle(MoonArcTextStyle st
 FOUNDATION_EXPORT UIFontTextStyle MoonArcUIFontTextStyleForStyle(MoonArcTextStyle style);
 FOUNDATION_EXPORT NSString* MoonArcTextStyleName(MoonArcTextStyle style);
 
-// A30 — Theme system: Coquette (default, cute pastel) or Monochrome (classic).
+// Legacy theme symbols kept for source compatibility; A37 uses one neutral palette.
 typedef NS_ENUM(NSInteger, MoonArcThemeMode) {
     MoonArcThemeModeCoquette = 0,
     MoonArcThemeModeMonochrome = 1
 };
-// A31.1 — Coquette palettes: Rose (default), Lavande, Menthe, Peche.
+// Legacy palette enum kept for source compatibility; ignored by the neutral palette.
 typedef NS_ENUM(NSInteger, MoonArcCoquettePalette) {
     MoonArcCoquettePaletteRose = 0,
     MoonArcCoquettePaletteLavande = 1,
@@ -96,7 +96,7 @@ FOUNDATION_EXPORT CGFloat MoonArcThemeRadiusScale(void);
 FOUNDATION_EXPORT CGFloat MoonArcThemeCornerRadius(CGFloat baseRadius);
 
 FOUNDATION_EXPORT UIColor* MoonArcColorForToken(MoonArcColorToken token);
-// A31.1 — Resolve a token (or derived icon tone) for a specific Coquette palette.
+// Legacy helpers: resolve a neutral token (or gray icon tone); the palette argument is ignored.
 FOUNDATION_EXPORT UIColor* MoonArcCoquettePaletteColor(MoonArcCoquettePalette palette,
                                                        MoonArcColorToken token,
                                                        UITraitCollection* traits);
@@ -123,7 +123,7 @@ FOUNDATION_EXPORT CGFloat const MoonArcSpacingMedium;         // 12
 FOUNDATION_EXPORT CGFloat const MoonArcSpacingLarge;          // 16
 FOUNDATION_EXPORT CGFloat const MoonArcSpacingXLarge;         // 24
 
-// A11.2: deterministic monochrome host accents and shared transitions.
+// A11.2/A37: deterministic host identity helpers and shared transitions.
 FOUNDATION_EXPORT NSInteger MoonArcHostAccentCount(void);
 FOUNDATION_EXPORT NSInteger MoonArcHostAccentIndex(TemporaryHost* host);
 FOUNDATION_EXPORT CGFloat MoonArcHostAccentGrayForIndex(NSInteger index);

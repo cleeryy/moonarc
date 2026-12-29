@@ -2,7 +2,7 @@
 //  MoonArcControllerDiagnosticsViewController.m
 //  Moonlight (MoonArc fork)
 //
-//  A25.7 — Monochrome controller diagnostics page (empty states localized,
+//  A25.7 — Controller diagnostics page (empty states localized,
 //  Dynamic Type, VoiceOver, light/dark tokens).
 //
 
@@ -354,7 +354,7 @@ static NSString* DiagButtonsSummary(GCController* controller) {
     cell.tintColor = DiagAccent();
     UIListContentConfiguration* content = [UIListContentConfiguration subtitleCellConfiguration];
     content.textProperties.font = MoonArcFontForStyle(MoonArcTextStyleBody);
-    content.textProperties.color = DiagAccent();
+    content.textProperties.color = MoonArcColorForToken(MoonArcColorTokenLabel);
     content.secondaryTextProperties.font = MoonArcFontForStyle(MoonArcTextStyleSubheadline);
     content.secondaryTextProperties.color = DiagSecondary();
 

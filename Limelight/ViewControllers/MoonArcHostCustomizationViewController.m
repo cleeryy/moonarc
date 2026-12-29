@@ -17,8 +17,8 @@ static NSArray<NSString*>* HostCustomEmojiPresets(void) {
     static NSArray<NSString*>* presets = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        presets = @[@"🖥️", @"🎮", @"🌸", @"🐱", @"🍓", @"⭐️", @"✨", @"🎀",
-                    @"🦄", @"💻", @"🎧", @"📺", @"🌙", @"💖", @"🐾", @"🍰"];
+        presets = @[@"🖥️", @"🎮", @"💻", @"📺", @"🌙", @"⭐", @"🎧", @"🏠",
+                    @"⌨️", @"🖱️", @"🕹️", @"📱", @"📡", @"🖨️", @"📀", @"🗄️"];
     });
     return presets;
 }
@@ -28,17 +28,17 @@ static NSArray<NSString*>* HostCustomSymbolPresets(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         presets = @[@"desktopcomputer", @"gamecontroller", @"display", @"laptopcomputer",
-                    @"tv", @"house", @"star.fill", @"heart.fill",
-                    @"sparkles", @"bolt.fill", @"moon.stars.fill", @"flame.fill",
-                    @"pawprint.fill", @"music.note", @"camera", @"book.fill"];
+                    @"tv", @"house", @"star.fill", @"speaker.wave.2.fill",
+                    @"externaldrive.fill", @"bolt.fill", @"moon.stars.fill", @"wifi",
+                    @"printer.fill", @"music.note", @"camera", @"book.fill"];
     });
     return presets;
 }
 
 static NSArray<NSString*>* HostCustomSymbolNameKeys(void) {
     return @[@"Desktop", @"Game Controller", @"Display", @"Laptop", @"TV", @"House",
-             @"Star", @"Heart", @"Sparkles", @"Bolt", @"Moon & Stars", @"Flame",
-             @"Paw", @"Music", @"Camera", @"Book"];
+             @"Star", @"Speaker", @"Drive", @"Bolt", @"Moon & Stars", @"Network",
+             @"Printer", @"Music", @"Camera", @"Book"];
 }
 
 static UIColor* hcBackground(void) { return MoonArcColorForToken(MoonArcColorTokenBackground); }
@@ -52,8 +52,7 @@ static UIColor* hcOnAccent(void) { return MoonArcColorForToken(MoonArcColorToken
 static UIColor* hcSeparator(void) { return MoonArcColorForToken(MoonArcColorTokenSeparator); }
 static UIColor* hcControlFill(void) { return MoonArcColorForToken(MoonArcColorTokenControlFill); }
 static UIColor* hcError(void) {
-    return MoonArcCoquetteThemeEnabled() ? MoonArcColorForToken(MoonArcColorTokenAccent)
-                                         : MoonArcColorForToken(MoonArcColorTokenLabel);
+    return [UIColor systemRedColor];
 }
 
 static UIView* HostCustomSeparator(void) {
@@ -642,8 +641,8 @@ static UIView* HostCustomSeparator(void) {
         cfg.title = MoonArcLocalized(@"Save");
         cfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
         cfg.contentInsets = NSDirectionalEdgeInsetsMake(8.0, 16.0, 8.0, 16.0);
-        cfg.baseBackgroundColor = MoonArcCoquetteThemeEnabled() ? hcAccent() : hcLabel();
-        cfg.baseForegroundColor = MoonArcCoquetteThemeEnabled() ? hcOnAccent() : MoonArcColorForToken(MoonArcColorTokenBackground);
+        cfg.baseBackgroundColor = hcAccent();
+        cfg.baseForegroundColor = hcOnAccent();
         cfg.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id>* (NSDictionary<NSAttributedStringKey, id>* attrs) {
             NSMutableDictionary* out = [attrs mutableCopy];
             out[NSFontAttributeName] = MoonArcFontForStyleWithWeight(MoonArcTextStyleBody, UIFontWeightSemibold);
@@ -740,8 +739,8 @@ static UIView* HostCustomSeparator(void) {
     }
     if (_saveButton.configuration != nil) {
         UIButtonConfiguration* cfg = _saveButton.configuration;
-        cfg.baseBackgroundColor = MoonArcCoquetteThemeEnabled() ? hcAccent() : hcLabel();
-        cfg.baseForegroundColor = MoonArcCoquetteThemeEnabled() ? hcOnAccent() : MoonArcColorForToken(MoonArcColorTokenBackground);
+        cfg.baseBackgroundColor = hcAccent();
+        cfg.baseForegroundColor = hcOnAccent();
         _saveButton.configuration = cfg;
     }
     [self updatePreview];
@@ -795,11 +794,11 @@ static UIView* HostCustomSeparator(void) {
         _previewIconLabel.text = nil;
         UIImage* symbol = [UIImage systemImageNamed:_draftSymbolName
                                   withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20.0 weight:UIImageSymbolWeightMedium]];
-        _previewIconView.image = symbol ?: [UIImage systemImageNamed:(MoonArcCoquetteThemeEnabled() ? @"heart.fill" : @"desktopcomputer")];
+        _previewIconView.image = symbol ?: [UIImage systemImageNamed:@"desktopcomputer"];
     } else {
         _previewIconLabel.hidden = YES;
         _previewIconLabel.text = nil;
-        NSString* defaultSymbol = MoonArcCoquetteThemeEnabled() ? @"heart.fill" : @"desktopcomputer";
+        NSString* defaultSymbol = @"desktopcomputer";
         _previewIconView.image = [UIImage systemImageNamed:defaultSymbol
                                          withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20.0 weight:UIImageSymbolWeightMedium]];
     }

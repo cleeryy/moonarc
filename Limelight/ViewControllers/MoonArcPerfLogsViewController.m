@@ -552,6 +552,7 @@ static NSString* MoonArcPerfHealthName(NSInteger level) {
     if (indexPath.row >= (NSInteger)self.sessions.count) return;
     MoonArcPerfSession* session = self.sessions[(NSUInteger)indexPath.row];
     MoonArcPerfLogDetailViewController* detail = [[MoonArcPerfLogDetailViewController alloc] initWithSession:session store:self.store];
+    detail.hidesBottomBarWhenPushed = YES;
     [self.navigationController pushViewController:detail animated:MoonArcAnimationsEnabled()];
 }
 

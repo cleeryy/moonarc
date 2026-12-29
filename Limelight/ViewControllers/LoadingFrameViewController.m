@@ -38,7 +38,8 @@ static BOOL MoonArcSelftestForcesEnglish(void) {
         ![mode isEqualToString:@"navigation"] &&
         ![mode isEqualToString:@"poststream"] &&
         ![mode isEqualToString:@"pairing"] &&
-        ![mode isEqualToString:@"remoteinput"];
+        ![mode isEqualToString:@"remoteinput"] &&
+        ![mode isEqualToString:@"tv"];
 }
 
 static NSString* MoonArcNormalizeLanguage(NSString* language) {
@@ -929,8 +930,11 @@ BOOL MoonArcAnimationsEnabled(void) {
     return !MoonArcReduceMotionEnabled();
 }
 
-#pragma mark - A30 theme preference
+#pragma mark - A37 neutral appearance preferences
 
+// A37 — the app uses one neutral Apple palette with a single system blue
+// accent. Legacy theme/palette symbols remain only as harmless compatibility
+// shims (no stored keys, no UI) so older call sites keep compiling.
 NSString* const MoonArcThemeDidChangeNotification = @"MoonArcThemeDidChangeNotification";
 NSString* const MoonArcThemeModeKey = @"MoonArcThemeMode";
 NSString* const MoonArcCoquettePaletteKey = @"MoonArcCoquettePalette";
@@ -948,58 +952,24 @@ static void maPostThemeDidChangeNotification(void) {
 }
 
 BOOL MoonArcThemeForcedMonochromeForSelftest(void) {
-    static BOOL forced = NO;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        NSDictionary* env = NSProcessInfo.processInfo.environment;
-        if ([env[@"SHADOW_PREVIEW_COQUETTE"] isEqualToString:@"1"]) {
-            forced = NO;
-            return;
-        }
-        NSString* mode = env[@"SHADOW_SELFTEST"];
-        if (mode.length == 0) {
-            forced = NO;
-            return;
-        }
-        NSString* lowerMode = mode.lowercaseString;
-        forced = !([lowerMode isEqualToString:@"coquette"] || [lowerMode isEqualToString:@"pairing"]);
-    });
-    return forced;
+    return NO;
 }
 
 MoonArcThemeMode MoonArcThemeModeValue(void) {
-    if (MoonArcThemeForcedMonochromeForSelftest()) {
-        return MoonArcThemeModeMonochrome;
-    }
-    NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
-    id value = [defaults objectForKey:MoonArcThemeModeKey];
-    if (value == nil) {
-        return MoonArcThemeModeCoquette;
-    }
-    return [defaults integerForKey:MoonArcThemeModeKey] == MoonArcThemeModeMonochrome
-        ? MoonArcThemeModeMonochrome
-        : MoonArcThemeModeCoquette;
+    return MoonArcThemeModeMonochrome;
 }
 
 BOOL MoonArcCoquetteThemeEnabled(void) {
-    return MoonArcThemeModeValue() == MoonArcThemeModeCoquette;
+    return NO;
 }
 
 void MoonArcSetThemeMode(MoonArcThemeMode mode) {
-    MoonArcThemeMode normalized = (mode == MoonArcThemeModeMonochrome)
-        ? MoonArcThemeModeMonochrome
-        : MoonArcThemeModeCoquette;
+    (void)mode;
     NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
-    [defaults setInteger:(NSInteger)normalized forKey:MoonArcThemeModeKey];
+    [defaults removeObjectForKey:MoonArcThemeModeKey];
+    [defaults removeObjectForKey:MoonArcCoquettePaletteKey];
     [defaults synchronize];
     maPostThemeDidChangeNotification();
-}
-
-static MoonArcCoquettePalette maNormalizeCoquettePalette(MoonArcCoquettePalette palette) {
-    if (palette < MoonArcCoquettePaletteRose || palette >= MoonArcCoquettePaletteCount) {
-        return MoonArcCoquettePaletteRose;
-    }
-    return palette;
 }
 
 static MoonArcTypographyMode maNormalizeTypographyMode(MoonArcTypographyMode mode) {
@@ -1010,34 +980,21 @@ static MoonArcTypographyMode maNormalizeTypographyMode(MoonArcTypographyMode mod
 }
 
 MoonArcCoquettePalette MoonArcCoquettePaletteValue(void) {
-    NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
-    id value = [defaults objectForKey:MoonArcCoquettePaletteKey];
-    if (value == nil) {
-        return MoonArcCoquettePaletteRose;
-    }
-    NSInteger stored = [defaults integerForKey:MoonArcCoquettePaletteKey];
-    if (stored < MoonArcCoquettePaletteRose || stored >= MoonArcCoquettePaletteCount) {
-        return MoonArcCoquettePaletteRose;
-    }
-    return (MoonArcCoquettePalette)stored;
+    return MoonArcCoquettePaletteRose;
 }
 
 void MoonArcSetCoquettePalette(MoonArcCoquettePalette palette) {
-    MoonArcCoquettePalette normalized = maNormalizeCoquettePalette(palette);
+    (void)palette;
     NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
-    [defaults setInteger:(NSInteger)normalized forKey:MoonArcCoquettePaletteKey];
+    [defaults removeObjectForKey:MoonArcCoquettePaletteKey];
+    [defaults removeObjectForKey:MoonArcThemeModeKey];
     [defaults synchronize];
     maPostThemeDidChangeNotification();
 }
 
 NSString* MoonArcCoquettePaletteName(MoonArcCoquettePalette palette) {
-    switch (maNormalizeCoquettePalette(palette)) {
-        case MoonArcCoquettePaletteLavande: return MoonArcLocalized(@"Lavender");
-        case MoonArcCoquettePaletteMenthe: return MoonArcLocalized(@"Mint");
-        case MoonArcCoquettePalettePeche: return MoonArcLocalized(@"Peach");
-        case MoonArcCoquettePaletteRose:
-        default: return MoonArcLocalized(@"Rose");
-    }
+    (void)palette;
+    return MoonArcLocalized(@"Default");
 }
 
 MoonArcTypographyMode MoonArcTypographyModeValue(void) {
@@ -1071,14 +1028,11 @@ NSString* MoonArcTypographyModeName(MoonArcTypographyMode mode) {
 }
 
 CGFloat MoonArcThemeRadiusScale(void) {
-    return MoonArcCoquetteThemeEnabled() ? 1.4f : 1.0f;
+    return 1.0f;
 }
 
 CGFloat MoonArcThemeCornerRadius(CGFloat baseRadius) {
-    if (!MoonArcCoquetteThemeEnabled()) {
-        return baseRadius;
-    }
-    return round(baseRadius * MoonArcThemeRadiusScale());
+    return baseRadius;
 }
 
 #pragma mark - A11 design tokens
@@ -1112,438 +1066,100 @@ static UIFontWeight moonArcBaseFontWeight(MoonArcTextStyle style) {
     }
 }
 
-// A19: dynamic monochrome palette (dark/light, normal/high contrast).
-// Existing dark normal values are preserved so dark screens stay stable.
-static const CGFloat kMoonArcDarkGrays[MoonArcColorTokenCount] = {
-    0.000f, // background
-    0.110f, // surface (#1C1C1C)
-    0.173f, // surfaceElevated (#2C2C2C)
-    0.150f, // surfaceFocused
-    0.220f, // separator (#383838)
-    0.980f, // label
-    0.627f, // secondaryLabel (6.5:1 on surface)
-    0.596f, // tertiaryLabel (5.9:1 on surface)
-    0.980f, // accent
-    0.070f, // onAccent (dark text on white primary button)
-    0.220f, // controlFill
-    0.000f, // scrim (alpha below)
-    0.980f, // switchOn (white track, dark thumb in dark mode)
-    0.055f, // overlayBackground (alpha below)
-    0.980f  // overlayLabel
-};
-static const CGFloat kMoonArcDarkHighContrastGrays[MoonArcColorTokenCount] = {
-    0.000f, 0.120f, 0.210f, 0.180f, 0.520f, 1.000f, 0.850f, 0.780f,
-    1.000f, 0.000f, 0.300f, 0.000f, 0.650f, 0.000f, 1.000f
-};
-static const CGFloat kMoonArcLightGrays[MoonArcColorTokenCount] = {
-    0.949f, // background (#F2F2F7, very light gray)
-    1.000f, // surface (white)
-    0.918f, // surfaceElevated
-    0.885f, // surfaceFocused
-    0.580f, // separator (3.04:1 on white)
-    0.000f, // label (black)
-    0.300f, // secondaryLabel (8.5:1 on surface)
-    0.400f, // tertiaryLabel (5.7:1 on surface)
-    0.000f, // accent (black primary button)
-    0.980f, // onAccent (white text on black button)
-    0.900f, // controlFill
-    0.000f, // scrim (alpha below)
-    0.000f, // switchOn (black track, white thumb in light mode)
-    0.055f, // overlayBackground (alpha below)
-    0.980f  // overlayLabel
-};
-static const CGFloat kMoonArcLightHighContrastGrays[MoonArcColorTokenCount] = {
-    0.949f, 1.000f, 0.900f, 0.840f, 0.350f, 0.000f, 0.150f, 0.250f,
-    0.000f, 1.000f, 0.820f, 0.000f, 0.000f, 0.000f, 1.000f
-};
-static const CGFloat kMoonArcDarkAlphas[MoonArcColorTokenCount] = {
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.60f, 1, 0.82f, 1
-};
-static const CGFloat kMoonArcDarkHighContrastAlphas[MoonArcColorTokenCount] = {
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.80f, 1, 0.92f, 1
-};
-static const CGFloat kMoonArcLightAlphas[MoonArcColorTokenCount] = {
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.45f, 1, 0.78f, 1
-};
-static const CGFloat kMoonArcLightHighContrastAlphas[MoonArcColorTokenCount] = {
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.60f, 1, 0.92f, 1
-};
-
-// A30 Coquette palette: powdered rose, blush, lavender, cream, raspberry accents
-// and deep plum text. AA contrast (text >= 4.5:1, UI >= 3:1) in light, dark and
-// high-contrast variants; high contrast strengthens text/separators further.
+// A37 — neutral Apple palette (light/dark, normal/high contrast).
+// System surfaces, hierarchical labels, separators and a single system blue
+// accent (#007AFF light / #0A84FF dark, strengthened in high contrast).
 typedef struct {
     CGFloat r, g, b, a;
 } MoonArcThemeRGBA;
 
-#define MA_COQUETTE_RGBA(r, g, b, a) { ((r) / 255.0f), ((g) / 255.0f), ((b) / 255.0f), (a) }
+#define MA_RGBA(r, g, b, a) { ((r) / 255.0f), ((g) / 255.0f), ((b) / 255.0f), (a) }
 
-static const MoonArcThemeRGBA kMoonArcCoquetteLightPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(251, 234, 242, 1.0f), // background #FBEAF2 blush
-    MA_COQUETTE_RGBA(255, 250, 252, 1.0f), // surface #FFFAFC cream pink
-    MA_COQUETTE_RGBA(247, 220, 233, 1.0f), // surfaceElevated #F7DCE9 powdered rose
-    MA_COQUETTE_RGBA(243, 198, 218, 1.0f), // surfaceFocused #F3C6DA
-    MA_COQUETTE_RGBA(184, 116, 144, 1.0f), // separator #B87490 (3.54:1 on surface)
-    MA_COQUETTE_RGBA(59, 28, 50, 1.0f),    // label #3B1C32 deep plum
-    MA_COQUETTE_RGBA(109, 63, 94, 1.0f),   // secondaryLabel #6D3F5E
-    MA_COQUETTE_RGBA(125, 78, 107, 1.0f),  // tertiaryLabel #7D4E6B
-    MA_COQUETTE_RGBA(194, 24, 91, 1.0f),   // accent #C2185B raspberry
-    MA_COQUETTE_RGBA(255, 247, 250, 1.0f), // onAccent #FFF7FA
-    MA_COQUETTE_RGBA(247, 212, 226, 1.0f), // controlFill #F7D4E2
-    MA_COQUETTE_RGBA(59, 28, 50, 0.45f),   // scrim
-    MA_COQUETTE_RGBA(194, 24, 91, 1.0f),   // switchOn #C2185B bonbon
-    MA_COQUETTE_RGBA(59, 28, 50, 0.82f),   // overlayBackground
-    MA_COQUETTE_RGBA(255, 247, 250, 1.0f)  // overlayLabel
+static const MoonArcThemeRGBA kMoonArcNeutralLightPalette[MoonArcColorTokenCount] = {
+    MA_RGBA(242, 242, 242, 1.0f), // background #F2F2F2 grouped canvas
+    MA_RGBA(255, 255, 255, 1.0f), // surface #FFFFFF
+    MA_RGBA(239, 239, 239, 1.0f), // surfaceElevated #EFEFEF
+    MA_RGBA(229, 229, 229, 1.0f), // surfaceFocused #E5E5E5
+    MA_RGBA(134, 134, 134, 1.0f), // separator #868686 (3.6:1 on white)
+    MA_RGBA(0, 0, 0, 1.0f),       // label
+    MA_RGBA(95, 95, 95, 1.0f),    // secondaryLabel #5F5F5F (6.3:1 on white)
+    MA_RGBA(105, 105, 105, 1.0f), // tertiaryLabel #696969
+    MA_RGBA(0, 122, 255, 1.0f),   // accent #007AFF system blue
+    MA_RGBA(255, 255, 255, 1.0f), // onAccent
+    MA_RGBA(229, 229, 229, 1.0f), // controlFill #E5E5E5
+    MA_RGBA(0, 0, 0, 0.45f),      // scrim
+    MA_RGBA(0, 122, 255, 1.0f),   // switchOn
+    MA_RGBA(28, 28, 28, 0.82f),   // overlayBackground
+    MA_RGBA(255, 255, 255, 1.0f)  // overlayLabel
 };
-static const MoonArcThemeRGBA kMoonArcCoquetteLightHighContrastPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(253, 240, 246, 1.0f),
-    MA_COQUETTE_RGBA(255, 251, 253, 1.0f),
-    MA_COQUETTE_RGBA(244, 211, 225, 1.0f),
-    MA_COQUETTE_RGBA(239, 184, 208, 1.0f),
-    MA_COQUETTE_RGBA(122, 61, 92, 1.0f),
-    MA_COQUETTE_RGBA(42, 15, 34, 1.0f),
-    MA_COQUETTE_RGBA(78, 36, 64, 1.0f),
-    MA_COQUETTE_RGBA(95, 51, 80, 1.0f),
-    MA_COQUETTE_RGBA(160, 16, 72, 1.0f),
-    MA_COQUETTE_RGBA(255, 247, 250, 1.0f),
-    MA_COQUETTE_RGBA(237, 191, 213, 1.0f),
-    MA_COQUETTE_RGBA(42, 15, 34, 0.60f),
-    MA_COQUETTE_RGBA(160, 16, 72, 1.0f),
-    MA_COQUETTE_RGBA(42, 15, 34, 0.92f),
-    MA_COQUETTE_RGBA(255, 247, 250, 1.0f)
+static const MoonArcThemeRGBA kMoonArcNeutralLightHighContrastPalette[MoonArcColorTokenCount] = {
+    MA_RGBA(242, 242, 242, 1.0f),
+    MA_RGBA(255, 255, 255, 1.0f),
+    MA_RGBA(230, 230, 230, 1.0f),
+    MA_RGBA(209, 209, 209, 1.0f),
+    MA_RGBA(84, 84, 84, 1.0f),     // separator #545454
+    MA_RGBA(0, 0, 0, 1.0f),
+    MA_RGBA(58, 58, 58, 1.0f),     // secondaryLabel #3A3A3A
+    MA_RGBA(72, 72, 72, 1.0f),     // tertiaryLabel #484848
+    MA_RGBA(0, 64, 221, 1.0f),     // accent #0040DD (7.56:1 on white)
+    MA_RGBA(255, 255, 255, 1.0f),
+    MA_RGBA(209, 209, 209, 1.0f),
+    MA_RGBA(0, 0, 0, 0.60f),
+    MA_RGBA(0, 64, 221, 1.0f),
+    MA_RGBA(0, 0, 0, 0.92f),
+    MA_RGBA(255, 255, 255, 1.0f)
 };
-static const MoonArcThemeRGBA kMoonArcCoquetteDarkPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(27, 19, 32, 1.0f),    // background #1B1320 deep plum
-    MA_COQUETTE_RGBA(42, 29, 49, 1.0f),    // surface #2A1D31 soft aubergine
-    MA_COQUETTE_RGBA(54, 38, 62, 1.0f),    // surfaceElevated #36263E
-    MA_COQUETTE_RGBA(74, 47, 82, 1.0f),    // surfaceFocused #4A2F52
-    MA_COQUETTE_RGBA(138, 96, 136, 1.0f),  // separator #8A6088 (3.12:1)
-    MA_COQUETTE_RGBA(255, 241, 247, 1.0f), // label #FFF1F7 blush white
-    MA_COQUETTE_RGBA(230, 191, 213, 1.0f), // secondaryLabel #E6BFD5
-    MA_COQUETTE_RGBA(201, 157, 184, 1.0f), // tertiaryLabel #C99DB8
-    MA_COQUETTE_RGBA(255, 143, 186, 1.0f), // accent #FF8FBA pastel rose
-    MA_COQUETTE_RGBA(43, 15, 32, 1.0f),    // onAccent #2B0F20
-    MA_COQUETTE_RGBA(62, 43, 71, 1.0f),    // controlFill #3E2B47
-    MA_COQUETTE_RGBA(10, 5, 16, 0.62f),    // scrim
-    MA_COQUETTE_RGBA(224, 82, 142, 1.0f),  // switchOn #E0528E
-    MA_COQUETTE_RGBA(18, 11, 23, 0.82f),   // overlayBackground
-    MA_COQUETTE_RGBA(255, 241, 247, 1.0f)  // overlayLabel
+static const MoonArcThemeRGBA kMoonArcNeutralDarkPalette[MoonArcColorTokenCount] = {
+    MA_RGBA(0, 0, 0, 1.0f),       // background #000000
+    MA_RGBA(28, 28, 28, 1.0f),    // surface #1C1C1C
+    MA_RGBA(44, 44, 44, 1.0f),    // surfaceElevated #2C2C2C
+    MA_RGBA(58, 58, 58, 1.0f),    // surfaceFocused #3A3A3A
+    MA_RGBA(104, 104, 104, 1.0f), // separator #686868
+    MA_RGBA(255, 255, 255, 1.0f), // label
+    MA_RGBA(174, 174, 174, 1.0f), // secondaryLabel #AEAEAE
+    MA_RGBA(152, 152, 152, 1.0f), // tertiaryLabel #989898
+    MA_RGBA(10, 132, 255, 1.0f),  // accent #0A84FF system blue
+    MA_RGBA(255, 255, 255, 1.0f), // onAccent
+    MA_RGBA(44, 44, 44, 1.0f),    // controlFill
+    MA_RGBA(0, 0, 0, 0.62f),      // scrim
+    MA_RGBA(10, 132, 255, 1.0f),  // switchOn
+    MA_RGBA(44, 44, 44, 0.88f),   // overlayBackground
+    MA_RGBA(255, 255, 255, 1.0f)  // overlayLabel
 };
-static const MoonArcThemeRGBA kMoonArcCoquetteDarkHighContrastPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(18, 11, 23, 1.0f),
-    MA_COQUETTE_RGBA(34, 22, 40, 1.0f),
-    MA_COQUETTE_RGBA(46, 30, 54, 1.0f),
-    MA_COQUETTE_RGBA(67, 44, 76, 1.0f),
-    MA_COQUETTE_RGBA(183, 139, 176, 1.0f),
-    MA_COQUETTE_RGBA(255, 247, 251, 1.0f),
-    MA_COQUETTE_RGBA(245, 217, 232, 1.0f),
-    MA_COQUETTE_RGBA(221, 184, 207, 1.0f),
-    MA_COQUETTE_RGBA(255, 179, 209, 1.0f),
-    MA_COQUETTE_RGBA(26, 11, 22, 1.0f),
-    MA_COQUETTE_RGBA(58, 38, 66, 1.0f),
-    MA_COQUETTE_RGBA(8, 4, 12, 0.80f),
-    MA_COQUETTE_RGBA(255, 179, 209, 1.0f),
-    MA_COQUETTE_RGBA(8, 4, 12, 0.92f),
-    MA_COQUETTE_RGBA(255, 247, 251, 1.0f)
+static const MoonArcThemeRGBA kMoonArcNeutralDarkHighContrastPalette[MoonArcColorTokenCount] = {
+    MA_RGBA(0, 0, 0, 1.0f),
+    MA_RGBA(28, 28, 28, 1.0f),
+    MA_RGBA(44, 44, 44, 1.0f),
+    MA_RGBA(72, 72, 72, 1.0f),
+    MA_RGBA(174, 174, 174, 1.0f), // separator #AEAEAE
+    MA_RGBA(255, 255, 255, 1.0f),
+    MA_RGBA(242, 242, 242, 1.0f), // secondaryLabel #F2F2F2
+    MA_RGBA(209, 209, 209, 1.0f), // tertiaryLabel #D1D1D1
+    MA_RGBA(100, 210, 255, 1.0f), // accent #64D2FF
+    MA_RGBA(0, 0, 0, 1.0f),       // onAccent (black on #64D2FF)
+    MA_RGBA(58, 58, 58, 1.0f),
+    MA_RGBA(0, 0, 0, 0.75f),
+    MA_RGBA(100, 210, 255, 1.0f),
+    MA_RGBA(0, 0, 0, 0.92f),
+    MA_RGBA(255, 255, 255, 1.0f)
 };
-#undef MA_COQUETTE_RGBA
-#define MA_COQUETTE_RGBA(r, g, b, a) { ((r) / 255.0f), ((g) / 255.0f), ((b) / 255.0f), (a) }
+#undef MA_RGBA
 
-static const MoonArcThemeRGBA kMoonArcCoquetteLavandeLightPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(242, 236, 251, 1.0f), // background
-    MA_COQUETTE_RGBA(252, 250, 255, 1.0f), // surface
-    MA_COQUETTE_RGBA(235, 225, 249, 1.0f), // surfaceElevated
-    MA_COQUETTE_RGBA(224, 210, 245, 1.0f), // surfaceFocused
-    MA_COQUETTE_RGBA(148, 124, 184, 1.0f), // separator
-    MA_COQUETTE_RGBA(45, 30, 69, 1.0f), // label
-    MA_COQUETTE_RGBA(92, 68, 126, 1.0f), // secondaryLabel
-    MA_COQUETTE_RGBA(112, 87, 146, 1.0f), // tertiaryLabel
-    MA_COQUETTE_RGBA(112, 48, 196, 1.0f), // accent
-    MA_COQUETTE_RGBA(251, 247, 255, 1.0f), // onAccent
-    MA_COQUETTE_RGBA(237, 228, 250, 1.0f), // controlFill
-    MA_COQUETTE_RGBA(45, 30, 69, 0.45f), // scrim
-    MA_COQUETTE_RGBA(112, 48, 196, 1.0f), // switchOn
-    MA_COQUETTE_RGBA(45, 30, 69, 0.82f), // overlayBackground
-    MA_COQUETTE_RGBA(251, 247, 255, 1.0f), // overlayLabel
-};
-static const MoonArcThemeRGBA kMoonArcCoquetteLavandeLightHighContrastPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(248, 244, 255, 1.0f), // background
-    MA_COQUETTE_RGBA(255, 253, 255, 1.0f), // surface
-    MA_COQUETTE_RGBA(234, 222, 252, 1.0f), // surfaceElevated
-    MA_COQUETTE_RGBA(224, 208, 248, 1.0f), // surfaceFocused
-    MA_COQUETTE_RGBA(99, 72, 138, 1.0f), // separator
-    MA_COQUETTE_RGBA(28, 15, 48, 1.0f), // label
-    MA_COQUETTE_RGBA(64, 40, 98, 1.0f), // secondaryLabel
-    MA_COQUETTE_RGBA(82, 58, 118, 1.0f), // tertiaryLabel
-    MA_COQUETTE_RGBA(86, 32, 165, 1.0f), // accent
-    MA_COQUETTE_RGBA(251, 247, 255, 1.0f), // onAccent
-    MA_COQUETTE_RGBA(224, 210, 247, 1.0f), // controlFill
-    MA_COQUETTE_RGBA(28, 15, 48, 0.60f), // scrim
-    MA_COQUETTE_RGBA(86, 32, 165, 1.0f), // switchOn
-    MA_COQUETTE_RGBA(28, 15, 48, 0.92f), // overlayBackground
-    MA_COQUETTE_RGBA(251, 247, 255, 1.0f), // overlayLabel
-};
-static const MoonArcThemeRGBA kMoonArcCoquetteLavandeDarkPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(25, 20, 38, 1.0f), // background
-    MA_COQUETTE_RGBA(38, 30, 56, 1.0f), // surface
-    MA_COQUETTE_RGBA(50, 40, 72, 1.0f), // surfaceElevated
-    MA_COQUETTE_RGBA(68, 54, 96, 1.0f), // surfaceFocused
-    MA_COQUETTE_RGBA(133, 115, 165, 1.0f), // separator
-    MA_COQUETTE_RGBA(247, 241, 255, 1.0f), // label
-    MA_COQUETTE_RGBA(216, 200, 240, 1.0f), // secondaryLabel
-    MA_COQUETTE_RGBA(186, 164, 218, 1.0f), // tertiaryLabel
-    MA_COQUETTE_RGBA(195, 166, 255, 1.0f), // accent
-    MA_COQUETTE_RGBA(35, 20, 58, 1.0f), // onAccent
-    MA_COQUETTE_RGBA(58, 46, 82, 1.0f), // controlFill
-    MA_COQUETTE_RGBA(10, 7, 18, 0.62f), // scrim
-    MA_COQUETTE_RGBA(162, 126, 242, 1.0f), // switchOn
-    MA_COQUETTE_RGBA(16, 11, 25, 0.82f), // overlayBackground
-    MA_COQUETTE_RGBA(247, 241, 255, 1.0f), // overlayLabel
-};
-static const MoonArcThemeRGBA kMoonArcCoquetteLavandeDarkHighContrastPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(16, 12, 26, 1.0f), // background
-    MA_COQUETTE_RGBA(28, 22, 44, 1.0f), // surface
-    MA_COQUETTE_RGBA(40, 31, 56, 1.0f), // surfaceElevated
-    MA_COQUETTE_RGBA(58, 45, 84, 1.0f), // surfaceFocused
-    MA_COQUETTE_RGBA(176, 152, 208, 1.0f), // separator
-    MA_COQUETTE_RGBA(255, 250, 255, 1.0f), // label
-    MA_COQUETTE_RGBA(238, 228, 250, 1.0f), // secondaryLabel
-    MA_COQUETTE_RGBA(214, 193, 240, 1.0f), // tertiaryLabel
-    MA_COQUETTE_RGBA(214, 192, 255, 1.0f), // accent
-    MA_COQUETTE_RGBA(24, 12, 44, 1.0f), // onAccent
-    MA_COQUETTE_RGBA(54, 42, 78, 1.0f), // controlFill
-    MA_COQUETTE_RGBA(8, 5, 14, 0.80f), // scrim
-    MA_COQUETTE_RGBA(214, 192, 255, 1.0f), // switchOn
-    MA_COQUETTE_RGBA(8, 5, 14, 0.92f), // overlayBackground
-    MA_COQUETTE_RGBA(255, 250, 255, 1.0f), // overlayLabel
-};
-
-static const MoonArcThemeRGBA kMoonArcCoquetteMentheLightPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(232, 248, 240, 1.0f), // background
-    MA_COQUETTE_RGBA(249, 255, 252, 1.0f), // surface
-    MA_COQUETTE_RGBA(214, 243, 229, 1.0f), // surfaceElevated
-    MA_COQUETTE_RGBA(195, 236, 217, 1.0f), // surfaceFocused
-    MA_COQUETTE_RGBA(74, 137, 114, 1.0f), // separator
-    MA_COQUETTE_RGBA(18, 53, 43, 1.0f), // label
-    MA_COQUETTE_RGBA(50, 96, 82, 1.0f), // secondaryLabel
-    MA_COQUETTE_RGBA(68, 118, 103, 1.0f), // tertiaryLabel
-    MA_COQUETTE_RGBA(14, 112, 85, 1.0f), // accent
-    MA_COQUETTE_RGBA(244, 255, 249, 1.0f), // onAccent
-    MA_COQUETTE_RGBA(220, 246, 233, 1.0f), // controlFill
-    MA_COQUETTE_RGBA(18, 53, 43, 0.45f), // scrim
-    MA_COQUETTE_RGBA(14, 112, 85, 1.0f), // switchOn
-    MA_COQUETTE_RGBA(18, 53, 43, 0.82f), // overlayBackground
-    MA_COQUETTE_RGBA(244, 255, 249, 1.0f), // overlayLabel
-};
-static const MoonArcThemeRGBA kMoonArcCoquetteMentheLightHighContrastPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(240, 253, 246, 1.0f), // background
-    MA_COQUETTE_RGBA(252, 255, 253, 1.0f), // surface
-    MA_COQUETTE_RGBA(208, 242, 225, 1.0f), // surfaceElevated
-    MA_COQUETTE_RGBA(190, 236, 214, 1.0f), // surfaceFocused
-    MA_COQUETTE_RGBA(47, 107, 86, 1.0f), // separator
-    MA_COQUETTE_RGBA(8, 38, 30, 1.0f), // label
-    MA_COQUETTE_RGBA(28, 72, 58, 1.0f), // secondaryLabel
-    MA_COQUETTE_RGBA(42, 92, 77, 1.0f), // tertiaryLabel
-    MA_COQUETTE_RGBA(8, 85, 63, 1.0f), // accent
-    MA_COQUETTE_RGBA(244, 255, 249, 1.0f), // onAccent
-    MA_COQUETTE_RGBA(208, 240, 224, 1.0f), // controlFill
-    MA_COQUETTE_RGBA(8, 38, 30, 0.60f), // scrim
-    MA_COQUETTE_RGBA(8, 85, 63, 1.0f), // switchOn
-    MA_COQUETTE_RGBA(8, 38, 30, 0.92f), // overlayBackground
-    MA_COQUETTE_RGBA(244, 255, 249, 1.0f), // overlayLabel
-};
-static const MoonArcThemeRGBA kMoonArcCoquetteMentheDarkPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(14, 30, 26, 1.0f), // background
-    MA_COQUETTE_RGBA(24, 48, 41, 1.0f), // surface
-    MA_COQUETTE_RGBA(33, 64, 56, 1.0f), // surfaceElevated
-    MA_COQUETTE_RGBA(45, 84, 72, 1.0f), // surfaceFocused
-    MA_COQUETTE_RGBA(95, 149, 130, 1.0f), // separator
-    MA_COQUETTE_RGBA(235, 255, 246, 1.0f), // label
-    MA_COQUETTE_RGBA(184, 230, 210, 1.0f), // secondaryLabel
-    MA_COQUETTE_RGBA(145, 205, 181, 1.0f), // tertiaryLabel
-    MA_COQUETTE_RGBA(95, 224, 181, 1.0f), // accent
-    MA_COQUETTE_RGBA(8, 36, 27, 1.0f), // onAccent
-    MA_COQUETTE_RGBA(41, 71, 62, 1.0f), // controlFill
-    MA_COQUETTE_RGBA(4, 12, 10, 0.62f), // scrim
-    MA_COQUETTE_RGBA(48, 190, 146, 1.0f), // switchOn
-    MA_COQUETTE_RGBA(8, 19, 16, 0.82f), // overlayBackground
-    MA_COQUETTE_RGBA(235, 255, 246, 1.0f), // overlayLabel
-};
-static const MoonArcThemeRGBA kMoonArcCoquetteMentheDarkHighContrastPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(8, 20, 17, 1.0f), // background
-    MA_COQUETTE_RGBA(18, 38, 32, 1.0f), // surface
-    MA_COQUETTE_RGBA(28, 54, 47, 1.0f), // surfaceElevated
-    MA_COQUETTE_RGBA(40, 74, 63, 1.0f), // surfaceFocused
-    MA_COQUETTE_RGBA(139, 196, 176, 1.0f), // separator
-    MA_COQUETTE_RGBA(245, 255, 250, 1.0f), // label
-    MA_COQUETTE_RGBA(216, 245, 232, 1.0f), // secondaryLabel
-    MA_COQUETTE_RGBA(184, 228, 208, 1.0f), // tertiaryLabel
-    MA_COQUETTE_RGBA(128, 240, 200, 1.0f), // accent
-    MA_COQUETTE_RGBA(6, 28, 20, 1.0f), // onAccent
-    MA_COQUETTE_RGBA(38, 66, 58, 1.0f), // controlFill
-    MA_COQUETTE_RGBA(3, 9, 7, 0.80f), // scrim
-    MA_COQUETTE_RGBA(128, 240, 200, 1.0f), // switchOn
-    MA_COQUETTE_RGBA(3, 9, 7, 0.92f), // overlayBackground
-    MA_COQUETTE_RGBA(245, 255, 250, 1.0f), // overlayLabel
-};
-
-static const MoonArcThemeRGBA kMoonArcCoquettePecheLightPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(253, 240, 232, 1.0f), // background
-    MA_COQUETTE_RGBA(255, 251, 248, 1.0f), // surface
-    MA_COQUETTE_RGBA(251, 226, 211, 1.0f), // surfaceElevated
-    MA_COQUETTE_RGBA(248, 210, 190, 1.0f), // surfaceFocused
-    MA_COQUETTE_RGBA(173, 117, 93, 1.0f), // separator
-    MA_COQUETTE_RGBA(61, 40, 30, 1.0f), // label
-    MA_COQUETTE_RGBA(116, 76, 59, 1.0f), // secondaryLabel
-    MA_COQUETTE_RGBA(138, 94, 75, 1.0f), // tertiaryLabel
-    MA_COQUETTE_RGBA(184, 67, 31, 1.0f), // accent
-    MA_COQUETTE_RGBA(255, 248, 242, 1.0f), // onAccent
-    MA_COQUETTE_RGBA(251, 228, 213, 1.0f), // controlFill
-    MA_COQUETTE_RGBA(61, 40, 30, 0.45f), // scrim
-    MA_COQUETTE_RGBA(184, 67, 31, 1.0f), // switchOn
-    MA_COQUETTE_RGBA(61, 40, 30, 0.82f), // overlayBackground
-    MA_COQUETTE_RGBA(255, 248, 242, 1.0f), // overlayLabel
-};
-static const MoonArcThemeRGBA kMoonArcCoquettePecheLightHighContrastPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(255, 246, 240, 1.0f), // background
-    MA_COQUETTE_RGBA(255, 252, 250, 1.0f), // surface
-    MA_COQUETTE_RGBA(249, 220, 203, 1.0f), // surfaceElevated
-    MA_COQUETTE_RGBA(246, 204, 182, 1.0f), // surfaceFocused
-    MA_COQUETTE_RGBA(124, 73, 48, 1.0f), // separator
-    MA_COQUETTE_RGBA(46, 26, 17, 1.0f), // label
-    MA_COQUETTE_RGBA(92, 52, 35, 1.0f), // secondaryLabel
-    MA_COQUETTE_RGBA(114, 70, 51, 1.0f), // tertiaryLabel
-    MA_COQUETTE_RGBA(148, 48, 16, 1.0f), // accent
-    MA_COQUETTE_RGBA(255, 248, 242, 1.0f), // onAccent
-    MA_COQUETTE_RGBA(245, 214, 196, 1.0f), // controlFill
-    MA_COQUETTE_RGBA(46, 26, 17, 0.60f), // scrim
-    MA_COQUETTE_RGBA(148, 48, 16, 1.0f), // switchOn
-    MA_COQUETTE_RGBA(46, 26, 17, 0.92f), // overlayBackground
-    MA_COQUETTE_RGBA(255, 248, 242, 1.0f), // overlayLabel
-};
-static const MoonArcThemeRGBA kMoonArcCoquettePecheDarkPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(36, 24, 19, 1.0f), // background
-    MA_COQUETTE_RGBA(54, 36, 29, 1.0f), // surface
-    MA_COQUETTE_RGBA(69, 46, 37, 1.0f), // surfaceElevated
-    MA_COQUETTE_RGBA(92, 62, 49, 1.0f), // surfaceFocused
-    MA_COQUETTE_RGBA(165, 127, 107, 1.0f), // separator
-    MA_COQUETTE_RGBA(255, 243, 232, 1.0f), // label
-    MA_COQUETTE_RGBA(242, 205, 182, 1.0f), // secondaryLabel
-    MA_COQUETTE_RGBA(217, 169, 140, 1.0f), // tertiaryLabel
-    MA_COQUETTE_RGBA(255, 160, 107, 1.0f), // accent
-    MA_COQUETTE_RGBA(51, 23, 12, 1.0f), // onAccent
-    MA_COQUETTE_RGBA(74, 52, 42, 1.0f), // controlFill
-    MA_COQUETTE_RGBA(14, 9, 6, 0.62f), // scrim
-    MA_COQUETTE_RGBA(240, 138, 90, 1.0f), // switchOn
-    MA_COQUETTE_RGBA(20, 13, 10, 0.82f), // overlayBackground
-    MA_COQUETTE_RGBA(255, 243, 232, 1.0f), // overlayLabel
-};
-static const MoonArcThemeRGBA kMoonArcCoquettePecheDarkHighContrastPalette[MoonArcColorTokenCount] = {
-    MA_COQUETTE_RGBA(26, 16, 12, 1.0f), // background
-    MA_COQUETTE_RGBA(42, 27, 21, 1.0f), // surface
-    MA_COQUETTE_RGBA(56, 36, 28, 1.0f), // surfaceElevated
-    MA_COQUETTE_RGBA(78, 51, 40, 1.0f), // surfaceFocused
-    MA_COQUETTE_RGBA(198, 158, 136, 1.0f), // separator
-    MA_COQUETTE_RGBA(255, 250, 245, 1.0f), // label
-    MA_COQUETTE_RGBA(255, 228, 208, 1.0f), // secondaryLabel
-    MA_COQUETTE_RGBA(238, 195, 168, 1.0f), // tertiaryLabel
-    MA_COQUETTE_RGBA(255, 192, 150, 1.0f), // accent
-    MA_COQUETTE_RGBA(38, 15, 6, 1.0f), // onAccent
-    MA_COQUETTE_RGBA(68, 47, 38, 1.0f), // controlFill
-    MA_COQUETTE_RGBA(10, 6, 4, 0.80f), // scrim
-    MA_COQUETTE_RGBA(255, 192, 150, 1.0f), // switchOn
-    MA_COQUETTE_RGBA(10, 6, 4, 0.92f), // overlayBackground
-    MA_COQUETTE_RGBA(255, 250, 245, 1.0f), // overlayLabel
-};
-#undef MA_COQUETTE_RGBA
-
-
-static MoonArcThemeRGBA maResolveCoquettePaletteColor(MoonArcCoquettePalette palette,
-                                                    MoonArcColorToken token,
-                                                    UITraitCollection* traits) {
+static MoonArcThemeRGBA maResolveNeutralPaletteColor(MoonArcColorToken token,
+                                                     UITraitCollection* traits) {
     BOOL dark = NO;
     if (@available(iOS 13.0, *)) {
         dark = traits != nil && traits.userInterfaceStyle == UIUserInterfaceStyleDark;
     }
-    BOOL high = MoonArcHighContrastForTraitCollection(traits);
-    switch (maNormalizeCoquettePalette(palette)) {
-        case MoonArcCoquettePaletteLavande:
-            if (dark && high) return kMoonArcCoquetteLavandeDarkHighContrastPalette[token];
-            if (dark) return kMoonArcCoquetteLavandeDarkPalette[token];
-            if (high) return kMoonArcCoquetteLavandeLightHighContrastPalette[token];
-            return kMoonArcCoquetteLavandeLightPalette[token];
-        case MoonArcCoquettePaletteMenthe:
-            if (dark && high) return kMoonArcCoquetteMentheDarkHighContrastPalette[token];
-            if (dark) return kMoonArcCoquetteMentheDarkPalette[token];
-            if (high) return kMoonArcCoquetteMentheLightHighContrastPalette[token];
-            return kMoonArcCoquetteMentheLightPalette[token];
-        case MoonArcCoquettePalettePeche:
-            if (dark && high) return kMoonArcCoquettePecheDarkHighContrastPalette[token];
-            if (dark) return kMoonArcCoquettePecheDarkPalette[token];
-            if (high) return kMoonArcCoquettePecheLightHighContrastPalette[token];
-            return kMoonArcCoquettePecheLightPalette[token];
-        case MoonArcCoquettePaletteRose:
-        default:
-            if (dark && high) return kMoonArcCoquetteDarkHighContrastPalette[token];
-            if (dark) return kMoonArcCoquetteDarkPalette[token];
-            if (high) return kMoonArcCoquetteLightHighContrastPalette[token];
-            return kMoonArcCoquetteLightPalette[token];
+    BOOL high = NO;
+    if (@available(iOS 13.0, *)) {
+        high = traits != nil && traits.accessibilityContrast == UIAccessibilityContrastHigh;
     }
-}
-
-UIColor* MoonArcCoquettePaletteColor(MoonArcCoquettePalette palette,
-                                     MoonArcColorToken token,
-                                     UITraitCollection* traits) {
     MoonArcColorToken clamped = (token < 0 || token >= MoonArcColorTokenCount) ? MoonArcColorTokenLabel : token;
-    MoonArcThemeRGBA rgba = maResolveCoquettePaletteColor(maNormalizeCoquettePalette(palette),
-                                                          clamped,
-                                                          traits);
-    return [UIColor colorWithRed:rgba.r green:rgba.g blue:rgba.b alpha:rgba.a];
-}
-
-// A31.1 — Coquette derived icon tones per palette (light, lightHC, dark, darkHC).
-static const uint32_t kMoonArcCoquetteToneHex[MoonArcCoquettePaletteCount][4][10] = {
-    [MoonArcCoquettePaletteRose] = {
-        {0xF9C9DC, 0xE2D3FA, 0xFBE8C8, 0xF7D3E3, 0xDCCBF7, 0xFAD9E8, 0xF5D0DC, 0xE6D6FA, 0xF9DDC9, 0xF3C9DF},
-        {0xF2B8D1, 0xD7C3F7, 0xF7DDB0, 0xEFC0D6, 0xD1BDF4, 0xF5CBE0, 0xEBC1D1, 0xDCC9F5, 0xF5D2B7, 0xEEBAD4},
-        {0x5A3350, 0x47335E, 0x5C4630, 0x553247, 0x40305E, 0x5A3650, 0x4D2E45, 0x4A3863, 0x5A4038, 0x532E4A},
-        {0x2A1A2E, 0x251A33, 0x2E2118, 0x2A1A27, 0x201830, 0x2A1B29, 0x261824, 0x241A32, 0x2C201A, 0x281725}
-    },
-    [MoonArcCoquettePaletteLavande] = {
-        {0xE6D9FA, 0xD9C7F7, 0xEADFFC, 0xDCC9F8, 0xE2D0FB, 0xD4C0F4, 0xE8D6FA, 0xDDC6F6, 0xE4D6FB, 0xD8C8F5},
-        {0xDDC9F6, 0xCDB5F4, 0xE2D0F9, 0xD3BCF5, 0xD9C3F8, 0xC8ACF1, 0xE0C9F7, 0xD0B6F2, 0xDBC8F8, 0xCFBBF1},
-        {0x43325E, 0x3A2B55, 0x4A3768, 0x3E2E5A, 0x473560, 0x362952, 0x453461, 0x3C2C57, 0x4C396B, 0x41305C},
-        {0x261C3A, 0x211832, 0x2C2142, 0x241A36, 0x291E3E, 0x1E162F, 0x281D3D, 0x221935, 0x2D2244, 0x251B39}
-    },
-    [MoonArcCoquettePaletteMenthe] = {
-        {0xC9F2E0, 0xD6F7E8, 0xC2EEDB, 0xDCFAED, 0xCEF4E2, 0xBFECDD, 0xD2F5E6, 0xC6F0DC, 0xE0F9EC, 0xC9F1E2},
-        {0xB4E9D2, 0xC4F0DD, 0xABE3C9, 0xCBF3E2, 0xB8EAD5, 0xA6DFC3, 0xBEEED9, 0xB0E6CE, 0xD0F5E6, 0xB5EBD0},
-        {0x2A4A40, 0x234038, 0x31544A, 0x28463D, 0x2D4F44, 0x203A33, 0x2F5146, 0x27443C, 0x35594E, 0x2B4C42},
-        {0x18302A, 0x152A24, 0x1C3832, 0x1A322C, 0x1B352E, 0x12231E, 0x1B3630, 0x172C26, 0x1F3C35, 0x19332C}
-    },
-    [MoonArcCoquettePalettePeche] = {
-        {0xFAD9C6, 0xFCE3D3, 0xF7CDB8, 0xFBDCCB, 0xF9D2BE, 0xF5C7B1, 0xFADFCE, 0xF8D0BA, 0xFCE6D8, 0xF6CAB4},
-        {0xF6C8B0, 0xFAD8C4, 0xF3BCA2, 0xF8D0B9, 0xF5C2A8, 0xEFB396, 0xF9D4BF, 0xF4C4AC, 0xFADBC8, 0xF2BEA4},
-        {0x5A3A2E, 0x4E3227, 0x614033, 0x53362B, 0x5D3D30, 0x493027, 0x5F3E32, 0x51352A, 0x654437, 0x563A2E},
-        {0x382319, 0x2F1D15, 0x3D261C, 0x332017, 0x3A241B, 0x2A1A12, 0x3B251C, 0x312018, 0x41291F, 0x352219}
-    }
-};
-
-UIColor* MoonArcCoquettePaletteToneColor(MoonArcCoquettePalette palette,
-                                         NSUInteger toneIndex,
-                                         UITraitCollection* traits) {
-    MoonArcCoquettePalette p = maNormalizeCoquettePalette(palette);
-    BOOL dark = NO;
-    if (@available(iOS 13.0, *)) {
-        dark = traits != nil && traits.userInterfaceStyle == UIUserInterfaceStyleDark;
-    }
-    BOOL high = MoonArcHighContrastForTraitCollection(traits);
-    NSInteger variant = dark ? (high ? 3 : 2) : (high ? 1 : 0);
-    uint32_t hex = kMoonArcCoquetteToneHex[p][variant][toneIndex % 10];
-    return [UIColor colorWithRed:((hex >> 16) & 0xFF) / 255.0f
-                           green:((hex >> 8) & 0xFF) / 255.0f
-                            blue:(hex & 0xFF) / 255.0f
-                           alpha:1.0f];
+    if (dark && high) return kMoonArcNeutralDarkHighContrastPalette[clamped];
+    if (dark) return kMoonArcNeutralDarkPalette[clamped];
+    if (high) return kMoonArcNeutralLightHighContrastPalette[clamped];
+    return kMoonArcNeutralLightPalette[clamped];
 }
 
 CGFloat const MoonArcLayoutMarginCompact = 16.0;
@@ -1727,40 +1343,70 @@ CGFloat MoonArcFocusBorderWidthForTraitCollection(UITraitCollection* traits) {
     return MoonArcHighContrastForTraitCollection(traits) ? 3.0f : 2.0f;
 }
 
-static void maResolveMoonArcColor(MoonArcColorToken token,
-                                  UITraitCollection* traits,
-                                  CGFloat* outGray,
-                                  CGFloat* outAlpha) {
-    BOOL dark = NO;
-    if (@available(iOS 13.0, *)) {
-        dark = traits != nil && traits.userInterfaceStyle == UIUserInterfaceStyleDark;
-    }
-    BOOL high = MoonArcHighContrastForTraitCollection(traits);
-    const CGFloat* grays;
-    const CGFloat* alphas;
-    if (dark && high) {
-        grays = kMoonArcDarkHighContrastGrays;
-        alphas = kMoonArcDarkHighContrastAlphas;
-    } else if (dark) {
-        grays = kMoonArcDarkGrays;
-        alphas = kMoonArcDarkAlphas;
-    } else if (high) {
-        grays = kMoonArcLightHighContrastGrays;
-        alphas = kMoonArcLightHighContrastAlphas;
-    } else {
-        grays = kMoonArcLightGrays;
-        alphas = kMoonArcLightAlphas;
-    }
-    if (outGray != NULL) *outGray = grays[token];
-    if (outAlpha != NULL) *outAlpha = alphas[token];
+CGFloat MoonArcColorGrayValueForToken(MoonArcColorToken token) {
+    // Luminance of the dark-normal palette entry (legacy helper).
+    MoonArcThemeRGBA rgba = kMoonArcNeutralDarkPalette[maClampColorToken(token)];
+    return 0.2126f * rgba.r + 0.7152f * rgba.g + 0.0722f * rgba.b;
 }
 
-CGFloat MoonArcColorGrayValueForToken(MoonArcColorToken token) {
-    // Legacy dark-normal value (kept for callers that need the dark base gray).
-    return kMoonArcDarkGrays[maClampColorToken(token)];
+#if TARGET_OS_TV
+static UIColor* maTvDynamicColor(CGFloat lr, CGFloat lg, CGFloat lb, CGFloat dr, CGFloat dg, CGFloat db) {
+    return [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
+        BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+        BOOL high = traits.accessibilityContrast == UIAccessibilityContrastHigh;
+        if (dark) {
+            if (high) {
+                // Stronger separation for increased contrast.
+                return [UIColor colorWithRed:MAX(0.0, dr - 0.03) green:MAX(0.0, dg - 0.03) blue:MAX(0.0, db - 0.03) alpha:1.0];
+            }
+            return [UIColor colorWithRed:dr green:dg blue:db alpha:1.0];
+        }
+        if (high) {
+            return [UIColor colorWithRed:MIN(1.0, lr - 0.04) green:MIN(1.0, lg - 0.04) blue:MIN(1.0, lb - 0.04) alpha:1.0];
+        }
+        return [UIColor colorWithRed:lr green:lg blue:lb alpha:1.0];
+    }];
 }
+
+static UIColor* maTvNeutralColorForToken(MoonArcColorToken token) {
+    switch (maClampColorToken(token)) {
+        case MoonArcColorTokenBackground:
+            return maTvDynamicColor(1.0, 1.0, 1.0, 0.0, 0.0, 0.0);
+        case MoonArcColorTokenSurface:
+            return maTvDynamicColor(0.949, 0.949, 0.949, 0.110, 0.110, 0.110);
+        case MoonArcColorTokenSurfaceElevated:
+            return maTvDynamicColor(0.898, 0.898, 0.898, 0.173, 0.173, 0.173);
+        case MoonArcColorTokenSurfaceFocused:
+            return maTvDynamicColor(0.898, 0.898, 0.898, 0.173, 0.173, 0.173);
+        case MoonArcColorTokenSeparator: return [UIColor separatorColor];
+        case MoonArcColorTokenLabel: return [UIColor labelColor];
+        case MoonArcColorTokenSecondaryLabel: return [UIColor secondaryLabelColor];
+        case MoonArcColorTokenTertiaryLabel: return [UIColor tertiaryLabelColor];
+        case MoonArcColorTokenAccent: return [UIColor systemBlueColor];
+        case MoonArcColorTokenOnAccent: return [UIColor whiteColor];
+        case MoonArcColorTokenControlFill:
+            return maTvDynamicColor(0.898, 0.898, 0.898, 0.227, 0.227, 0.227);
+        case MoonArcColorTokenScrim:
+            return [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
+                BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+                return [UIColor colorWithWhite:0.0 alpha:(dark ? 0.62 : 0.38)];
+            }];
+        case MoonArcColorTokenSwitchOn: return [UIColor systemBlueColor];
+        case MoonArcColorTokenOverlayBackground:
+            return [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
+                BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+                return [UIColor colorWithWhite:(dark ? 0.10 : 0.12) alpha:(dark ? 0.86 : 0.82)];
+            }];
+        case MoonArcColorTokenOverlayLabel: return [UIColor whiteColor];
+        default: return [UIColor labelColor];
+    }
+}
+#endif
 
 UIColor* MoonArcColorForToken(MoonArcColorToken token) {
+#if TARGET_OS_TV
+    return maTvNeutralColorForToken(token);
+#else
     MoonArcColorToken clamped = maClampColorToken(token);
     static UIColor* cached[MoonArcColorTokenCount];
     static dispatch_once_t onceToken;
@@ -1768,18 +1414,13 @@ UIColor* MoonArcColorForToken(MoonArcColorToken token) {
         for (NSInteger i = 0; i < MoonArcColorTokenCount; i++) {
             MoonArcColorToken current = (MoonArcColorToken)i;
             cached[i] = [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
-                if (MoonArcCoquetteThemeEnabled()) {
-                    MoonArcThemeRGBA coquette = maResolveCoquettePaletteColor(MoonArcCoquettePaletteValue(), current, traits);
-                    return [UIColor colorWithRed:coquette.r green:coquette.g blue:coquette.b alpha:coquette.a];
-                }
-                CGFloat gray = 0.0;
-                CGFloat alpha = 1.0;
-                maResolveMoonArcColor(current, traits, &gray, &alpha);
-                return [UIColor colorWithWhite:gray alpha:alpha];
+                MoonArcThemeRGBA rgba = maResolveNeutralPaletteColor(current, traits);
+                return [UIColor colorWithRed:rgba.r green:rgba.g blue:rgba.b alpha:rgba.a];
             }];
         }
     });
     return cached[clamped];
+#endif
 }
 
 UIColor* MoonArcColorForTokenInTraitCollection(MoonArcColorToken token, UITraitCollection* traits) {
@@ -1788,6 +1429,42 @@ UIColor* MoonArcColorForTokenInTraitCollection(MoonArcColorToken token, UITraitC
         return color;
     }
     return [color resolvedColorWithTraitCollection:traits];
+}
+
+// A37 — legacy palette helpers now resolve to the single neutral palette.
+UIColor* MoonArcCoquettePaletteColor(MoonArcCoquettePalette palette,
+                                     MoonArcColorToken token,
+                                     UITraitCollection* traits) {
+    (void)palette;
+#if TARGET_OS_TV
+    (void)traits;
+    return MoonArcColorForToken(token);
+#else
+    return MoonArcColorForTokenInTraitCollection(token, traits);
+#endif
+}
+
+UIColor* MoonArcCoquettePaletteToneColor(MoonArcCoquettePalette palette,
+                                         NSUInteger toneIndex,
+                                         UITraitCollection* traits) {
+    (void)palette;
+#if TARGET_OS_TV
+    (void)traits;
+    return MoonArcColorForToken(MoonArcColorTokenSurfaceElevated);
+#else
+    static const CGFloat darkWhites[10] = {0.14f, 0.18f, 0.22f, 0.26f, 0.12f, 0.20f, 0.16f, 0.24f, 0.13f, 0.28f};
+    static const CGFloat lightWhites[10] = {0.84f, 0.79f, 0.88f, 0.78f, 0.90f, 0.81f, 0.86f, 0.80f, 0.85f, 0.82f};
+    BOOL dark = NO;
+    if (@available(iOS 13.0, *)) {
+        dark = traits != nil && traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+    }
+    BOOL high = MoonArcHighContrastForTraitCollection(traits);
+    CGFloat white = dark ? darkWhites[toneIndex % 10] : lightWhites[toneIndex % 10];
+    if (high) {
+        white = dark ? MAX(0.05f, white - 0.05f) : MIN(0.95f, white + 0.04f);
+    }
+    return [UIColor colorWithWhite:white alpha:1.0f];
+#endif
 }
 
 NSString* MoonArcColorTokenName(MoonArcColorToken token) {
@@ -1851,42 +1528,14 @@ CGFloat MoonArcHostAccentGray(TemporaryHost* host) {
     return MoonArcHostAccentGrayForIndex(MoonArcHostAccentIndex(host));
 }
 
-static const uint32_t kMoonArcCoquetteHostLightHex[MoonArcCoquettePaletteCount][8] = {
-    {0xC2185B, 0xD6336C, 0x8E5BD9, 0xA61E56, 0xD96B8A, 0x9B6AD6, 0xD14D80, 0x7B3F6E},
-    {0x6D28D9, 0x7C3AED, 0x8B3FC4, 0x5B21B6, 0x9A4FD6, 0x7E57C2, 0x6A3AB2, 0x8E44AD},
-    {0x0E7A5F, 0x12805F, 0x0B6B54, 0x2E8B6E, 0x0F766E, 0x1A7F6B, 0x117A65, 0x23856D},
-    {0xB8451F, 0xC2502A, 0xA63D1C, 0xD45A34, 0xB5522E, 0x9E4324, 0xC96A4A, 0xB04E30}
-};
-static const uint32_t kMoonArcCoquetteHostDarkHex[MoonArcCoquettePaletteCount][8] = {
-    {0xFF8FBA, 0xFFA3C7, 0xC6A4FF, 0xFF9EC4, 0xF4A6BE, 0xD0B2FF, 0xFF8FB0, 0xD8A6C8},
-    {0xC4B5FD, 0xD8B4FE, 0xC0A6FF, 0xBDA0F8, 0xD0A9FF, 0xE0C3FC, 0xC9B2FF, 0xD6B8F0},
-    {0x5FE0B5, 0x7FE8C8, 0x4FD1A5, 0x8EEFD0, 0x6ADCB8, 0x9AF2D8, 0x55D6AE, 0xA5F3DD},
-    {0xFFA26E, 0xFFB48A, 0xFF8F5E, 0xFFC09E, 0xF7A172, 0xFFB086, 0xFF9566, 0xFFC8AA}
-};
-
-static UIColor* maCoquetteHostAccentColor(MoonArcCoquettePalette palette, NSInteger index, BOOL dark) {
-    NSInteger count = 8;
-    NSInteger clamped = ((index % count) + count) % count;
-    MoonArcCoquettePalette p = maNormalizeCoquettePalette(palette);
-    uint32_t hex = dark ? kMoonArcCoquetteHostDarkHex[p][clamped] : kMoonArcCoquetteHostLightHex[p][clamped];
-    return [UIColor colorWithRed:((hex >> 16) & 0xFF) / 255.0f
-                           green:((hex >> 8) & 0xFF) / 255.0f
-                            blue:(hex & 0xFF) / 255.0f
-                           alpha:1.0f];
-}
-
 UIColor* MoonArcHostAccentColor(TemporaryHost* host) {
+#if TARGET_OS_TV
     NSInteger index = MoonArcHostAccentIndex(host);
-    if (MoonArcCoquetteThemeEnabled()) {
-        return [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
-            BOOL dark = NO;
-            if (@available(iOS 13.0, *)) {
-                dark = traits != nil && traits.userInterfaceStyle == UIUserInterfaceStyleDark;
-            }
-            return maCoquetteHostAccentColor(MoonArcCoquettePaletteValue(), index, dark);
-        }];
-    }
     return [UIColor colorWithWhite:MoonArcHostAccentGrayForIndex(index) alpha:1.0f];
+#else
+    (void)host;
+    return MoonArcColorForToken(MoonArcColorTokenAccent);
+#endif
 }
 
 NSString* const MoonArcCleanHostCardsKey = @"MoonArcCleanHostCards";
@@ -2246,6 +1895,30 @@ BOOL MoonArcControllerInvertYEnabled(void) {
 - (void)updateServerCommandsButtonAppearance;
 @end
 
+static UIBlurEffect* maBlurEffectForStyle(void) {
+#if TARGET_OS_TV
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleRegular];
+#else
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
+#endif
+}
+
+#if TARGET_OS_TV
+static UIFont* maPauseTitleFont(void) {
+    return MoonArcFontWithTypographyMode(MoonArcTypographyModeValue(), 36.0, UIFontWeightBold);
+}
+static UIFont* maPauseSubtitleFont(void) {
+    return MoonArcFontWithTypographyMode(MoonArcTypographyModeValue(), 22.0, UIFontWeightMedium);
+}
+#else
+static UIFont* maPauseTitleFont(void) {
+    return MoonArcFontForStyle(MoonArcTextStyleTitle2);
+}
+static UIFont* maPauseSubtitleFont(void) {
+    return MoonArcFontForStyleWithWeight(MoonArcTextStyleFootnote, UIFontWeightMedium);
+}
+#endif
+
 @implementation MoonArcPauseMenuView {
     UIView* _dimView;
     UIView* _card;
@@ -2297,7 +1970,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
         _card.layer.masksToBounds = NO;
         [self addSubview:_card];
 
-        _blurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+        _blurView = [[UIVisualEffectView alloc] initWithEffect:maBlurEffectForStyle()];
         _blurView.translatesAutoresizingMaskIntoConstraints = NO;
         _blurView.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
         _blurView.layer.cornerCurve = kCACornerCurveContinuous;
@@ -2317,7 +1990,13 @@ BOOL MoonArcControllerInvertYEnabled(void) {
         [_card addSubview:_scrollView];
 
         _iconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"pause.circle.fill"
-                                                               withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:30 weight:UIImageSymbolWeightSemibold]]];
+                                                               withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:
+#if TARGET_OS_TV
+                                                                                44
+#else
+                                                                                30
+#endif
+                                                                                weight:UIImageSymbolWeightSemibold]]];
         _iconView.tintColor = mcAccent();
         _iconView.contentMode = UIViewContentModeScaleAspectFit;
         _iconView.isAccessibilityElement = NO;
@@ -2325,7 +2004,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
         _titleLabel = [[UILabel alloc] init];
         _titleLabel.text = MoonArcLocalized(@"Paused");
         _titleLabel.textColor = mcTextPrimary();
-        _titleLabel.font = MoonArcFontForStyle(MoonArcTextStyleTitle2);
+        _titleLabel.font = maPauseTitleFont();
         _titleLabel.adjustsFontForContentSizeCategory = YES;
         _titleLabel.textAlignment = NSTextAlignmentCenter;
         _titleLabel.numberOfLines = 0;
@@ -2333,7 +2012,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
 
         _subtitleLabel = [[UILabel alloc] init];
         _subtitleLabel.textColor = mcTextSecondary();
-        _subtitleLabel.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleFootnote, UIFontWeightMedium);
+        _subtitleLabel.font = maPauseSubtitleFont();
         _subtitleLabel.adjustsFontForContentSizeCategory = YES;
         _subtitleLabel.textAlignment = NSTextAlignmentCenter;
         _subtitleLabel.numberOfLines = 0;
@@ -2371,15 +2050,31 @@ BOOL MoonArcControllerInvertYEnabled(void) {
         _contentStack.translatesAutoresizingMaskIntoConstraints = NO;
         _contentStack.axis = UILayoutConstraintAxisVertical;
         _contentStack.alignment = UIStackViewAlignmentFill;
+#if TARGET_OS_TV
+        _contentStack.spacing = 14.0;
+        [_contentStack setCustomSpacing:8.0 afterView:_titleLabel];
+        [_contentStack setCustomSpacing:26.0 afterView:_subtitleLabel];
+        [_contentStack setCustomSpacing:14.0 afterView:_iconView];
+        [_contentStack setCustomSpacing:24.0 afterView:_statsButton];
+#else
         _contentStack.spacing = MoonArcSpacingSmall;
         [_contentStack setCustomSpacing:6.0 afterView:_titleLabel];
         [_contentStack setCustomSpacing:MoonArcSpacingMedium afterView:_subtitleLabel];
         [_contentStack setCustomSpacing:MoonArcSpacingSmall afterView:_iconView];
         [_contentStack setCustomSpacing:MoonArcSpacingMedium afterView:_statsButton];
+#endif
         [_scrollView addSubview:_contentStack];
 
         UILayoutGuide* safe = self.safeAreaLayoutGuide;
+#if TARGET_OS_TV
+        NSLayoutConstraint* fixedWidth = [_card.widthAnchor constraintEqualToConstant:720.0];
+        CGFloat pauseInsetY = 32.0;
+        CGFloat pauseInsetX = 36.0;
+#else
         NSLayoutConstraint* fixedWidth = [_card.widthAnchor constraintEqualToConstant:340.0];
+        CGFloat pauseInsetY = 18.0;
+        CGFloat pauseInsetX = MoonArcLayoutMarginRegular;
+#endif
         fixedWidth.priority = 999.0;
         NSLayoutConstraint* flexibleWidth = [_card.widthAnchor constraintEqualToAnchor:safe.widthAnchor constant:-40.0];
         flexibleWidth.priority = 998.0;
@@ -2394,11 +2089,11 @@ BOOL MoonArcControllerInvertYEnabled(void) {
             [_scrollView.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor],
             [_scrollView.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor],
             [_scrollView.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor],
-            [_contentStack.topAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.topAnchor constant:18.0],
-            [_contentStack.bottomAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.bottomAnchor constant:-18.0],
-            [_contentStack.leadingAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.leadingAnchor constant:MoonArcLayoutMarginRegular],
-            [_contentStack.trailingAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.trailingAnchor constant:-MoonArcLayoutMarginRegular],
-            [_contentStack.widthAnchor constraintEqualToAnchor:_scrollView.frameLayoutGuide.widthAnchor constant:-40.0],
+            [_contentStack.topAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.topAnchor constant:pauseInsetY],
+            [_contentStack.bottomAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.bottomAnchor constant:-pauseInsetY],
+            [_contentStack.leadingAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.leadingAnchor constant:pauseInsetX],
+            [_contentStack.trailingAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.trailingAnchor constant:-pauseInsetX],
+            [_contentStack.widthAnchor constraintEqualToAnchor:_scrollView.frameLayoutGuide.widthAnchor constant:-pauseInsetX * 2.0],
             [_card.centerXAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.centerXAnchor],
             [_card.centerYAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.centerYAnchor],
             [_card.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:MoonArcLayoutMarginRegular],
@@ -2419,6 +2114,17 @@ BOOL MoonArcControllerInvertYEnabled(void) {
                                                    object:nil];
         [self maUpdateDynamicAppearance];
         [self updatePictureInPictureButtonAppearance];
+#if TARGET_OS_TV
+        _copyButton.hidden = YES;
+        _copyButton.accessibilityElementsHidden = YES;
+        _sendClipboardButton.hidden = YES;
+        _sendClipboardButton.accessibilityElementsHidden = YES;
+        _fetchClipboardButton.hidden = YES;
+        _fetchClipboardButton.accessibilityElementsHidden = YES;
+        _pipButton.hidden = YES;
+        _pipButton.enabled = NO;
+        _pipButton.accessibilityElementsHidden = YES;
+#endif
         if (@available(iOS 17.0, *)) {
             [self registerTraitChangesForDynamicAppearance];
         }
@@ -2441,7 +2147,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
 }
 - (void)maUpdateDynamicAppearance {
     if (_blurView != nil) {
-        _blurView.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
+        _blurView.effect = maBlurEffectForStyle();
         _blurView.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusLarge);
         _blurView.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
     }
@@ -2452,11 +2158,11 @@ BOOL MoonArcControllerInvertYEnabled(void) {
         _dimView.backgroundColor = MoonArcColorForToken(MoonArcColorTokenScrim);
     }
     if (_titleLabel != nil) {
-        _titleLabel.font = MoonArcFontForStyle(MoonArcTextStyleTitle2);
+        _titleLabel.font = maPauseTitleFont();
         _titleLabel.textColor = mcTextPrimary();
     }
     if (_subtitleLabel != nil) {
-        _subtitleLabel.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleFootnote, UIFontWeightMedium);
+        _subtitleLabel.font = maPauseSubtitleFont();
         _subtitleLabel.textColor = mcTextSecondary();
     }
     if (_iconView != nil) {
@@ -2497,9 +2203,13 @@ BOOL MoonArcControllerInvertYEnabled(void) {
 }
 - (void)relocalize {
     _titleLabel.text = MoonArcLocalized(@"Paused");
+#if TARGET_OS_TV
+    _subtitleLabel.text = _menuTitle ?: @"";
+#else
     _subtitleLabel.text = _menuTitle.length > 0
         ? MoonArcLocalizedFormat(@"%@ · Controller menu", _menuTitle)
         : MoonArcLocalized(@"Controller menu");
+#endif
     NSArray<UIButton*>* buttons = @[_resumeButton, _disconnectButton, _copyButton, _statsButton, _sendClipboardButton, _fetchClipboardButton, _serverCommandsButton];
     NSArray<NSString*>* keys = @[@"Resume", @"Disconnect", @"Copy diagnostics", @"Toggle Stats", @"Send Clipboard", @"Fetch Clipboard", @"Server Commands"];
     for (NSUInteger i = 0; i < buttons.count && i < keys.count; i++) {
@@ -2585,33 +2295,69 @@ BOOL MoonArcControllerInvertYEnabled(void) {
     cfg.title = title;
     if (symbol.length > 0) {
         UIImage* image = [UIImage systemImageNamed:symbol
-                                 withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:15.0
+                                 withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:
+#if TARGET_OS_TV
+                                                                                22.0
+#else
+                                                                                15.0
+#endif
                                                                                                       weight:UIImageSymbolWeightSemibold]];
         cfg.image = image;
         cfg.imagePadding = 8.0;
         cfg.imagePlacement = NSDirectionalRectEdgeLeading;
     }
     cfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+#if TARGET_OS_TV
+    cfg.contentInsets = NSDirectionalEdgeInsetsMake(20, 28, 20, 28);
+#else
     cfg.contentInsets = NSDirectionalEdgeInsetsMake(12, 20, 12, 20);
+#endif
     cfg.titleLineBreakMode = NSLineBreakByWordWrapping;
     UIFontWeight weight = style == 0 ? UIFontWeightSemibold : UIFontWeightMedium;
+#if TARGET_OS_TV
+    UIFont* buttonFont = MoonArcFontWithTypographyMode(MoonArcTypographyModeValue(), 26.0, weight);
+#else
+    UIFont* buttonFont = MoonArcFontForStyleWithWeightMaxSize(MoonArcTextStyleBody, weight, 24.0);
+#endif
     cfg.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id>* (NSDictionary<NSAttributedStringKey, id>* attrs) {
         NSMutableDictionary* out = [attrs mutableCopy];
-        out[NSFontAttributeName] = MoonArcFontForStyleWithWeightMaxSize(MoonArcTextStyleBody, weight, 24.0);
+        out[NSFontAttributeName] = buttonFont;
         return out;
     };
     b.configuration = cfg;
     b.titleLabel.numberOfLines = 0;
     b.titleLabel.textAlignment = NSTextAlignmentCenter;
     b.titleLabel.adjustsFontForContentSizeCategory = YES;
+#if TARGET_OS_TV
+    [b.heightAnchor constraintGreaterThanOrEqualToConstant:80.0].active = YES;
+#else
     [b.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
+#endif
     [b addTarget:self action:selector forControlEvents:UIControlEventTouchUpInside];
     return b;
 }
+#if TARGET_OS_TV
+- (NSArray*)preferredFocusEnvironments {
+    for (UIButton* button in [self actionButtons]) {
+        if (!button.hidden && button.enabled && button.superview != nil) {
+            return @[button];
+        }
+    }
+    return @[];
+}
+- (BOOL)canBecomeFocused { return NO; }
+#endif
 - (BOOL)isVisible { return _visible; }
 - (BOOL)isClipboardBusy { return _clipboardBusy; }
 - (NSString*)titleText { return _titleLabel.text; }
 - (NSArray<UIButton*>*)actionButtons {
+#if TARGET_OS_TV
+    NSMutableArray<UIButton*>* base = [NSMutableArray arrayWithObjects:_resumeButton, _disconnectButton, _statsButton, nil];
+    if (_serverCommandsAvailable && _serverCommandsButton != nil) {
+        [base addObject:_serverCommandsButton];
+    }
+    return [base copy];
+#else
     NSMutableArray<UIButton*>* base = [NSMutableArray arrayWithObjects:_resumeButton, _disconnectButton, _copyButton, _statsButton, nil];
     if (_clipboardSendAvailable && _sendClipboardButton != nil) [base addObject:_sendClipboardButton];
     if (_clipboardFetchAvailable && _fetchClipboardButton != nil) [base addObject:_fetchClipboardButton];
@@ -2620,6 +2366,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
         [base addObject:_serverCommandsButton];
     }
     return [base copy];
+#endif
 }
 - (NSArray<UIButton*>*)clipboardButtons { return @[_sendClipboardButton, _fetchClipboardButton]; }
 - (UIButton*)pictureInPictureButton { return _pipButton; }
@@ -2678,6 +2425,10 @@ BOOL MoonArcControllerInvertYEnabled(void) {
     [self layoutIfNeeded];
     MoonArcAnimate(^{ self.alpha = 1.0; }, nil);
     UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, _resumeButton);
+#if TARGET_OS_TV
+    [self setNeedsFocusUpdate];
+    [self updateFocusIfNeeded];
+#endif
 }
 - (void)hide {
     _visible = NO;
@@ -2903,7 +2654,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
         _headerIconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusMedium);
     }
     if (_headerIconView != nil && !self.showingError) {
-        NSString* symbol = MoonArcCoquetteThemeEnabled() ? @"sparkles" : @"desktopcomputer";
+        NSString* symbol = @"desktopcomputer";
         _headerIconView.image = [UIImage systemImageNamed:symbol
                                           withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIImageSymbolWeightMedium]];
         _headerIconView.tintColor = mcAccent();
@@ -2998,7 +2749,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
     _headerIconBadge.backgroundColor = [mcAccent() colorWithAlphaComponent:0.16f];
     _headerIconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusMedium);
     _headerIconBadge.layer.cornerCurve = kCACornerCurveContinuous;
-    NSString* connectSymbol = MoonArcCoquetteThemeEnabled() ? @"sparkles" : @"desktopcomputer";
+    NSString* connectSymbol = @"desktopcomputer";
     _headerIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:connectSymbol
                                                                     withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIImageSymbolWeightMedium]]];
     _headerIconView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3289,7 +3040,7 @@ BOOL MoonArcControllerInvertYEnabled(void) {
         _headerIconView.tintColor = mcError();
     } else {
         _headerIconBadge.backgroundColor = [mcAccent() colorWithAlphaComponent:0.16f];
-        NSString* connectSymbol = MoonArcCoquetteThemeEnabled() ? @"sparkles" : @"desktopcomputer";
+        NSString* connectSymbol = @"desktopcomputer";
         _headerIconView.image = [UIImage systemImageNamed:connectSymbol
                                           withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIImageSymbolWeightMedium]];
         _headerIconView.tintColor = mcAccent();
@@ -3514,7 +3265,9 @@ BOOL MoonArcControllerInvertYEnabled(void) {
     if (self.onCheckSunshine != nil) {
         self.onCheckSunshine();
     } else {
+#if !TARGET_OS_TV
         [Utils launchUrl:@"https://docs.lizardbyte.dev/projects/sunshine/latest/"];
+#endif
     }
 }
 
@@ -3673,7 +3426,9 @@ BOOL MoonArcControllerInvertYEnabled(void) {
         if (s.onCheckSunshine != nil) {
             s.onCheckSunshine();
         } else {
+#if !TARGET_OS_TV
             [Utils launchUrl:@"https://docs.lizardbyte.dev/projects/sunshine/latest/"];
+#endif
         }
     };
     _connectView.onChangeNetwork = ^{

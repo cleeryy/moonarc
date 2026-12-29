@@ -3,7 +3,7 @@
 //  Moonlight (MoonArc fork)
 //
 //  A17.1 — first-launch welcome guide (Welcome / Install Sunshine / Add your PC).
-//  Native, monochrome UIKit onboarding shown once per install, and replayable
+//  Native UIKit onboarding shown once per install, and replayable
 //  from Settings > About.
 //
 
@@ -61,12 +61,8 @@ FOUNDATION_EXPORT NSString* MoonArcOnboardingFinishReasonName(MoonArcOnboardingF
 @property (nonatomic, strong, readonly) NSArray<UIView*>* surfaceViews;
 @property (nonatomic, strong, readonly) NSArray<UIImageView*>* iconViews;
 
-// A31.3 — Appearance step controls (theme, palette and typography choices).
-@property (nonatomic, strong, readonly) UIControl* themeCoquetteButton;
-@property (nonatomic, strong, readonly) UIControl* themeMonochromeButton;
-@property (nonatomic, strong, readonly) NSArray<UIControl*>* paletteButtons;
+// A37 — Appearance step controls (typography choice and live preview).
 @property (nonatomic, strong, readonly) NSArray<UIControl*>* typographyButtons;
-@property (nonatomic, strong, readonly) UIView* paletteSectionView;
 @property (nonatomic, strong, readonly) UIView* appearancePreviewCard;
 @property (nonatomic, strong, readonly) UILabel* appearancePreviewTitleLabel;
 @property (nonatomic, strong, readonly) UILabel* appearancePreviewSubtitleLabel;

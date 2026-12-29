@@ -16,7 +16,7 @@
 
 @end
 
-/// Monochrome derived tile used when an app has no box art (or only a GFE placeholder).
+/// Derived tile used when an app has no box art (or only a GFE placeholder).
 @interface MoonArcDerivedIconView : UIView
 @property (nonatomic, strong, readonly) UILabel* initialsLabel;
 @property (nonatomic, strong, readonly) UIImageView* symbolImageView;
@@ -28,7 +28,7 @@
 - (instancetype)initWithInitials:(NSString*)initials toneIndex:(NSUInteger)toneIndex symbolName:(nullable NSString*)symbolName;
 @end
 
-/// A14.2 — shared monochrome dithering tile, built once and reused by skeletons.
+/// A14.2 — shared dithering tile, built once and reused by skeletons.
 @interface MoonArcDitherTile : NSObject
 + (UIImage*)sharedTileImage;
 + (UIImage*)sharedTileImageForUserInterfaceStyle:(UIUserInterfaceStyle)style highContrast:(BOOL)highContrast;
@@ -36,7 +36,7 @@
 + (NSUInteger)tileSidePixels;
 @end
 
-/// A14.2 — monochrome loading placeholder (subtle shimmer, or static for Reduce Motion).
+/// A14.2 — loading placeholder (subtle shimmer, or static for Reduce Motion).
 @interface MoonArcBoxArtSkeletonView : UIView
 @property (nonatomic, readonly) BOOL animating;
 @property (nonatomic, copy, readonly) NSString* loadingAccessibilityLabel;
@@ -61,6 +61,8 @@
 
 /// Stable monogram + deterministic tone helpers (shared with list cells and selftests).
 + (NSString*) derivedInitialsForAppName:(NSString*)name;
+/// A37 polish — SF Symbol glyph derived from common app names; nil falls back to initials.
++ (nullable NSString*) derivedSymbolNameForAppName:(nullable NSString*)name;
 + (NSUInteger) derivedToneIndexForApp:(TemporaryApp*)app;
 + (NSUInteger) derivedToneCount;
 

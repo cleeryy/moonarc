@@ -3,7 +3,7 @@
 //  MoonArcStreamSessionSummary.m
 //  Moonlight (MoonArc fork)
 //
-//  A26.5 — Post-stream session summary and monochrome toast presenter.
+//  A26.5 — Post-stream session summary and toast presenter.
 //
 
 #import "MoonArcStreamSessionSummary.h"
@@ -273,13 +273,28 @@ static UIWindow* PostStreamActiveWindow(void) {
     [container addSubview:label];
     [window addSubview:container];
 
-    UILayoutGuide* safe = window.safeAreaLayoutGuide;
+    // Anchor the toast above the floating tab bar (and home indicator) so it
+    // never covers the navigation title or search field at the top.
+    CGFloat bottomClearance = MAX(8.0, window.safeAreaInsets.bottom) + 12.0;
+    UIViewController* rootVC = window.rootViewController;
+    UITabBarController* rootTabs = [rootVC isKindOfClass:[UITabBarController class]]
+        ? (UITabBarController*)rootVC : nil;
+    if (rootTabs != nil && rootTabs.tabBar != nil && !rootTabs.tabBar.hidden && rootTabs.tabBar.alpha > 0.01f) {
+        CGRect tabFrame = [rootTabs.tabBar convertRect:rootTabs.tabBar.bounds toView:window];
+        if (!CGRectIsEmpty(tabFrame) && CGRectGetMinY(tabFrame) > CGRectGetMidY(window.bounds)) {
+            CGFloat aboveTab = CGRectGetHeight(window.bounds) - CGRectGetMinY(tabFrame) + 12.0;
+            bottomClearance = MAX(bottomClearance, aboveTab);
+        }
+    }
+    NSLayoutConstraint* preferredWidth = [container.widthAnchor constraintEqualToAnchor:window.widthAnchor constant:-32.0];
+    preferredWidth.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
         [container.centerXAnchor constraintEqualToAnchor:window.centerXAnchor],
-        [container.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10.0],
+        [container.bottomAnchor constraintEqualToAnchor:window.bottomAnchor constant:-bottomClearance],
         [container.leadingAnchor constraintGreaterThanOrEqualToAnchor:window.leadingAnchor constant:16.0],
         [container.trailingAnchor constraintLessThanOrEqualToAnchor:window.trailingAnchor constant:-16.0],
         [container.widthAnchor constraintLessThanOrEqualToConstant:520.0],
+        preferredWidth,
         [label.topAnchor constraintEqualToAnchor:container.topAnchor constant:10.0],
         [label.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-10.0],
         [label.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:16.0],
@@ -292,7 +307,7 @@ static UIWindow* PostStreamActiveWindow(void) {
     BOOL animated = MoonArcAnimationsEnabled();
     if (animated) {
         container.alpha = 0.0;
-        container.transform = CGAffineTransformMakeTranslation(0.0, -8.0);
+        container.transform = CGAffineTransformMakeTranslation(0.0, 8.0);
         [UIView animateWithDuration:0.22 delay:0.0 options:UIViewAnimationOptionCurveEaseOut animations:^{
             container.alpha = 1.0;
             container.transform = CGAffineTransformIdentity;

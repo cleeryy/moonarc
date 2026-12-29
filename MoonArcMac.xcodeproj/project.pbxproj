@@ -1,0 +1,499 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		06B8B84C562B5F95B30934DA /* AudioStream.c in Sources */ = {isa = PBXBuildFile; fileRef = EBCF6BD6B4EF9D105F679F35 /* AudioStream.c */; };
+		9C1306261E31677196C29B2C /* ByteBuffer.c in Sources */ = {isa = PBXBuildFile; fileRef = D30EAFD66059BD405DC49FD4 /* ByteBuffer.c */; };
+		28662430A727F4E3D84C5470 /* Connection.c in Sources */ = {isa = PBXBuildFile; fileRef = DA63D0E8FC3C24C542ACBDCC /* Connection.c */; };
+		C90D5E7E9696307708CABE02 /* ConnectionTester.c in Sources */ = {isa = PBXBuildFile; fileRef = 1194C47F56C072F4F09FCE32 /* ConnectionTester.c */; };
+		9F34D8A8FCC5CCEB9AB701DB /* ControlStream.c in Sources */ = {isa = PBXBuildFile; fileRef = 49E5EDB9B48B77A8738C8CAC /* ControlStream.c */; };
+		9EEA30C0C5BE85897ABB2C53 /* FakeCallbacks.c in Sources */ = {isa = PBXBuildFile; fileRef = C4B17DE9FEA322ACF9182DB1 /* FakeCallbacks.c */; };
+		815A93E1CFF8034992F8E798 /* InputStream.c in Sources */ = {isa = PBXBuildFile; fileRef = 5A69B46C58849247083CB8E4 /* InputStream.c */; };
+		5EFE89AD6295AA9AD863FCDC /* LinkedBlockingQueue.c in Sources */ = {isa = PBXBuildFile; fileRef = D885B3F4F794A804D5321C7E /* LinkedBlockingQueue.c */; };
+		0E90AF4AF4A280CD3E89409B /* Misc.c in Sources */ = {isa = PBXBuildFile; fileRef = 4D6225A853786790BFE01102 /* Misc.c */; };
+		3ACCC1A2CED2411F8CF53A6D /* Pairing.c in Sources */ = {isa = PBXBuildFile; fileRef = CA849A9C90FD36EC23B0911E /* Pairing.c */; };
+		23D56E993FBA10628CBF6BBF /* Platform.c in Sources */ = {isa = PBXBuildFile; fileRef = 73834FEAEC14519D9664608A /* Platform.c */; };
+		4726EFCC19C0DFAD89DB5C10 /* PlatformCrypto.c in Sources */ = {isa = PBXBuildFile; fileRef = 58B4CC533AAEDE4E4BF51819 /* PlatformCrypto.c */; };
+		58ADDC33E4F7D35FF7398A9D /* PlatformSockets.c in Sources */ = {isa = PBXBuildFile; fileRef = BFDDC26D829BF6E95C7FD605 /* PlatformSockets.c */; };
+		BB2A0C5D7BBD86C7F65AFF8A /* RecorderCallbacks.c in Sources */ = {isa = PBXBuildFile; fileRef = 46309CD3EA93E8566BB341DB /* RecorderCallbacks.c */; };
+		C04B5220CB6939D36E058535 /* RtpAudioQueue.c in Sources */ = {isa = PBXBuildFile; fileRef = 8079C8F90AF7F62848B3D177 /* RtpAudioQueue.c */; };
+		A1A4ADF170778769EB7F5F4D /* RtpVideoQueue.c in Sources */ = {isa = PBXBuildFile; fileRef = 3B6D34FFAAD13BDF7C11BA40 /* RtpVideoQueue.c */; };
+		03AF437261E38A9F8509F0D8 /* RtspConnection.c in Sources */ = {isa = PBXBuildFile; fileRef = B2760C9573FC2F7C1BC8C1BA /* RtspConnection.c */; };
+		DF6CD7007B6CEAA1C0FA28C0 /* RtspParser.c in Sources */ = {isa = PBXBuildFile; fileRef = 2CA50A06A9C23EE4D34E9B4B /* RtspParser.c */; };
+		AF2886DE4B466610C1EF8022 /* SdpGenerator.c in Sources */ = {isa = PBXBuildFile; fileRef = FFB62037056A7F332117545F /* SdpGenerator.c */; };
+		D7E17E050CCE479A257407E8 /* SimpleStun.c in Sources */ = {isa = PBXBuildFile; fileRef = 52625832B32C900E6265BC0E /* SimpleStun.c */; };
+		CB76BD25483823FDB5873BFF /* VideoDepacketizer.c in Sources */ = {isa = PBXBuildFile; fileRef = B79B4D47DD35443F567CEA39 /* VideoDepacketizer.c */; };
+		9D8F1DD29B62B34A2772AC51 /* VideoFormats.c in Sources */ = {isa = PBXBuildFile; fileRef = EE4C9BB1FA605D0D553D9355 /* VideoFormats.c */; };
+		7B406D4994ABE7E78EE1C11A /* VideoStream.c in Sources */ = {isa = PBXBuildFile; fileRef = 3C11D8914B5FFB9F1FEE171D /* VideoStream.c */; };
+		0F145AF7974DB6DD409CDC24 /* callbacks.c in Sources */ = {isa = PBXBuildFile; fileRef = 8CAD4E8903B92FCCAD91489E /* callbacks.c */; };
+		84D884936A19BEAC86324194 /* compress.c in Sources */ = {isa = PBXBuildFile; fileRef = EFE98D5E686838846E082E3A /* compress.c */; };
+		D778A5CDE0C88FA964EC2680 /* host.c in Sources */ = {isa = PBXBuildFile; fileRef = DEFAF18B40D59653EB1551AB /* host.c */; };
+		9877E9B91602FCB7E39B1CC3 /* list.c in Sources */ = {isa = PBXBuildFile; fileRef = 87D0C45511D4FFF309FE789F /* list.c */; };
+		C29744C7D296F33F4F044480 /* packet.c in Sources */ = {isa = PBXBuildFile; fileRef = E5F36C28448D6198CCDA22DD /* packet.c */; };
+		7A76D37E101D8AACCED19F19 /* peer.c in Sources */ = {isa = PBXBuildFile; fileRef = F27B6133A615199182C435E8 /* peer.c */; };
+		69411C91F374BEF6D584EB30 /* protocol.c in Sources */ = {isa = PBXBuildFile; fileRef = 9B6DBFF8170BE06F725E0710 /* protocol.c */; };
+		9656A23E98F9D45F39A9E5D4 /* unix.c in Sources */ = {isa = PBXBuildFile; fileRef = 3DDC529450C3706B8B0AD4D8 /* unix.c */; };
+		01C23D6C90019AF3D2810821 /* rs.c in Sources */ = {isa = PBXBuildFile; fileRef = F129339A432A34DA90EF6F6F /* rs.c */; };
+		426B5BF21B7C26F2A963D93D /* oblas_common.c in Sources */ = {isa = PBXBuildFile; fileRef = 7644833DCCA6269BE8DA60BF /* oblas_common.c */; };
+		50231403934CDBC5EFC76D41 /* oblas_lite.c in Sources */ = {isa = PBXBuildFile; fileRef = F47F5AE7BA2A2650405541B5 /* oblas_lite.c */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		848E70CE04AFDA5CFB88B827 /* MoonArc.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MoonArc.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		EBCF6BD6B4EF9D105F679F35 /* AudioStream.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = AudioStream.c; path = "moonlight-common/moonlight-common-c/src/AudioStream.c"; sourceTree = "<group>"; };
+		D30EAFD66059BD405DC49FD4 /* ByteBuffer.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = ByteBuffer.c; path = "moonlight-common/moonlight-common-c/src/ByteBuffer.c"; sourceTree = "<group>"; };
+		DA63D0E8FC3C24C542ACBDCC /* Connection.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = Connection.c; path = "moonlight-common/moonlight-common-c/src/Connection.c"; sourceTree = "<group>"; };
+		1194C47F56C072F4F09FCE32 /* ConnectionTester.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = ConnectionTester.c; path = "moonlight-common/moonlight-common-c/src/ConnectionTester.c"; sourceTree = "<group>"; };
+		49E5EDB9B48B77A8738C8CAC /* ControlStream.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = ControlStream.c; path = "moonlight-common/moonlight-common-c/src/ControlStream.c"; sourceTree = "<group>"; };
+		C4B17DE9FEA322ACF9182DB1 /* FakeCallbacks.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = FakeCallbacks.c; path = "moonlight-common/moonlight-common-c/src/FakeCallbacks.c"; sourceTree = "<group>"; };
+		5A69B46C58849247083CB8E4 /* InputStream.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = InputStream.c; path = "moonlight-common/moonlight-common-c/src/InputStream.c"; sourceTree = "<group>"; };
+		D885B3F4F794A804D5321C7E /* LinkedBlockingQueue.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = LinkedBlockingQueue.c; path = "moonlight-common/moonlight-common-c/src/LinkedBlockingQueue.c"; sourceTree = "<group>"; };
+		4D6225A853786790BFE01102 /* Misc.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = Misc.c; path = "moonlight-common/moonlight-common-c/src/Misc.c"; sourceTree = "<group>"; };
+		CA849A9C90FD36EC23B0911E /* Pairing.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = Pairing.c; path = "moonlight-common/moonlight-common-c/src/Pairing.c"; sourceTree = "<group>"; };
+		73834FEAEC14519D9664608A /* Platform.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = Platform.c; path = "moonlight-common/moonlight-common-c/src/Platform.c"; sourceTree = "<group>"; };
+		58B4CC533AAEDE4E4BF51819 /* PlatformCrypto.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = PlatformCrypto.c; path = "moonlight-common/moonlight-common-c/src/PlatformCrypto.c"; sourceTree = "<group>"; };
+		BFDDC26D829BF6E95C7FD605 /* PlatformSockets.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = PlatformSockets.c; path = "moonlight-common/moonlight-common-c/src/PlatformSockets.c"; sourceTree = "<group>"; };
+		46309CD3EA93E8566BB341DB /* RecorderCallbacks.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = RecorderCallbacks.c; path = "moonlight-common/moonlight-common-c/src/RecorderCallbacks.c"; sourceTree = "<group>"; };
+		8079C8F90AF7F62848B3D177 /* RtpAudioQueue.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = RtpAudioQueue.c; path = "moonlight-common/moonlight-common-c/src/RtpAudioQueue.c"; sourceTree = "<group>"; };
+		3B6D34FFAAD13BDF7C11BA40 /* RtpVideoQueue.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = RtpVideoQueue.c; path = "moonlight-common/moonlight-common-c/src/RtpVideoQueue.c"; sourceTree = "<group>"; };
+		B2760C9573FC2F7C1BC8C1BA /* RtspConnection.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = RtspConnection.c; path = "moonlight-common/moonlight-common-c/src/RtspConnection.c"; sourceTree = "<group>"; };
+		2CA50A06A9C23EE4D34E9B4B /* RtspParser.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = RtspParser.c; path = "moonlight-common/moonlight-common-c/src/RtspParser.c"; sourceTree = "<group>"; };
+		FFB62037056A7F332117545F /* SdpGenerator.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = SdpGenerator.c; path = "moonlight-common/moonlight-common-c/src/SdpGenerator.c"; sourceTree = "<group>"; };
+		52625832B32C900E6265BC0E /* SimpleStun.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = SimpleStun.c; path = "moonlight-common/moonlight-common-c/src/SimpleStun.c"; sourceTree = "<group>"; };
+		B79B4D47DD35443F567CEA39 /* VideoDepacketizer.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = VideoDepacketizer.c; path = "moonlight-common/moonlight-common-c/src/VideoDepacketizer.c"; sourceTree = "<group>"; };
+		EE4C9BB1FA605D0D553D9355 /* VideoFormats.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = VideoFormats.c; path = "moonlight-common/moonlight-common-c/src/VideoFormats.c"; sourceTree = "<group>"; };
+		3C11D8914B5FFB9F1FEE171D /* VideoStream.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = VideoStream.c; path = "moonlight-common/moonlight-common-c/src/VideoStream.c"; sourceTree = "<group>"; };
+		8CAD4E8903B92FCCAD91489E /* callbacks.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = callbacks.c; path = "moonlight-common/moonlight-common-c/enet/callbacks.c"; sourceTree = "<group>"; };
+		EFE98D5E686838846E082E3A /* compress.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = compress.c; path = "moonlight-common/moonlight-common-c/enet/compress.c"; sourceTree = "<group>"; };
+		DEFAF18B40D59653EB1551AB /* host.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = host.c; path = "moonlight-common/moonlight-common-c/enet/host.c"; sourceTree = "<group>"; };
+		87D0C45511D4FFF309FE789F /* list.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = list.c; path = "moonlight-common/moonlight-common-c/enet/list.c"; sourceTree = "<group>"; };
+		E5F36C28448D6198CCDA22DD /* packet.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = packet.c; path = "moonlight-common/moonlight-common-c/enet/packet.c"; sourceTree = "<group>"; };
+		F27B6133A615199182C435E8 /* peer.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = peer.c; path = "moonlight-common/moonlight-common-c/enet/peer.c"; sourceTree = "<group>"; };
+		9B6DBFF8170BE06F725E0710 /* protocol.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = protocol.c; path = "moonlight-common/moonlight-common-c/enet/protocol.c"; sourceTree = "<group>"; };
+		3DDC529450C3706B8B0AD4D8 /* unix.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = unix.c; path = "moonlight-common/moonlight-common-c/enet/unix.c"; sourceTree = "<group>"; };
+		F129339A432A34DA90EF6F6F /* rs.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = rs.c; path = "moonlight-common/moonlight-common-c/nanors/rs.c"; sourceTree = "<group>"; };
+		7644833DCCA6269BE8DA60BF /* oblas_common.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = oblas_common.c; path = "moonlight-common/moonlight-common-c/nanors/deps/obl/oblas_common.c"; sourceTree = "<group>"; };
+		F47F5AE7BA2A2650405541B5 /* oblas_lite.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = oblas_lite.c; path = "moonlight-common/moonlight-common-c/nanors/deps/obl/oblas_lite.c"; sourceTree = "<group>"; };
+		72494314AA8A3AF62801A4D7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "MoonArcMac/Support/Info.plist"; sourceTree = "<group>"; };
+		B0BE265BC4CFA0AADDAEEA7A /* MoonArcMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "MoonArcMac/Support/MoonArcMac.entitlements"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		54A706C607F4C2ED53945B7F /* Sources */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MoonArcMac/Sources;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		FCBCBC664CB9ED7D05184BB3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		9D2351328658E2B871021F6C = {
+			isa = PBXGroup;
+			children = (
+				54A706C607F4C2ED53945B7F /* Sources */,
+				3EEB88B0F4FD565D96A9B4E8 /* moonlight-common-c */,
+				66DE1E6ECF21DB35A7B8B391 /* enet */,
+				B72889C53B668656454F39C1 /* nanors */,
+				0670398C7A0FAEB9CF615354 /* Support */,
+				A73B9F4F55E6B8F2617C0471 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		3EEB88B0F4FD565D96A9B4E8 /* moonlight-common-c */ = {
+			isa = PBXGroup;
+			children = (
+				EBCF6BD6B4EF9D105F679F35 /* AudioStream.c */,
+				D30EAFD66059BD405DC49FD4 /* ByteBuffer.c */,
+				DA63D0E8FC3C24C542ACBDCC /* Connection.c */,
+				1194C47F56C072F4F09FCE32 /* ConnectionTester.c */,
+				49E5EDB9B48B77A8738C8CAC /* ControlStream.c */,
+				C4B17DE9FEA322ACF9182DB1 /* FakeCallbacks.c */,
+				5A69B46C58849247083CB8E4 /* InputStream.c */,
+				D885B3F4F794A804D5321C7E /* LinkedBlockingQueue.c */,
+				4D6225A853786790BFE01102 /* Misc.c */,
+				CA849A9C90FD36EC23B0911E /* Pairing.c */,
+				73834FEAEC14519D9664608A /* Platform.c */,
+				58B4CC533AAEDE4E4BF51819 /* PlatformCrypto.c */,
+				BFDDC26D829BF6E95C7FD605 /* PlatformSockets.c */,
+				46309CD3EA93E8566BB341DB /* RecorderCallbacks.c */,
+				8079C8F90AF7F62848B3D177 /* RtpAudioQueue.c */,
+				3B6D34FFAAD13BDF7C11BA40 /* RtpVideoQueue.c */,
+				B2760C9573FC2F7C1BC8C1BA /* RtspConnection.c */,
+				2CA50A06A9C23EE4D34E9B4B /* RtspParser.c */,
+				FFB62037056A7F332117545F /* SdpGenerator.c */,
+				52625832B32C900E6265BC0E /* SimpleStun.c */,
+				B79B4D47DD35443F567CEA39 /* VideoDepacketizer.c */,
+				EE4C9BB1FA605D0D553D9355 /* VideoFormats.c */,
+				3C11D8914B5FFB9F1FEE171D /* VideoStream.c */,
+			);
+			name = moonlight-common-c;
+			sourceTree = "<group>";
+		};
+		66DE1E6ECF21DB35A7B8B391 /* enet */ = {
+			isa = PBXGroup;
+			children = (
+				8CAD4E8903B92FCCAD91489E /* callbacks.c */,
+				EFE98D5E686838846E082E3A /* compress.c */,
+				DEFAF18B40D59653EB1551AB /* host.c */,
+				87D0C45511D4FFF309FE789F /* list.c */,
+				E5F36C28448D6198CCDA22DD /* packet.c */,
+				F27B6133A615199182C435E8 /* peer.c */,
+				9B6DBFF8170BE06F725E0710 /* protocol.c */,
+				3DDC529450C3706B8B0AD4D8 /* unix.c */,
+			);
+			name = enet;
+			sourceTree = "<group>";
+		};
+		B72889C53B668656454F39C1 /* nanors */ = {
+			isa = PBXGroup;
+			children = (
+				F129339A432A34DA90EF6F6F /* rs.c */,
+				7644833DCCA6269BE8DA60BF /* oblas_common.c */,
+				F47F5AE7BA2A2650405541B5 /* oblas_lite.c */,
+			);
+			name = nanors;
+			sourceTree = "<group>";
+		};
+		0670398C7A0FAEB9CF615354 /* Support */ = {
+			isa = PBXGroup;
+			children = (
+				72494314AA8A3AF62801A4D7 /* Info.plist */,
+				B0BE265BC4CFA0AADDAEEA7A /* MoonArcMac.entitlements */,
+			);
+			name = Support;
+			sourceTree = "<group>";
+		};
+		A73B9F4F55E6B8F2617C0471 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				848E70CE04AFDA5CFB88B827 /* MoonArc.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		21E2DC55C9B656BB181A8CA1 /* MoonArcMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B89DDF302839C34CA2AEC4D1 /* Build configuration list for PBXNativeTarget "MoonArcMac" */;
+			buildPhases = (
+				E0DE8BB371DE9F477F9BEDD8 /* Sources */,
+				FCBCBC664CB9ED7D05184BB3 /* Frameworks */,
+				8B294E011C4A8A0D3B8A5AAE /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				54A706C607F4C2ED53945B7F /* Sources */,
+			);
+			name = MoonArcMac;
+			productName = MoonArcMac;
+			productReference = 848E70CE04AFDA5CFB88B827 /* MoonArc.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		5A2A07365C13848DE10402D3 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					21E2DC55C9B656BB181A8CA1 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+				};
+			};
+			buildConfigurationList = B9C9302DDA27031B5FDBA1A1 /* Build configuration list for PBXProject "MoonArcMac" */;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				fr,
+				Base,
+			);
+			mainGroup = 9D2351328658E2B871021F6C;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A73B9F4F55E6B8F2617C0471 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				21E2DC55C9B656BB181A8CA1 /* MoonArcMac */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		8B294E011C4A8A0D3B8A5AAE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		E0DE8BB371DE9F477F9BEDD8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				06B8B84C562B5F95B30934DA /* AudioStream.c in Sources */,
+				9C1306261E31677196C29B2C /* ByteBuffer.c in Sources */,
+				28662430A727F4E3D84C5470 /* Connection.c in Sources */,
+				C90D5E7E9696307708CABE02 /* ConnectionTester.c in Sources */,
+				9F34D8A8FCC5CCEB9AB701DB /* ControlStream.c in Sources */,
+				9EEA30C0C5BE85897ABB2C53 /* FakeCallbacks.c in Sources */,
+				815A93E1CFF8034992F8E798 /* InputStream.c in Sources */,
+				5EFE89AD6295AA9AD863FCDC /* LinkedBlockingQueue.c in Sources */,
+				0E90AF4AF4A280CD3E89409B /* Misc.c in Sources */,
+				3ACCC1A2CED2411F8CF53A6D /* Pairing.c in Sources */,
+				23D56E993FBA10628CBF6BBF /* Platform.c in Sources */,
+				4726EFCC19C0DFAD89DB5C10 /* PlatformCrypto.c in Sources */,
+				58ADDC33E4F7D35FF7398A9D /* PlatformSockets.c in Sources */,
+				BB2A0C5D7BBD86C7F65AFF8A /* RecorderCallbacks.c in Sources */,
+				C04B5220CB6939D36E058535 /* RtpAudioQueue.c in Sources */,
+				A1A4ADF170778769EB7F5F4D /* RtpVideoQueue.c in Sources */,
+				03AF437261E38A9F8509F0D8 /* RtspConnection.c in Sources */,
+				DF6CD7007B6CEAA1C0FA28C0 /* RtspParser.c in Sources */,
+				AF2886DE4B466610C1EF8022 /* SdpGenerator.c in Sources */,
+				D7E17E050CCE479A257407E8 /* SimpleStun.c in Sources */,
+				CB76BD25483823FDB5873BFF /* VideoDepacketizer.c in Sources */,
+				9D8F1DD29B62B34A2772AC51 /* VideoFormats.c in Sources */,
+				7B406D4994ABE7E78EE1C11A /* VideoStream.c in Sources */,
+				0F145AF7974DB6DD409CDC24 /* callbacks.c in Sources */,
+				84D884936A19BEAC86324194 /* compress.c in Sources */,
+				D778A5CDE0C88FA964EC2680 /* host.c in Sources */,
+				9877E9B91602FCB7E39B1CC3 /* list.c in Sources */,
+				C29744C7D296F33F4F044480 /* packet.c in Sources */,
+				7A76D37E101D8AACCED19F19 /* peer.c in Sources */,
+				69411C91F374BEF6D584EB30 /* protocol.c in Sources */,
+				9656A23E98F9D45F39A9E5D4 /* unix.c in Sources */,
+				01C23D6C90019AF3D2810821 /* rs.c in Sources */,
+				426B5BF21B7C26F2A963D93D /* oblas_common.c in Sources */,
+				50231403934CDBC5EFC76D41 /* oblas_lite.c in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		7D824BF842131B89F595CDB9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				ONLY_ACTIVE_ARCH = YES;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
+				GCC_WARN_ABOUT_RETURN_TYPE = NO;
+				GCC_WARN_UNUSED_FUNCTION = NO;
+				GCC_WARN_UNUSED_VARIABLE = NO;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		9E488C3AEBB56724F600DC40 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				ONLY_ACTIVE_ARCH = YES;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
+				GCC_WARN_ABOUT_RETURN_TYPE = NO;
+				GCC_WARN_UNUSED_FUNCTION = NO;
+				GCC_WARN_UNUSED_VARIABLE = NO;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		EE978E779001D1BAC60B72C3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = MoonArcMac/Support/MoonArcMac.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"__APPLE_USE_RFC_3542",
+					"$(inherited)",
+				);
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)/moonlight-common/moonlight-common-c/src",
+					"$(SRCROOT)/moonlight-common/moonlight-common-c/enet/include",
+					"$(SRCROOT)/moonlight-common/moonlight-common-c/nanors",
+					"$(SRCROOT)/moonlight-common/moonlight-common-c/nanors/deps/obl",
+					"/opt/homebrew/opt/openssl@3/include",
+					"/opt/homebrew/opt/opus/include",
+				);
+				INFOPLIST_FILE = MoonArcMac/Support/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"/opt/homebrew/opt/openssl@3/lib",
+					"/opt/homebrew/opt/opus/lib",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lcrypto",
+					"-lssl",
+					"-lopus",
+					"-lexpat",
+					"-lz",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.moonarc.mac;
+				PRODUCT_NAME = MoonArc;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = "MoonArcMac/Sources/MoonArcMac-Bridging-Header.h";
+			};
+			name = Debug;
+		};
+		A9F6AA001C415D14448706EB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = MoonArcMac/Support/MoonArcMac.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"__APPLE_USE_RFC_3542",
+					"$(inherited)",
+				);
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)/moonlight-common/moonlight-common-c/src",
+					"$(SRCROOT)/moonlight-common/moonlight-common-c/enet/include",
+					"$(SRCROOT)/moonlight-common/moonlight-common-c/nanors",
+					"$(SRCROOT)/moonlight-common/moonlight-common-c/nanors/deps/obl",
+					"/opt/homebrew/opt/openssl@3/include",
+					"/opt/homebrew/opt/opus/include",
+				);
+				INFOPLIST_FILE = MoonArcMac/Support/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"/opt/homebrew/opt/openssl@3/lib",
+					"/opt/homebrew/opt/opus/lib",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lcrypto",
+					"-lssl",
+					"-lopus",
+					"-lexpat",
+					"-lz",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.moonarc.mac;
+				PRODUCT_NAME = MoonArc;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = "MoonArcMac/Sources/MoonArcMac-Bridging-Header.h";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		B9C9302DDA27031B5FDBA1A1 /* Build configuration list for PBXTarget */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7D824BF842131B89F595CDB9 /* Debug */,
+				9E488C3AEBB56724F600DC40 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B89DDF302839C34CA2AEC4D1 /* Build configuration list for PBXTarget */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EE978E779001D1BAC60B72C3 /* Debug */,
+				A9F6AA001C415D14448706EB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 5A2A07365C13848DE10402D3 /* Project object */;
+}
