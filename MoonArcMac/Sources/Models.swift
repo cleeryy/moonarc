@@ -102,7 +102,7 @@ struct Host: Codable, Identifiable, Hashable {
 
     /// Legacy unique id from `/serverinfo` (`<uniqueid>`), used for `/launch?uniqueid=`.
     var legacyUniqueID: String?
-    /// Deterministic TLS identity (`spki-…` from midnight-common-c).
+    /// Deterministic TLS identity (`spki-…` from moonlight-common-c).
     var serverID: String?
 
     var pairState: PairState = .unknown

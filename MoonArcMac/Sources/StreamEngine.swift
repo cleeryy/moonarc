@@ -31,10 +31,14 @@ final class StreamEngine {
 
     var audio: AudioPlayer?
     private let engineQueue = DispatchQueue(label: "org.moonarc.stream-engine", qos: .userInitiated)
-    private let initLock = NSLock()
     private var retainedStrings: [UnsafeMutablePointer<CChar>] = []
-    private var started = false
     private var stopping = false
+
+    /// moonlight-common-c keeps process-wide state, so only one start/stop may run at a time.
+    private static let connectionLock = NSLock()
+    /// Engine whose connection is currently established. Guarded by `connectionLock`; the strong
+    /// reference keeps the engine alive while the C shim holds it unretained.
+    private static var connectionOwner: StreamEngine?
 
     /// Events are emitted from moonlight-common-c threads; observers hop to the main queue.
     var onEvent: ((EngineEvent) -> Void)?
@@ -68,11 +72,15 @@ final class StreamEngine {
     func stop() {
         stopping = true
         LiInterruptConnection()
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self = self else { return }
-            self.initLock.lock()
-            LiStopConnection()
-            self.initLock.unlock()
+        // Strong capture on purpose: the engine must outlive LiStopConnection.
+        DispatchQueue.global(qos: .userInitiated).async {
+            StreamEngine.connectionLock.lock()
+            if StreamEngine.connectionOwner === self {
+                LiStopConnection()
+                moonarc_set_active_engine(nil)
+                StreamEngine.connectionOwner = nil
+            }
+            StreamEngine.connectionLock.unlock()
         }
     }
 
@@ -136,12 +144,22 @@ final class StreamEngine {
         var ar = AUDIO_RENDERER_CALLBACKS()
         moonarc_install_callbacks(&cl, &dr, &ar)
 
+        StreamEngine.connectionLock.lock()
+        if StreamEngine.connectionOwner != nil {
+            // A previous session was not torn down yet (fast retry): stop it before starting.
+            LiStopConnection()
+            StreamEngine.connectionOwner = nil
+        }
         moonarc_set_active_engine(Unmanaged.passUnretained(self).toOpaque())
+        // LiStartConnection returns once the connection is established (0) or has failed; the
+        // session then keeps running on moonlight-common-c threads until stop() is called.
         let rc = LiStartConnection(&serverInfo, &config, &cl, &dr, &ar, nil, 0, nil, 0)
-        moonarc_set_active_engine(nil)
-        initLock.lock()
-        LiStopConnection()
-        initLock.unlock()
+        if rc == 0 {
+            StreamEngine.connectionOwner = self
+        } else {
+            moonarc_set_active_engine(nil)
+        }
+        StreamEngine.connectionLock.unlock()
         onEvent?(.startReturned(rc))
     }
 

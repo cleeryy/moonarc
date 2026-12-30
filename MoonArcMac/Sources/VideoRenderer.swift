@@ -140,7 +140,7 @@ final class VideoRenderer {
         lock.lock()
         let format = videoFormat
         if isIDR, !newParamSets.isEmpty {
-            parameterSets.append(contentsOf: newParamSets)
+            parameterSets = newParamSets
         }
         let sets = parameterSets
         lock.unlock()

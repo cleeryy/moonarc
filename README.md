@@ -131,10 +131,24 @@ A standalone SwiftUI + AppKit app in `MoonArcMac.xcodeproj` (bundle `org.moonarc
 - Settings scene with live search: Appearance (System/Light/Dark, Increase Contrast, Typography Rounded/Classic/Serif, Language EN/FR), Streaming (presets, resolution, frame rate, bitrate, codec, HDR, audio, custom refresh, Virtual Display, scale), Controls, Network & Sync (Bonjour, refresh interval, iCloud Drive mirror), About (self-test, reset).
 - Known limits: live streaming and real pairing are implemented and compiled end to end but have not been tested against a physical Sunshine/Apollo host; H.264/HEVC only (no AV1); HDR is requested from the host and shown in the HUD but not rendered in EDR; arm64 build linked against Homebrew `openssl@3` and `opus`, unsigned and non-sandboxed.
 
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `MoonArc.xcodeproj` | iOS/iPadOS (`MoonArc` scheme) and tvOS (`MoonArc TV` scheme) apps |
+| `MoonArc/` | Shared UIKit / Objective-C sources: `Network`, `Stream`, `Input`, `Database`, `Crypto`, `ViewControllers` |
+| `MoonArc/ViewControllers/SelfTests/` | In-app validation harness (`MOONARC_SELFTEST=<mode>`), split by area |
+| `MoonArc TV/` | tvOS Info.plist, assets and Settings bundle |
+| `MoonArcMac.xcodeproj`, `MoonArcMac/` | macOS SwiftUI + AppKit app |
+| `moonlight-common/` | `moonlight-common-c` protocol core (submodule) and its Xcode project |
+| `MoonArcUITests/` | XCUITest target |
+
+The iOS/tvOS bundle identifier is `org.moonarc.moonarc` (it used to be Moonlight's own identifier, so MoonArc no longer replaces an installed Moonlight). iOS and tvOS treat the new identifier as a new app: a build installed under the old identifier keeps its data, and PCs must be paired again in the new one. Internal storage names inherited from Moonlight (keychain service, Core Data store file names) are unchanged.
+
 ## Requirements
 
 - macOS with Xcode 16 or newer (validated with Xcode 27.2).
-- iOS/iPadOS 17.0+, tvOS 17.0+ (deployment targets in `Moonlight.xcodeproj`); macOS 15.0+ Apple Silicon for MoonArcMac.
+- iOS/iPadOS 17.0+, tvOS 17.0+ (deployment targets in `MoonArc.xcodeproj`); macOS 15.0+ Apple Silicon for MoonArcMac.
 - A Sunshine or Apollo host on the network.
 - For device builds: an Apple Developer team in Xcode (free provisioning works; change the bundle identifier to something unique to you).
 
@@ -154,19 +168,19 @@ A standalone SwiftUI + AppKit app in `MoonArcMac.xcodeproj` (bundle `org.moonarc
 
 ### iOS / iPadOS and Apple TV
 
-Open `Moonlight.xcodeproj` in Xcode:
-- scheme **Moonlight** for iPhone/iPad,
-- scheme **Moonlight TV** for Apple TV.
+Open `MoonArc.xcodeproj` in Xcode:
+- scheme **MoonArc** for iPhone/iPad,
+- scheme **MoonArc TV** for Apple TV.
 
 For a real device, open *Signing & Capabilities*, select your team, and change the bundle identifier.
 
 Command-line simulator builds:
 ```bash
-xcodebuild -project Moonlight.xcodeproj -scheme Moonlight -configuration Debug \
+xcodebuild -project MoonArc.xcodeproj -scheme MoonArc -configuration Debug \
   -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
   -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
 
-xcodebuild -project Moonlight.xcodeproj -scheme "Moonlight TV" -configuration Debug \
+xcodebuild -project MoonArc.xcodeproj -scheme "MoonArc TV" -configuration Debug \
   -sdk appletvsimulator -destination "generic/platform=tvOS Simulator" \
   -derivedDataPath build-tv CODE_SIGNING_ALLOWED=NO build
 ```
@@ -184,10 +198,10 @@ Run `build-mac/Build/Products/Debug/MoonArc.app` (or use `--demo --open-demo-str
 
 ## Self-tests
 
-The repository ships in-app test harnesses triggered by `SHADOW_SELFTEST=<mode>` plus simulator screenshot captures:
+The repository ships in-app test harnesses triggered by `MOONARC_SELFTEST=<mode>` plus simulator screenshot captures:
 
 - **iOS/iPadOS**: 51 harness modes and 73 canonical snapshots covering navigation, settings dashboard, appearance/typography, streaming simulation, Apollo integrations, `.art` links, pairing, external display, server commands, host customization, haptics, keyboard accessory bar, adaptive bitrate, accessibility and more. Run `./scripts/run_selftests.sh` against a Mac build host (see header for `MAC_HOST` and `UDID` overrides).
-- **Apple TV**: `SHADOW_SELFTEST=tv` (138 checks) and 1080p captures in `docs/tv/`. Run `./scripts/run_tv_selftests.sh` (requires the tvOS simulator runtime: `xcodebuild -downloadPlatform tvOS`).
+- **Apple TV**: `MOONARC_SELFTEST=tv` (138 checks) and 1080p captures in `docs/tv/`. Run `./scripts/run_tv_selftests.sh` (requires the tvOS simulator runtime: `xcodebuild -downloadPlatform tvOS`).
 - **macOS**: `MoonArc --selftest` (62 checks: contrast, typography, `art://`, `.art`/launch, `otpauth`, XML parsers, launch URL, crypto, persistence, AVCC, keymap, WoL, demo, EN/FR parity). `MoonArc --audit <dir>` renders additional screen captures for visual QA.
 
 ## Contributing

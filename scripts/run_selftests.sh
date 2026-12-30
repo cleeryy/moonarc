@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# MoonArc — A15.1 full SHADOW_SELFTEST runner.
+# MoonArc — A15.1 full MOONARC_SELFTEST runner.
 #
 # Runs every selftest harness on the build-mac simulator over SSH, collects the
 # <mode>_results.txt files (plus snapshots_manifest.txt), fails on any FAIL or
@@ -14,7 +14,7 @@
 # Environment overrides (local side):
 #   MAC_HOST            SSH host of the Mac (default: build-mac)
 #   UDID                Simulator UDID (default: first available iPhone simulator on the Mac)
-#   BUNDLE_ID           App bundle id (default: com.moonlight-stream.Moonlight)
+#   BUNDLE_ID           App bundle id (default: org.moonarc.moonarc)
 #   REMOTE_REPO         Repo path on the Mac (default remote: $HOME/moonarc)
 #   REMOTE_DERIVED_DATA DerivedData path on the Mac (default remote: $HOME/moonarc-build)
 #   SKIP_BUILD          Set to 1 to reuse the already installed app
@@ -26,7 +26,7 @@ set -euo pipefail
 
 MAC_HOST="${MAC_HOST:-build-mac}"
 UDID="${UDID:-}"
-BUNDLE_ID="${BUNDLE_ID:-com.moonlight-stream.Moonlight}"
+BUNDLE_ID="${BUNDLE_ID:-org.moonarc.moonarc}"
 REMOTE_REPO="${REMOTE_REPO:-}"
 REMOTE_DERIVED_DATA="${REMOTE_DERIVED_DATA:-}"
 SKIP_BUILD="${SKIP_BUILD:-0}"
@@ -69,19 +69,19 @@ set -u
 if [ -z "$UDID" ]; then
     UDID="$(xcrun simctl list devices available | grep -E '^[[:space:]]+iPhone' | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' | head -1 || true)"
 fi
-: "${BUNDLE_ID:=com.moonlight-stream.Moonlight}"
+: "${BUNDLE_ID:=org.moonarc.moonarc}"
 : "${SKIP_BUILD:=0}"
 REPO_DIR="${REPO_DIR:-$HOME/moonarc}"
 DERIVED_DATA="${DERIVED_DATA:-$HOME/moonarc-build}"
-APP_PATH="$DERIVED_DATA/Build/Products/Debug-iphonesimulator/Moonlight.app"
+APP_PATH="$DERIVED_DATA/Build/Products/Debug-iphonesimulator/MoonArc.app"
 
 log() { printf '[run_selftests] %s\n' "$*" >&2; }
 
 if [ "$SKIP_BUILD" != "1" ]; then
-    log "building Moonlight (Debug, iphonesimulator) in $REPO_DIR"
+    log "building MoonArc (Debug, iphonesimulator) in $REPO_DIR"
     cd "$REPO_DIR" || exit 1
     BUILD_LOG="${TMPDIR:-/tmp}/moonarc-build.$$.log"
-    xcodebuild -project Moonlight.xcodeproj -scheme Moonlight -configuration Debug \
+    xcodebuild -project MoonArc.xcodeproj -scheme MoonArc -configuration Debug \
         -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
         -derivedDataPath "$DERIVED_DATA" build >"$BUILD_LOG" 2>&1
     BUILD_STATUS=$?
@@ -175,14 +175,14 @@ run_mode() {
     log "running $mode (timeout ${timeout}s)"
     xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
     if [ "$mode" = "settings" ]; then
-        env SIMCTL_CHILD_SHADOW_PREVIEW_SETTINGS=1 SIMCTL_CHILD_SHADOW_SELFTEST="$mode" \
+        env SIMCTL_CHILD_MOONARC_PREVIEW_SETTINGS=1 SIMCTL_CHILD_MOONARC_SELFTEST="$mode" \
             xcrun simctl launch "$UDID" "$BUNDLE_ID" >&2
     elif [ "$mode" = "appearance" ]; then
         # A37: neutral Apple palette + system blue accent; no preview flag needed.
-        env SIMCTL_CHILD_SHADOW_SELFTEST="$mode" \
+        env SIMCTL_CHILD_MOONARC_SELFTEST="$mode" \
             xcrun simctl launch "$UDID" "$BUNDLE_ID" >&2
     else
-        env SIMCTL_CHILD_SHADOW_SELFTEST="$mode" \
+        env SIMCTL_CHILD_MOONARC_SELFTEST="$mode" \
             xcrun simctl launch "$UDID" "$BUNDLE_ID" >&2
     fi
     waited=0
@@ -293,7 +293,7 @@ if [ -n "$IPAD_UDID" ]; then
                 mkdir -p "$IPAD_CONTAINER/Documents/selftest"
                 rm -f "$IPAD_CONTAINER/Documents/selftest/ipad_results.txt" \
                       "$IPAD_CONTAINER/Documents/selftest/150_ipad_sidebar.png"
-                env SIMCTL_CHILD_SHADOW_SELFTEST=ipad xcrun simctl launch "$IPAD_UDID" "$BUNDLE_ID" >&2 || true
+                env SIMCTL_CHILD_MOONARC_SELFTEST=ipad xcrun simctl launch "$IPAD_UDID" "$BUNDLE_ID" >&2 || true
                 iwaited=0
                 while [ "$iwaited" -lt 30 ]; do
                     if [ -f "$IPAD_CONTAINER/Documents/selftest/ipad_results.txt" ] && \

@@ -369,6 +369,15 @@ final class StreamInputView: NSView {
         warpToCenterIfNeeded()
     }
 
+    // Motion while the right or middle button is held arrives through these events.
+    override func rightMouseDragged(with event: NSEvent) {
+        mouseDragged(with: event)
+    }
+
+    override func otherMouseDragged(with event: NSEvent) {
+        mouseDragged(with: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         if !mouseCaptured {

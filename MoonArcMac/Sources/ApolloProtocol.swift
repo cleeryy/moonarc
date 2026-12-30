@@ -881,7 +881,9 @@ private final class AppListXMLParser: NSObject, XMLParserDelegate {
 // MARK: - Host info application
 
 extension Host {
-    mutating func apply(serverInfo info: ServerInfo, latencyMs: Int? = nil, now: Date = Date()) {
+    /// `overHTTPS` tells whether the response came from the authenticated HTTPS endpoint. Hosts
+    /// always report `PairStatus=0` over plain HTTP, so an HTTP answer never un-pairs a host.
+    mutating func apply(serverInfo info: ServerInfo, latencyMs: Int? = nil, overHTTPS: Bool = true, now: Date = Date()) {
         if let hostname = info.hostname?.nonEmptyTrimmed {
             serverHostname = hostname
             name = hostname
@@ -902,7 +904,13 @@ extension Host {
         serverAppVersion = info.appVersion
         gfeVersion = info.gfeVersion
         if let pair = info.pairStatus {
-            pairState = pair == 1 ? .paired : .unpaired
+            if pair == 1 {
+                pairState = .paired
+            } else if overHTTPS || pairState != .paired {
+                pairState = .unpaired
+            }
+        } else if !overHTTPS && pairState == .paired {
+            // Keep the pairing learned over HTTPS.
         } else {
             pairState = .unknown
         }

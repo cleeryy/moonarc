@@ -100,7 +100,7 @@ enum DemoData {
             app("12", "It Takes Two", uuid: "9C2A7E4B-5D6F-4A8B-9C0D-ABCDEF012346", idx: 1, playedDaysAgo: 6),
             app("13", "Stardew Valley", uuid: "9C2A7E4B-5D6F-4A8B-9C0D-ABCDEF012347", idx: 2),
             app("14", "Steam", uuid: "9C2A7E4B-5D6F-4A8B-9C0D-ABCDEF012348", idx: 3),
-            app("15", "Moonlight Demo", uuid: "9C2A7E4B-5D6F-4A8B-9C0D-ABCDEF012349", idx: 4),
+            app("15", "MoonArc Demo", uuid: "9C2A7E4B-5D6F-4A8B-9C0D-ABCDEF012349", idx: 4),
         ]
         host.appsLoaded = true
         return host

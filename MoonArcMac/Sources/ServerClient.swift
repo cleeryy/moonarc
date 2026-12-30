@@ -209,7 +209,7 @@ enum ServerClient {
     /// HTTPS first for paired hosts (Apollo permissions/virtual display are HTTPS-only),
     /// then plain HTTP.
     static func probe(host: Host, timeout: TimeInterval = 4) async -> ServerProbeResult? {
-        if host.pairState == .paired, CredentialStore.shared.serverCertPEM(for: host.id) != nil {
+        if CredentialStore.shared.serverCertPEM(for: host.id) != nil {
             if let (info, latency) = try? await fetchServerInfo(host: host, useHTTPS: true, timeout: timeout) {
                 return ServerProbeResult(info: info, usedHTTPS: true, latencyMs: latency)
             }

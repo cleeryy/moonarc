@@ -336,7 +336,7 @@ final class AppModel: ObservableObject {
         if let probe = await ServerClient.probe(host: snapshot) {
             let info = probe.info
             updateHost(id) { h in
-                h.apply(serverInfo: info, latencyMs: probe.latencyMs)
+                h.apply(serverInfo: info, latencyMs: probe.latencyMs, overHTTPS: probe.usedHTTPS)
             }
             guard let updated = host(id), updated.canListApps else { return }
             if let list = try? await ServerClient.fetchAppList(host: updated) {
@@ -552,12 +552,12 @@ final class AppModel: ObservableObject {
             guard let hostID = result.id else { return AddHostResult(hostID: nil, errorKey: "add.invalidAddress") }
             await refreshHost(hostID)
             if let otp = link.otp, !otp.isEmpty {
-                beginPairing(hostID: hostID, pin: otp, passphrase: link.passphrase, presetName: link.name)
+                beginPairing(hostID: hostID, pin: otp, passphrase: link.passphrase, presetName: link.name, fingerprint: link.fingerprint)
                 return AddHostResult(hostID: hostID, startedPairing: true, duplicate: result.duplicate)
             }
             // No OTP in link: still needs a normal PIN pairing unless already paired with us.
             if let host = host(hostID), host.pairState != .paired || !host.hasStoredCert {
-                beginPairing(hostID: hostID, presetName: link.name)
+                beginPairing(hostID: hostID, presetName: link.name, fingerprint: link.fingerprint)
                 return AddHostResult(hostID: hostID, startedPairing: true, duplicate: result.duplicate)
             }
             return AddHostResult(hostID: hostID, duplicate: result.duplicate)
@@ -585,7 +585,7 @@ final class AppModel: ObservableObject {
         return AddHostResult(hostID: hostID, duplicate: result.duplicate)
     }
 
-    func beginPairing(hostID: UUID, pin: String? = nil, passphrase: String? = nil, presetName: String? = nil) {
+    func beginPairing(hostID: UUID, pin: String? = nil, passphrase: String? = nil, presetName: String? = nil, fingerprint: String? = nil) {
         guard let host = host(hostID) else { return }
         let chosenPin = pin?.nonEmptyTrimmed ?? PairingService.generatePIN()
         let flow = PairingFlow(hostID: hostID, hostName: presetName ?? host.displayName, pin: chosenPin, passphrase: passphrase)
@@ -597,7 +597,7 @@ final class AppModel: ObservableObject {
         }
         pairingTask?.cancel()
         pairingTask = Task { [weak self] in
-            await self?.runRealPairing(flowID: flow.id, hostID: hostID, pin: chosenPin, passphrase: passphrase)
+            await self?.runRealPairing(flowID: flow.id, hostID: hostID, pin: chosenPin, passphrase: passphrase, fingerprint: fingerprint)
         }
     }
 
@@ -660,12 +660,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func runRealPairing(flowID: UUID, hostID: UUID, pin: String, passphrase: String?) async {
+    private func runRealPairing(flowID: UUID, hostID: UUID, pin: String, passphrase: String?, fingerprint: String? = nil) async {
         guard var snapshot = host(hostID) else { return }
         // Make sure we know the app version / HTTPS port before pairing.
         if (snapshot.serverAppVersion ?? "").isEmpty {
             if let probe = await ServerClient.probe(host: snapshot, timeout: 4) {
-                updateHost(hostID) { h in h.apply(serverInfo: probe.info, latencyMs: probe.latencyMs) }
+                updateHost(hostID) { h in h.apply(serverInfo: probe.info, latencyMs: probe.latencyMs, overHTTPS: probe.usedHTTPS) }
                 snapshot = host(hostID) ?? snapshot
             }
         }
@@ -678,6 +678,7 @@ final class AppModel: ObservableObject {
                                      appVersion: snapshot.serverAppVersion ?? "",
                                      serverState: snapshot.serverState,
                                      expectedServerID: registered ? snapshot.serverID : nil,
+                                     expectedFingerprint: fingerprint,
                                      deviceName: "MoonArc Mac")
         let result = await service.run { [weak self] phase in
             Task { @MainActor in
@@ -778,7 +779,7 @@ final class AppModel: ObservableObject {
         if host.isDemo {
             let pb = NSPasteboard.general
             pb.clearContents()
-            pb.setString("Hello from \(host.displayName) 🎀", forType: .string)
+            pb.setString("Hello from \(host.displayName)", forType: .string)
             showToastKey("toast.clipboardFetched", symbol: "doc.on.clipboard.fill")
             return true
         }

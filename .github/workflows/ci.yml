@@ -21,12 +21,12 @@ jobs:
         run: python3 setup-deps.py
       - name: Build Debug
         run: |
-          xcodebuild -project Moonlight.xcodeproj -scheme Moonlight -configuration Debug \
+          xcodebuild -project MoonArc.xcodeproj -scheme MoonArc -configuration Debug \
             -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - name: Build Release
         run: |
-          xcodebuild -project Moonlight.xcodeproj -scheme Moonlight -configuration Release \
+          xcodebuild -project MoonArc.xcodeproj -scheme MoonArc -configuration Release \
             -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
 
@@ -41,14 +41,14 @@ jobs:
         run: xcodebuild -version
       - name: Download prebuilt dependencies
         run: python3 setup-deps.py
-      - name: Build Moonlight TV Debug
+      - name: Build MoonArc TV Debug
         run: |
-          xcodebuild -project Moonlight.xcodeproj -scheme "Moonlight TV" -configuration Debug \
+          xcodebuild -project MoonArc.xcodeproj -scheme "MoonArc TV" -configuration Debug \
             -sdk appletvos -destination "generic/platform=tvOS" \
             -derivedDataPath build-tv CODE_SIGNING_ALLOWED=NO build
-      - name: Build Moonlight TV Release
+      - name: Build MoonArc TV Release
         run: |
-          xcodebuild -project Moonlight.xcodeproj -scheme "Moonlight TV" -configuration Release \
+          xcodebuild -project MoonArc.xcodeproj -scheme "MoonArc TV" -configuration Release \
             -sdk appletvos -destination "generic/platform=tvOS" \
             -derivedDataPath build-tv CODE_SIGNING_ALLOWED=NO build
 
