@@ -29,6 +29,7 @@
 
 @interface MoonArcAppGridSectionHeaderView : UICollectionReusableView
 @property (nonatomic, strong) UILabel* titleLabel;
+- (void)applyThemeAppearance;
 @end
 
 @interface MoonArcAppListCell : UICollectionViewCell
