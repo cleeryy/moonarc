@@ -2,8 +2,9 @@
 //  HostCard.swift
 //  MoonArc for macOS
 //
-//  PC cards for the library grid: a standard card and the compact
-//  "Clean Cards" variant, plus their context menu.
+//  PC cards for the library grid: avatar in its arc ring, name, one status
+//  line and one "last played / next step" line. Also the compact "Clean
+//  Cards" variant and the context menu.
 //
 
 import SwiftUI
@@ -36,29 +37,24 @@ struct HostCardView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.moonTheme) private var theme
     @Environment(\.moonIsSnapshot) private var snapshot
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
+    private var lifted: Bool { hovering && !snapshot }
+
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: clean ? 14 : 16, style: .continuous)
         Button(action: onOpen) {
             Group {
                 if clean { cleanContent } else { richContent }
             }
             .padding(clean ? 12 : 16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(theme.cardBackground)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(hovering && !snapshot ? theme.fill.opacity(0.5) : Color.clear)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(hovering ? theme.accent.opacity(0.55) : theme.cardBorder, lineWidth: 1)
-            )
-            .shadow(color: theme.cardShadow, radius: hovering && !snapshot ? 8 : 4, x: 0, y: hovering && !snapshot ? 3 : 1.5)
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(shape.fill(theme.cardBackground))
+            .overlay(shape.strokeBorder(lifted ? theme.label.opacity(0.26) : theme.cardBorder, lineWidth: 1))
+            .shadow(color: theme.cardShadow, radius: lifted ? 12 : 4, x: 0, y: lifted ? 5 : 1.5)
+            .scaleEffect(lifted && !reduceMotion ? 1.012 : 1)
+            .contentShape(shape)
         }
         .buttonStyle(PressScaleButtonStyle(scale: 0.99))
         .onHover { value in
@@ -72,97 +68,95 @@ struct HostCardView: View {
 
     private var strings: Strings { model.strings }
 
+    // MARK: Status line
+
+    private var statusWord: String {
+        strings.t(host.online ? "hosts.online" : "hosts.offline")
+    }
+
+    private var statusColor: Color {
+        host.online ? theme.success : theme.secondaryLabel
+    }
+
+    /// One status word in its colour, then the latency as a plain number.
+    private var statusLine: some View {
+        HStack(spacing: 6) {
+            Text(statusWord)
+                .font(.system(size: 12, weight: .medium, design: theme.typography.design))
+                .foregroundStyle(statusColor)
+            if host.online, let latency = host.latencyMs {
+                Text(verbatim: "\(latency) ms")
+                    .font(.system(size: 12, weight: .regular, design: theme.typography.design))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.secondaryLabel)
+            }
+        }
+        .lineLimit(1)
+    }
+
+    private var streamingPill: some View {
+        Pill(text: strings.t("hosts.streaming"), systemImage: "play.fill", tint: theme.accentFill, filled: true)
+    }
+
     // MARK: Rich card
 
     private var richContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                HostAvatarView(host: host, size: 40)
-                    .overlay(alignment: .bottomTrailing) {
-                        Circle()
-                            .fill(host.online ? theme.success : theme.tertiaryLabel)
-                            .frame(width: 10, height: 10)
-                            .overlay(Circle().strokeBorder(theme.cardBackground, lineWidth: 2))
-                            .offset(x: 3, y: 3)
-                    }
-                VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
+                RingedHostAvatar(host: host, size: 52)
+                VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(host.displayName)
-                            .font(.system(size: 15, weight: .semibold, design: theme.typography.design))
+                            .font(.system(size: 16, weight: .semibold, design: theme.typography.design))
                             .foregroundStyle(theme.label)
                             .lineLimit(1)
                         if host.isDefault {
-                            HStack(spacing: 3) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(theme.accent)
-                                Text(strings.t("hosts.defaultBadge"))
-                                    .font(.system(size: 11, weight: .medium, design: theme.typography.design))
-                                    .foregroundStyle(theme.secondaryLabel)
-                            }
-                            .fixedSize()
-                            .accessibilityLabel(Text(strings.t("hosts.defaultBadge")))
+                            Text(strings.t("hosts.defaultBadge"))
+                                .font(.system(size: 11, weight: .medium, design: theme.typography.design))
+                                .foregroundStyle(theme.secondaryLabel)
+                                .fixedSize()
+                                .accessibilityLabel(Text(strings.t("hosts.defaultBadge")))
                         }
                     }
-                    Text(verbatim: "\(host.address):\(host.port)")
-                        .font(.system(size: 11.5, weight: .regular, design: theme.typography.design))
-                        .monospacedDigit()
-                        .foregroundStyle(theme.secondaryLabel)
-                        .lineLimit(1)
+                    statusLine
                 }
                 Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 6) {
-                    FavoriteButton(isOn: host.favorite, size: 13) {
-                        model.toggleFavorite(host.id)
-                    }
-                    .accessibilityLabel(Text(strings.t(host.favorite ? "hosts.removeFavorite" : "hosts.addFavorite")))
-                    statusPill
+                if host.online && host.isBusy {
+                    streamingPill
                 }
+                FavoriteButton(isOn: host.favorite, size: 13) {
+                    model.toggleFavorite(host.id)
+                }
+                .accessibilityLabel(Text(strings.t(host.favorite ? "hosts.removeFavorite" : "hosts.addFavorite")))
             }
 
-            HStack(spacing: 8) {
-                Image(systemName: middleSymbol)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(host.isBusy ? theme.accent : theme.secondaryLabel)
-                    .frame(width: 16)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(middleTitle)
-                        .font(.system(size: 12.5, weight: .medium, design: theme.typography.design))
-                        .foregroundStyle(theme.label)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(middleTitle)
+                    .font(.system(size: 13, weight: .medium, design: theme.typography.design))
+                    .foregroundStyle(nextStepIsQuiet ? theme.secondaryLabel : theme.label)
+                    .lineLimit(1)
+                if !middleSubtitle.isEmpty {
+                    Text(middleSubtitle)
+                        .font(.system(size: 12, weight: .regular, design: theme.typography.design))
+                        .foregroundStyle(theme.secondaryLabel)
                         .lineLimit(1)
-                    if !middleSubtitle.isEmpty {
-                        Text(middleSubtitle)
-                            .font(.system(size: 11.5, weight: .regular, design: theme.typography.design))
-                            .foregroundStyle(theme.secondaryLabel)
-                            .lineLimit(1)
-                    }
+                        .layoutPriority(1)
                 }
                 Spacer(minLength: 0)
-                if host.online, let latency = host.latencyMs {
-                    HStack(spacing: 4) {
-                        Image(systemName: "wifi")
-                            .font(.system(size: 9.5, weight: .medium))
-                        Text(verbatim: "\(latency) ms")
-                            .font(.system(size: 11, weight: .regular, design: .monospaced))
-                    }
-                    .foregroundStyle(theme.secondaryLabel)
-                }
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 12) {
                 Text(appCountText)
                 if host.permissionKnown || host.virtualDisplayCapable {
-                    Text("·")
                     Text(strings.t("hosts.status.apollo"))
                 }
                 if host.virtualDisplayCapable {
-                    Text("·")
                     Text(strings.t("apps.virtualDisplay"))
                 }
                 Spacer(minLength: 0)
                 if host.pinned {
                     Image(systemName: "pin.fill")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(theme.tertiaryLabel)
                 }
             }
@@ -172,35 +166,22 @@ struct HostCardView: View {
         }
     }
 
-    @ViewBuilder private var statusPill: some View {
-        if !host.online {
-            Pill(text: strings.t("hosts.offline"), systemImage: "moon.zzz.fill", tint: theme.tertiaryLabel)
-        } else if host.isBusy {
-            Pill(text: strings.t("hosts.streaming"), systemImage: "play.fill", tint: theme.accentFill, filled: true)
-        } else {
-            Pill(text: strings.t("hosts.online"), systemImage: "circle.fill", tint: theme.success)
-        }
+    /// True when the second line is a hint rather than a title the user played.
+    private var nextStepIsQuiet: Bool {
+        if host.isBusy { return false }
+        return host.lastPlayedApp == nil
     }
 
-    private var middleSymbol: String {
-        if host.isBusy { return "play.fill" }
-        if !host.online { return "moon.zzz.fill" }
-        if host.lastPlayedApp != nil { return "gamecontroller" }
-        return host.pairState == .unpaired ? "lock.open" : "checkmark.circle"
-    }
-
+    /// What was last played, or what to do next.
     private var middleTitle: String {
         if host.isBusy {
             return host.runningApp?.name ?? strings.t("hosts.streaming")
         }
+        if let last = host.lastPlayedApp { return last.name }
         if !host.online {
-            if let last = host.lastPlayedApp { return strings.f("hosts.lastPlayed", last.name) }
-            return strings.t("hosts.offline")
+            return host.serverMac != nil ? strings.t("hosts.wake") : strings.t("hosts.noRecent")
         }
-        if host.pairState == .unpaired { return strings.t("hosts.unpaired") }
-        if let last = host.lastPlayedApp {
-            return strings.f("hosts.lastPlayed", last.name)
-        }
+        if host.pairState == .unpaired { return strings.t("hosts.pairPrompt") }
         return strings.t("hosts.noRecent")
     }
 
@@ -208,15 +189,10 @@ struct HostCardView: View {
         if host.isBusy {
             return strings.f("hosts.sessionStarted", MoonFormat.relative(host.lastConnected, strings: strings))
         }
-        if !host.online {
-            if let last = host.lastPlayedApp { return MoonFormat.relative(last.lastPlayed, strings: strings) }
-            return host.serverMac != nil ? strings.t("hosts.wake") : ""
-        }
-        if host.pairState == .unpaired { return strings.t("hosts.notPairedHint") }
         if let last = host.lastPlayedApp {
             return MoonFormat.relative(last.lastPlayed, strings: strings)
         }
-        return strings.t("hosts.ready")
+        return ""
     }
 
     private var appCountText: String {
@@ -225,39 +201,37 @@ struct HostCardView: View {
     }
 
     private var accessibilitySummary: String {
-        "\(host.displayName), \(host.online ? strings.t("hosts.online") : strings.t("hosts.offline")), \(host.isBusy ? strings.t("hosts.streaming") : middleTitle)"
+        let latency = host.online ? (host.latencyMs.map { ", \($0) ms" } ?? "") : ""
+        return "\(host.displayName), \(statusWord)\(latency), \(host.isBusy ? strings.t("hosts.streaming") : middleTitle)"
     }
 
     // MARK: Clean card
 
     private var cleanContent: some View {
-        HStack(spacing: 10) {
-            HostAvatarView(host: host, size: 34)
-            VStack(alignment: .leading, spacing: 1) {
+        HStack(spacing: 11) {
+            RingedHostAvatar(host: host, size: 42)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(host.displayName)
                     .font(.system(size: 14, weight: .semibold, design: theme.typography.design))
                     .foregroundStyle(theme.label)
                     .lineLimit(1)
-                Text(cleanSubtitle)
-                    .font(.system(size: 11.5, weight: .regular, design: theme.typography.design))
-                    .foregroundStyle(theme.secondaryLabel)
-                    .lineLimit(1)
+                if host.online && host.isBusy, let running = host.runningApp {
+                    Text(running.name)
+                        .font(.system(size: 12, weight: .regular, design: theme.typography.design))
+                        .foregroundStyle(theme.secondaryLabel)
+                        .lineLimit(1)
+                } else {
+                    statusLine
+                }
             }
             Spacer(minLength: 4)
             if host.online && host.isBusy {
-                Pill(text: strings.t("hosts.streaming"), systemImage: "play.fill", tint: theme.accentFill, filled: true)
+                streamingPill
             }
             Image(systemName: "chevron.right")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(theme.tertiaryLabel)
         }
-    }
-
-    private var cleanSubtitle: String {
-        if !host.online { return strings.t("hosts.offline") }
-        if host.isBusy, let running = host.runningApp { return running.name }
-        if let latency = host.latencyMs { return "\(strings.t("hosts.online")) · \(latency) ms" }
-        return strings.t("hosts.online")
     }
 }
 

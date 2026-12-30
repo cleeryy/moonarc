@@ -2,7 +2,7 @@
 //  HostAppsView.swift
 //  MoonArc for macOS
 //
-//  PC detail: header with status/capability badges, app grid, hidden apps and
+//  PC detail: header with one status line, poster grid, hidden apps and
 //  the PC info sheet with Apollo permissions, server commands and clipboard.
 //
 
@@ -65,22 +65,24 @@ struct HostAppsView: View {
     @State private var showHidden = false
 
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: 132, maximum: 168), spacing: 18, alignment: .top)]
+        [GridItem(.adaptive(minimum: 128, maximum: 164), spacing: 18, alignment: .top)]
     }
 
     var body: some View {
         let apps = model.filteredApps(for: host)
         let hidden = host.apps.filter { $0.hidden }
         MoonScroll {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 18) {
                 header
-                chips
+                if needsPairing && !(apps.isEmpty && showsPairEmptyState) {
+                    pairBanner
+                }
                 if host.appListPermissionDenied {
                     permissionDeniedBanner
                 } else if apps.isEmpty {
                     appsEmptyState
                 } else {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 22) {
                         ForEach(Array(apps.enumerated()), id: \.element.id) { index, app in
                             AppTileView(host: host, app: app, index: index, onLaunch: { launch(app) }, onDemo: { demo(app) })
                         }
@@ -101,35 +103,41 @@ struct HostAppsView: View {
 
     // MARK: Header
 
+    private var needsPairing: Bool {
+        host.pairState != .paired || !host.hasStoredCert
+    }
+
+    /// True when the empty state below already offers the Pair action.
+    private var showsPairEmptyState: Bool {
+        !host.appListPermissionDenied && host.online && host.pairState != .paired && !host.hasStoredCert && !host.appsLoaded
+    }
+
     private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                MoonButton(title: model.strings.t("apps.back"), systemImage: "chevron.left", kind: .soft, compact: true) {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 6) {
+                MoonButton(title: model.strings.t("apps.back"), systemImage: "chevron.left", kind: .ghost, compact: true) {
                     goBack()
                 }
                 Spacer()
-                MoonButton(title: model.strings.t("apps.demo"), systemImage: "play.rectangle", kind: .soft, compact: true) {
+                MoonButton(title: model.strings.t("apps.demo"), systemImage: "play.rectangle", kind: .ghost, compact: true) {
                     demo(nil)
                 }
                 MoonButton(title: model.strings.t("apps.hostInfo"), systemImage: "info.circle", kind: .soft, compact: true) {
                     model.activeSheet = .hostInfo(host.id)
                 }
-                MoonButton(title: model.strings.t("apps.refresh"), systemImage: "arrow.clockwise", kind: .soft, compact: true) {
+                MoonIconButton(systemName: "arrow.clockwise", hint: model.strings.t("apps.refresh")) {
                     Task { await model.refreshHost(host.id) }
                 }
             }
 
-            HStack(alignment: .center, spacing: 12) {
-                HostAvatarView(host: host, size: 48)
-                VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .center, spacing: 16) {
+                RingedHostAvatar(host: host, size: 68)
+                VStack(alignment: .leading, spacing: 5) {
                     Text(host.displayName)
-                        .font(.system(size: 26, weight: .bold, design: theme.typography.design))
+                        .font(.system(size: 30, weight: .heavy, design: theme.typography.design))
                         .foregroundStyle(theme.label)
                         .lineLimit(1)
-                    Text(verbatim: host.address + ":" + String(host.port) + (host.serverAppVersion.map { " · " + $0 } ?? ""))
-                        .font(.system(size: 12, weight: .regular, design: theme.typography.design))
-                        .foregroundStyle(theme.secondaryLabel)
-                        .lineLimit(1)
+                    statusLine
                 }
                 Spacer(minLength: 8)
                 if host.isBusy, let running = host.runningApp {
@@ -141,62 +149,75 @@ struct HostAppsView: View {
         }
     }
 
-    // MARK: Capability badges
+    // MARK: Status line
 
-    @ViewBuilder
-    private var chips: some View {
-        let perms = host.permissions
-        FlowLayout(spacing: 6) {
-            if host.online {
-                Pill(text: host.latencyMs.map { "\(model.strings.t("hosts.online")) · \($0) ms" } ?? model.strings.t("hosts.online"),
-                     systemImage: "wifi", tint: theme.success)
-            } else {
-                Pill(text: model.strings.t("hosts.offline"), systemImage: "moon.zzz.fill", tint: theme.tertiaryLabel)
-            }
-            if host.pairState == .paired && host.hasStoredCert {
-                Pill(text: model.strings.t("hosts.paired"), systemImage: "checkmark.seal.fill", tint: theme.accent)
-            } else {
-                Pill(text: model.strings.t("hosts.unpaired"), systemImage: "lock.open.fill", tint: theme.warning)
-            }
-            if host.isBusy {
-                Pill(text: model.strings.t("hosts.streaming"), systemImage: "play.fill", tint: theme.accentFill, filled: true)
-            }
-            if let perms = perms {
-                permissionBadge("apps.perm.launch", perms.contains(.launch))
-                permissionBadge("apps.perm.list", perms.contains(.list))
-                permissionBadge("apps.perm.clipboard", perms.contains(.clipboardRead) || perms.contains(.clipboardSet))
-                permissionBadge("apps.perm.commands", perms.contains(.serverCommand))
-            } else if host.pairState == .paired {
-                Pill(text: model.strings.t("apps.perm.unknown"), systemImage: "questionmark.circle", tint: theme.secondaryLabel)
-            }
-            if host.virtualDisplayCapable {
-                Pill(text: model.strings.t("apps.virtualDisplay") + (host.virtualDisplayReady ? "" : " · \(model.strings.t("apps.virtualDisplay.capable"))"),
-                     systemImage: "rectangle.on.rectangle", tint: host.virtualDisplayReady ? theme.accent : theme.warning)
-            }
-        }
-        if host.pairState != .paired || !host.hasStoredCert {
-            HStack(spacing: 10) {
-                Image(systemName: "lock.open.fill")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(theme.warning)
-                Text(model.strings.t("apps.pairFirst"))
-                    .font(.system(size: 12.5, weight: .regular, design: theme.typography.design))
-                    .foregroundStyle(theme.label)
-                Spacer(minLength: 6)
-                MoonButton(title: model.strings.t("apps.pair"), systemImage: "link.badge.plus", kind: .primary, compact: true) {
-                    model.beginPairing(hostID: host.id)
+    /// One status word with the latency, then at most three quiet facts. The
+    /// full permission list lives in the PC details sheet.
+    private var statusLine: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 6) {
+                Text(model.strings.t(host.online ? "hosts.online" : "hosts.offline"))
+                    .font(.system(size: 13, weight: .medium, design: theme.typography.design))
+                    .foregroundStyle(host.online ? theme.success : theme.secondaryLabel)
+                if host.online, let latency = host.latencyMs {
+                    Text(verbatim: "\(latency) ms")
+                        .font(.system(size: 13, weight: .regular, design: theme.typography.design))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.secondaryLabel)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .surfaceCard(cornerRadius: 10)
+            .fixedSize()
+            if host.isBusy {
+                Pill(text: model.strings.t("hosts.streaming"), systemImage: "play.fill", tint: theme.accentFill, filled: true)
+                    .fixedSize()
+            }
+            ForEach(Array(quietFacts.enumerated()), id: \.offset) { _, fact in
+                HStack(spacing: 4) {
+                    Image(systemName: fact.symbol)
+                        .font(.system(size: 10.5, weight: .medium))
+                    Text(fact.text)
+                        .font(.system(size: 12.5, weight: .regular, design: theme.typography.design))
+                }
+                .foregroundStyle(fact.warn ? theme.warning : theme.secondaryLabel)
+            }
         }
+        .lineLimit(1)
     }
 
-    private func permissionBadge(_ key: String, _ granted: Bool) -> some View {
-        Pill(text: model.strings.t(key),
-             systemImage: granted ? "checkmark" : "xmark",
-             tint: granted ? theme.success : theme.tertiaryLabel)
+    private var quietFacts: [(symbol: String, text: String, warn: Bool)] {
+        var facts: [(symbol: String, text: String, warn: Bool)] = []
+        if needsPairing {
+            facts.append((symbol: "lock.open", text: model.strings.t("hosts.unpaired"), warn: true))
+        } else {
+            facts.append((symbol: "checkmark.seal", text: model.strings.t("hosts.paired"), warn: false))
+        }
+        if let version = host.serverAppVersion?.nonEmptyTrimmed {
+            facts.append((symbol: "server.rack", text: version, warn: false))
+        }
+        if host.virtualDisplayCapable {
+            let ready = host.virtualDisplayReady
+            let text = model.strings.t("apps.virtualDisplay") + (ready ? "" : " (\(model.strings.t("apps.virtualDisplay.capable")))")
+            facts.append((symbol: "rectangle.on.rectangle", text: text, warn: !ready))
+        }
+        return facts
+    }
+
+    private var pairBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "lock.open.fill")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(theme.warning)
+            Text(model.strings.t("apps.pairFirst"))
+                .font(.system(size: 12.5, weight: .regular, design: theme.typography.design))
+                .foregroundStyle(theme.label)
+            Spacer(minLength: 6)
+            MoonButton(title: model.strings.t("apps.pair"), systemImage: "link.badge.plus", kind: .primary, compact: true) {
+                model.beginPairing(hostID: host.id)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .surfaceCard(cornerRadius: 12)
     }
 
     private var permissionDeniedBanner: some View {
@@ -237,7 +258,7 @@ struct HostAppsView: View {
                     MoonButton(title: model.strings.t("apps.pair"), systemImage: "link.badge.plus", kind: .primary) {
                         model.beginPairing(hostID: host.id)
                     }
-                    MoonButton(title: model.strings.t("apps.demo"), systemImage: "play.rectangle", kind: .soft) {
+                    MoonButton(title: model.strings.t("apps.demo"), systemImage: "play.rectangle", kind: .ghost) {
                         demo(nil)
                     }
                 }
@@ -261,7 +282,7 @@ struct HostAppsView: View {
                     MoonButton(title: model.strings.t("apps.refresh"), systemImage: "arrow.clockwise", kind: .primary) {
                         Task { await model.refreshHost(host.id) }
                     }
-                    MoonButton(title: model.strings.t("apps.demo"), systemImage: "play.rectangle", kind: .soft) {
+                    MoonButton(title: model.strings.t("apps.demo"), systemImage: "play.rectangle", kind: .ghost) {
                         demo(nil)
                     }
                 }
@@ -287,7 +308,7 @@ struct HostAppsView: View {
             }
             .buttonStyle(.plain)
             if showHidden {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 22) {
                     ForEach(Array(hidden.enumerated()), id: \.element.id) { index, app in
                         AppTileView(host: host, app: app, index: index + 5, dimmed: true, onLaunch: { launch(app) }, onDemo: { demo(app) })
                     }
@@ -333,77 +354,85 @@ struct AppTileView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.moonTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.moonIsSnapshot) private var snapshot
     @State private var hovering = false
 
     private var isRunning: Bool { host.isRunning(app: app) && !dimmed }
 
+    private var lifted: Bool { hovering && !snapshot }
+    private var posterShape: RoundedRectangle { RoundedRectangle(cornerRadius: 12, style: .continuous) }
+
+    @ViewBuilder private var runningBadge: some View {
+        if isRunning {
+            HStack(spacing: 3) {
+                Image(systemName: "play.fill").font(.system(size: 8, weight: .bold))
+                Text(model.strings.t("apps.running"))
+                    .font(.system(size: 10, weight: .semibold, design: theme.typography.design))
+            }
+            .foregroundStyle(theme.onAccent)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3.5)
+            .background(Capsule().fill(theme.accentFill))
+            .padding(7)
+        }
+    }
+
+    /// HDR and favourite markers: white on a dark translucent backing so they
+    /// read on any cover colour.
+    private var markers: some View {
+        let backing = Color.black.opacity(0.45)
+        return HStack(spacing: 4) {
+            if app.kind == .normal && app.hdrSupported {
+                Text(verbatim: "HDR")
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 5)
+                    .frame(height: 18)
+                    .background(Capsule().fill(backing))
+            }
+            if app.pinned {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 18, height: 18)
+                    .background(Circle().fill(backing))
+            }
+        }
+        .padding(7)
+    }
+
+    @ViewBuilder private var playAffordance: some View {
+        if lifted && app.kind == .normal {
+            Image(systemName: "play.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.onAccent)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(theme.accentFill))
+                .padding(8)
+                .transition(.opacity)
+        }
+    }
+
+    /// Portrait 2:3 poster; the cover fills whatever width the grid gives.
+    private var poster: some View {
+        let shadowOpacity: Double = theme.isDark ? 0 : (lifted ? 0.22 : 0.08)
+        let scale: CGFloat = lifted && !reduceMotion ? 1.03 : 1
+        return Color.clear
+            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .overlay(AppArtworkView(app: app, index: index, cornerRadius: 12))
+            .overlay(alignment: .topLeading) { runningBadge }
+            .overlay(alignment: .topTrailing) { markers }
+            .overlay(alignment: .bottomTrailing) { playAffordance }
+            .overlay(posterShape.strokeBorder(Color.white.opacity(lifted ? 0.28 : 0), lineWidth: 1))
+            .scaleEffect(scale)
+            .shadow(color: Color.black.opacity(shadowOpacity), radius: lifted ? 14 : 5, x: 0, y: lifted ? 8 : 2)
+            .opacity(dimmed ? 0.55 : 1)
+    }
+
     var body: some View {
         Button(action: onLaunch) {
-            VStack(alignment: .leading, spacing: 7) {
-                ZStack {
-                    AppArtworkView(app: app, index: index, cornerRadius: 16)
-                        .frame(height: 100)
-                        .scaleEffect(hovering && !reduceMotion ? 1.02 : 1)
-                        .shadow(color: Color.black.opacity(hovering ? (theme.isDark ? 0.38 : 0.14) : (theme.isDark ? 0.0 : 0.05)),
-                                radius: hovering ? 10 : 4, x: 0, y: hovering ? 5 : 2)
-
-                    if isRunning {
-                        HStack {
-                            HStack(spacing: 3) {
-                                Image(systemName: "play.fill").font(.system(size: 8, weight: .bold))
-                                Text(model.strings.t("apps.running"))
-                                    .font(.system(size: 10, weight: .semibold, design: theme.typography.design))
-                            }
-                            .foregroundStyle(theme.onAccent)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3.5)
-                            .background(Capsule().fill(theme.accentFill))
-                            Spacer()
-                        }
-                        .padding(7)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                    }
-
-                    HStack(spacing: 4) {
-                        Spacer()
-                        if app.kind == .normal && app.hdrSupported {
-                            Text("HDR")
-                                .font(.system(size: 8.5, weight: .bold, design: .rounded))
-                                .tracking(0.4)
-                                .foregroundStyle(theme.secondaryLabel)
-                        }
-                        if app.pinned {
-                            Image(systemName: "star.fill")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(Color(hex: theme.isDark ? 0xFFB340 : 0xB86E00))
-                        }
-                    }
-                    .padding(7)
-                    .frame(maxHeight: .infinity, alignment: .top)
-
-                    HStack {
-                        Spacer()
-                        if app.kind == .remoteInput {
-                            tileBadge(text: model.strings.t("apps.remoteInput"), symbol: "keyboard.fill")
-                        } else if app.kind == .terminate {
-                            tileBadge(text: model.strings.t("apps.terminate"), symbol: "power")
-                        } else if hovering {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(theme.onAccent)
-                                .frame(width: 26, height: 26)
-                                .background(Circle().fill(theme.accentFill))
-                        }
-                    }
-                    .padding(7)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                }
-                .frame(height: 100)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(hovering ? theme.accent.opacity(0.55) : Color.clear, lineWidth: 1.5)
-                )
-                .opacity(dimmed ? 0.55 : 1)
+            VStack(alignment: .leading, spacing: 8) {
+                poster
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(app.name)
@@ -411,13 +440,13 @@ struct AppTileView: View {
                         .foregroundStyle(theme.label)
                         .lineLimit(1)
                     Text(subtitle)
-                        .font(.system(size: 11, weight: .regular, design: theme.typography.design))
+                        .font(.system(size: 11.5, weight: .regular, design: theme.typography.design))
                         .foregroundStyle(isRunning ? theme.accent : theme.secondaryLabel)
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 1)
+                .padding(.horizontal, 2)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(posterShape)
         }
         .buttonStyle(PressScaleButtonStyle(scale: 0.97))
         .onHover { value in
@@ -429,18 +458,6 @@ struct AppTileView: View {
         .accessibilityHint(Text(model.strings.t(isRunning ? "apps.resume" : "apps.launch")))
     }
 
-    private func tileBadge(text: String, symbol: String) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: symbol).font(.system(size: 8.5, weight: .semibold))
-            Text(text).font(.system(size: 9.5, weight: .semibold, design: theme.typography.design))
-        }
-        .foregroundStyle(theme.secondaryLabel)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(theme.cardBackground.opacity(0.92)))
-        .overlay(Capsule().strokeBorder(theme.cardBorder, lineWidth: 1))
-    }
-
     private var subtitle: String {
         if dimmed { return model.strings.t("apps.hide") }
         if isRunning { return model.strings.t("apps.running") }
@@ -449,7 +466,7 @@ struct AppTileView: View {
         if app.lastPlayed != nil {
             return MoonFormat.relative(app.lastPlayed, strings: model.strings)
         }
-        return app.hdrSupported ? "\(model.strings.t("apps.game")) · HDR" : model.strings.t("apps.game")
+        return model.strings.t("apps.game")
     }
 }
 
@@ -543,8 +560,8 @@ struct HostInfoSheet: View {
             theme.windowBackground.ignoresSafeArea()
             MoonScroll {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 11) {
-                        HostAvatarView(host: host, size: 42)
+                    HStack(spacing: 12) {
+                        RingedHostAvatar(host: host, size: 52)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(host.displayName)
                                 .font(.system(size: 17, weight: .semibold, design: theme.typography.design))
@@ -739,7 +756,7 @@ struct HostInfoSheet: View {
             HStack(spacing: 6) {
                 Image(systemName: systemImage)
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.secondaryLabel)
                 Text(title)
                     .font(.system(size: 13, weight: .semibold, design: theme.typography.design))
                     .foregroundStyle(theme.label)
