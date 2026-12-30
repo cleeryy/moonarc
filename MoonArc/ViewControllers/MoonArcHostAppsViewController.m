@@ -599,9 +599,8 @@ static BOOL haIsPreviewOrSelftestEnvironment(void) {
 
 - (UIColor*)statusColorForHost:(TemporaryHost*)host {
     if (host.state == StateOnline) {
-        return host.pairState == PairStatePaired
-            ? MoonArcColorForToken(MoonArcColorTokenLabel)
-            : MoonArcColorForToken(MoonArcColorTokenTertiaryLabel);
+        // Same status colours as the PC list, so the dot reads the same everywhere.
+        return host.pairState == PairStatePaired ? [UIColor systemGreenColor] : [UIColor systemOrangeColor];
     }
     if (host.state == StateOffline) {
         return MoonArcColorForToken(MoonArcColorTokenSecondaryLabel);
