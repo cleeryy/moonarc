@@ -1192,7 +1192,7 @@ static NSString* maCategoryAccessibilityIdentifier(MoonArcSettingsCategory categ
     UIColor* separator = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, traits);
     UIColor* elevated = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSurfaceElevated, traits);
     _cardView.backgroundColor = surface;
-    _cardView.layer.cornerRadius = MoonArcRadiusMedium;
+    _cardView.layer.cornerRadius = 20.0; // cards share the 20 pt radius of PC cards
     _cardView.layer.borderWidth = 1.0f;
     _cardView.layer.borderColor = [separator colorWithAlphaComponent:0.55f].CGColor;
     _cardView.layer.shadowOpacity = 0.05f;
@@ -1396,7 +1396,7 @@ static NSString* maCategoryAccessibilityIdentifier(MoonArcSettingsCategory categ
 - (void)applyAppearance {
     UITraitCollection* traits = self.traitCollection;
     _cardView.backgroundColor = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSurface, traits);
-    _cardView.layer.cornerRadius = MoonArcRadiusMedium;
+    _cardView.layer.cornerRadius = 20.0; // cards share the 20 pt radius of PC cards
     _cardView.layer.borderWidth = 1.0f;
     _cardView.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, traits) colorWithAlphaComponent:0.55f].CGColor;
     _cardView.layer.shadowOpacity = 0.05f;
@@ -1679,7 +1679,7 @@ static NSString* maCategoryAccessibilityIdentifier(MoonArcSettingsCategory categ
 - (void)applyAppearance {
     UITraitCollection* traits = self.traitCollection;
     _cardView.backgroundColor = MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSurface, traits);
-    _cardView.layer.cornerRadius = MoonArcRadiusMedium;
+    _cardView.layer.cornerRadius = 20.0; // cards share the 20 pt radius of PC cards
     _cardView.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, traits) colorWithAlphaComponent:0.55f].CGColor;
     _iconBadgeView.backgroundColor = maBadgeBackgroundColor(traits);
     _iconBadgeView.layer.cornerRadius = 12.0;
@@ -5512,8 +5512,8 @@ UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, MoonArc
             hero.appearanceLabel.adjustsFontForContentSizeCategory && hero.streamLabel.adjustsFontForContentSizeCategory &&
             hero.logoView.image != nil && !sSelfIsGrayscale(hero.logoView.tintColor) &&
             hero.logoBadgeView.layer.cornerRadius >= 11.0 &&
-            hero.cardView.layer.cornerRadius >= MoonArcRadiusMedium - 1.0 &&
-            hero.cardView.layer.cornerRadius <= MoonArcRadiusMedium + 1.0 &&
+            hero.cardView.layer.cornerRadius >= 20.0 - 1.0 &&
+            hero.cardView.layer.cornerRadius <= 20.0 + 1.0 &&
             sSelfIsGrayscale(hero.cardView.backgroundColor);
         sSelfLog(@"settings dashboard hero=%s appearance=%@ stream=%@ %s",
                  heroOK ? "YES" : "NO", hero.appearanceLabel.text ?: @"-",
@@ -5541,8 +5541,8 @@ UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, MoonArc
                 card.accessibilityHint.length > 0 &&
                 card.iconView.image != nil &&
                 card.iconBadgeView.layer.cornerRadius >= 9.0 &&
-                card.cardView.layer.cornerRadius >= MoonArcRadiusMedium - 1.0 &&
-                card.cardView.layer.cornerRadius <= MoonArcRadiusMedium + 1.0 &&
+                card.cardView.layer.cornerRadius >= 20.0 - 1.0 &&
+                card.cardView.layer.cornerRadius <= 20.0 + 1.0 &&
                 card.titleLabel.adjustsFontForContentSizeCategory &&
                 card.summaryLabel.adjustsFontForContentSizeCategory &&
                 sSelfIsGrayscale(card.cardView.backgroundColor) &&

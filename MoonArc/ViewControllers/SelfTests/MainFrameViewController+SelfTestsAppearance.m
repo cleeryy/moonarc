@@ -328,7 +328,7 @@ static BOOL mLmLogoAssetMonochrome(NSString* name, UITraitCollection* traits, BO
             if (![darkLabel getWhite:&w alpha:&a] || fabs(w - darkLabelW) > 0.01) anchorsOK = NO;
             CGFloat ar = 0, ag = 0, ab = 0, aa = 0;
             if (![darkAccent getRed:&ar green:&ag blue:&ab alpha:&aa] ||
-                fabs(ar - 10.0 / 255.0) > 0.01 || fabs(ag - 132.0 / 255.0) > 0.01 || fabs(ab - 1.0) > 0.01) anchorsOK = NO;
+                fabs(ar - 115.0 / 255.0) > 0.01 || fabs(ag - 119.0 / 255.0) > 0.01 || fabs(ab - 1.0) > 0.01) anchorsOK = NO;
         }
         double labelContrast = mA11yContrastRatio(darkLabel, darkSurface);
         double secondaryContrast = mA11yContrastRatio(darkSecondary, darkSurface);
@@ -709,7 +709,8 @@ static CGFloat mLmWindowBrightness(UIWindow* win) {
             mLmColorEquals(zurg.lastAccessLabel.textColor, mLmToken(MoonArcColorTokenSecondaryLabel, hostTraits), hostTraits) &&
             mLmColorEquals(zurg.statsLabel.textColor, mLmToken(MoonArcColorTokenTertiaryLabel, hostTraits), hostTraits) &&
             mLmColorEquals(nas.statusTextLabel.textColor, mLmToken(MoonArcColorTokenSecondaryLabel, hostTraits), hostTraits) &&
-            mLmColorEquals(addCard.backgroundColor, mLmToken(MoonArcColorTokenSurface, hostTraits), hostTraits) &&
+            // "Add PC" is a quiet row on the screen background, not a card surface.
+            mLmColorEquals(addCard.backgroundColor, mLmToken(MoonArcColorTokenBackground, hostTraits), hostTraits) &&
             mLmColorEquals(addCard.statusTextLabel.textColor, mLmToken(MoonArcColorTokenSecondaryLabel, hostTraits), hostTraits);
         BOOL hostTraitOK = zurg != nil &&
             zurg.traitCollection.userInterfaceStyle == hostTraits.userInterfaceStyle &&
@@ -750,7 +751,8 @@ static CGFloat mLmWindowBrightness(UIWindow* win) {
         }
         UITraitCollection* gridTraits = appView.traitCollection ?: s.traitCollection;
         BOOL gridColorsOK = appView != nil &&
-            mLmColorEquals(appView.backgroundColor, mLmToken(MoonArcColorTokenSurface, gridTraits), gridTraits) &&
+            // Poster tiles sit on the screen background; the poster carries the artwork.
+            mLmColorEquals(appView.backgroundColor, mLmToken(MoonArcColorTokenBackground, gridTraits), gridTraits) &&
             appView.appNameLabel != nil &&
             mLmColorEquals(appView.appNameLabel.textColor, mLmToken(MoonArcColorTokenLabel, gridTraits), gridTraits);
         BOOL derivedOK = YES;
@@ -1168,7 +1170,7 @@ BOOL mSelfTextHasRoundedDesign(UIFont* font) {
             mA11yIsGrayscale(zurg.statusTextLabel.textColor);
         BOOL hostStatusOnline = zurg != nil && !mA11yIsGrayscale(zurg.statusDotView.backgroundColor) &&
             mLmColorEquals(zurg.statusDotView.backgroundColor, [UIColor systemGreenColor], zurg.traitCollection);
-        BOOL hostCorners = zurg != nil && zurg.layer.cornerRadius >= 10.0 && zurg.layer.cornerRadius <= 14.0;
+        BOOL hostCorners = zurg != nil && zurg.layer.cornerRadius >= 18.0 && zurg.layer.cornerRadius <= 22.0;
         BOOL hostFont = zurg != nil && mSelfTextHasRoundedDesign(zurg.nameLabel.font) &&
             mSelfTextHasRoundedDesign(zurg.statusTextLabel.font);
         BOOL hostContrastOK = zurg != nil &&
@@ -1275,8 +1277,8 @@ BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                 ![hero.appearanceLabel.text containsString:@"Monochrome"] &&
                 [hero.streamLabel.text containsString:@"Mbps"] &&
                 hero.logoView.image != nil &&
-                hero.cardView.layer.cornerRadius >= MoonArcRadiusMedium - 1.0 &&
-                hero.cardView.layer.cornerRadius <= MoonArcRadiusMedium + 1.0 &&
+                hero.cardView.layer.cornerRadius >= 20.0 - 1.0 &&
+                hero.cardView.layer.cornerRadius <= 20.0 + 1.0 &&
                 mA11yIsGrayscale(hero.cardView.backgroundColor) &&
                 !mA11yIsGrayscale(hero.logoView.tintColor);
             BOOL cardsOK = card0 != nil && card1 != nil &&
@@ -1287,7 +1289,7 @@ BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                 mA11yIsGrayscale(card0.cardView.backgroundColor) &&
                 mA11yIsGrayscale(card0.iconBadgeView.backgroundColor) &&
                 !mA11yIsGrayscale(card0.iconView.tintColor) &&
-                card0.cardView.layer.cornerRadius <= MoonArcRadiusMedium + 1.0 &&
+                card0.cardView.layer.cornerRadius <= 20.0 + 1.0 &&
                 [card1.accessibilityIdentifier isEqualToString:@"settingsCategoryStreaming"] &&
                 [card1.summaryLabel.text containsString:@"Mbps"];
             BOOL searchOK = home.searchController != nil;
@@ -2305,7 +2307,7 @@ BOOL mSelfTextHasRoundedDesign(UIFont* font) {
                                                 mA11yIsGrayscale(cz.nameLabel.textColor) &&
                                                 mA11yIsGrayscale(cz.statusTextLabel.textColor) &&
                                                 cz.lastAccessLabel.hidden &&
-                                                fabs(cleanMonoRadius - MoonArcRadiusSmall) < 0.6 &&
+                                                fabs(cleanMonoRadius - 20.0) < 0.6 &&
                                                 !cz.iconEmojiLabel.hidden;
                                             mSelfLog(@"hostcustom clean appearance neutral=%s corners=%.0f %s",
                                                      cleanMonoOK ? "YES" : "NO", cleanMonoRadius,

@@ -14,6 +14,7 @@
 #import "DataManager.h"
 #import "LoadingFrameViewController.h"
 #import "UIAppView.h"
+#import "MoonArcCoverArt.h"
 #import "AppAssetManager.h"
 #import "MoonArcCloudSync.h"
 #import "Utils.h"
@@ -360,14 +361,17 @@ static BOOL faAnimationsEnabled(void) {
         _boxArtView.hidden = NO;
         _showingBoxArt = YES;
     } else {
-        _boxArtView.image = nil;
-        _boxArtView.hidden = YES;
+        // No box art: the generated cover (same gradient and initials as the
+        // app grid poster) fills the thumbnail.
+        _boxArtView.image = MoonArcCoverArtImage(entry.appName ?: MoonArcLocalized(@"App"), nil, CGSizeMake(44.0, 44.0));
+        _boxArtView.hidden = NO;
         MoonArcDerivedIconView* derived = [[MoonArcDerivedIconView alloc]
             initWithInitials:[UIAppView derivedInitialsForAppName:entry.appName ?: MoonArcLocalized(@"App")]
                    toneIndex:[UIAppView derivedToneIndexForApp:entry.app]
                   symbolName:[UIAppView derivedSymbolNameForAppName:entry.appName]];
         derived.translatesAutoresizingMaskIntoConstraints = NO;
-        [_iconContainer addSubview:derived];
+        // Neutral monogram kept under the generated cover.
+        [_iconContainer insertSubview:derived belowSubview:_boxArtView];
         [NSLayoutConstraint activateConstraints:@[
             [derived.leadingAnchor constraintEqualToAnchor:_iconContainer.leadingAnchor],
             [derived.trailingAnchor constraintEqualToAnchor:_iconContainer.trailingAnchor],

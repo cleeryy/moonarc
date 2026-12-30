@@ -7,6 +7,7 @@
 //
 
 #import "LoadingFrameViewController.h"
+#import "MoonArcCoverArt.h"
 #import "Utils.h"
 #import "Connection.h"
 #import "TemporarySettings.h"
@@ -1066,9 +1067,10 @@ static UIFontWeight moonArcBaseFontWeight(MoonArcTextStyle style) {
     }
 }
 
-// A37 — neutral Apple palette (light/dark, normal/high contrast).
-// System surfaces, hierarchical labels, separators and a single system blue
-// accent (#007AFF light / #0A84FF dark, strengthened in high contrast).
+// Neutral palette (light/dark, normal/high contrast): strictly gray surfaces,
+// hierarchical labels and separators, and one indigo accent (#4F4BE6 light /
+// #7377FF dark, strengthened in high contrast). Colour otherwise comes from
+// content: cover art and the moonrise arc (MoonArcCoverArt).
 typedef struct {
     CGFloat r, g, b, a;
 } MoonArcThemeRGBA;
@@ -1084,11 +1086,11 @@ static const MoonArcThemeRGBA kMoonArcNeutralLightPalette[MoonArcColorTokenCount
     MA_RGBA(0, 0, 0, 1.0f),       // label
     MA_RGBA(95, 95, 95, 1.0f),    // secondaryLabel #5F5F5F (6.3:1 on white)
     MA_RGBA(105, 105, 105, 1.0f), // tertiaryLabel #696969
-    MA_RGBA(0, 122, 255, 1.0f),   // accent #007AFF system blue
+    MA_RGBA(79, 75, 230, 1.0f),   // accent #4F4BE6 indigo (6.3:1 with white)
     MA_RGBA(255, 255, 255, 1.0f), // onAccent
     MA_RGBA(229, 229, 229, 1.0f), // controlFill #E5E5E5
     MA_RGBA(0, 0, 0, 0.45f),      // scrim
-    MA_RGBA(0, 122, 255, 1.0f),   // switchOn
+    MA_RGBA(79, 75, 230, 1.0f),   // switchOn
     MA_RGBA(28, 28, 28, 0.82f),   // overlayBackground
     MA_RGBA(255, 255, 255, 1.0f)  // overlayLabel
 };
@@ -1101,11 +1103,11 @@ static const MoonArcThemeRGBA kMoonArcNeutralLightHighContrastPalette[MoonArcCol
     MA_RGBA(0, 0, 0, 1.0f),
     MA_RGBA(58, 58, 58, 1.0f),     // secondaryLabel #3A3A3A
     MA_RGBA(72, 72, 72, 1.0f),     // tertiaryLabel #484848
-    MA_RGBA(0, 64, 221, 1.0f),     // accent #0040DD (7.56:1 on white)
+    MA_RGBA(55, 48, 163, 1.0f),    // accent #3730A3 (10:1 on white)
     MA_RGBA(255, 255, 255, 1.0f),
     MA_RGBA(209, 209, 209, 1.0f),
     MA_RGBA(0, 0, 0, 0.60f),
-    MA_RGBA(0, 64, 221, 1.0f),
+    MA_RGBA(55, 48, 163, 1.0f),
     MA_RGBA(0, 0, 0, 0.92f),
     MA_RGBA(255, 255, 255, 1.0f)
 };
@@ -1118,11 +1120,11 @@ static const MoonArcThemeRGBA kMoonArcNeutralDarkPalette[MoonArcColorTokenCount]
     MA_RGBA(255, 255, 255, 1.0f), // label
     MA_RGBA(174, 174, 174, 1.0f), // secondaryLabel #AEAEAE
     MA_RGBA(152, 152, 152, 1.0f), // tertiaryLabel #989898
-    MA_RGBA(10, 132, 255, 1.0f),  // accent #0A84FF system blue
+    MA_RGBA(115, 119, 255, 1.0f), // accent #7377FF indigo
     MA_RGBA(255, 255, 255, 1.0f), // onAccent
     MA_RGBA(44, 44, 44, 1.0f),    // controlFill
     MA_RGBA(0, 0, 0, 0.62f),      // scrim
-    MA_RGBA(10, 132, 255, 1.0f),  // switchOn
+    MA_RGBA(115, 119, 255, 1.0f), // switchOn
     MA_RGBA(44, 44, 44, 0.88f),   // overlayBackground
     MA_RGBA(255, 255, 255, 1.0f)  // overlayLabel
 };
@@ -1135,11 +1137,11 @@ static const MoonArcThemeRGBA kMoonArcNeutralDarkHighContrastPalette[MoonArcColo
     MA_RGBA(255, 255, 255, 1.0f),
     MA_RGBA(242, 242, 242, 1.0f), // secondaryLabel #F2F2F2
     MA_RGBA(209, 209, 209, 1.0f), // tertiaryLabel #D1D1D1
-    MA_RGBA(100, 210, 255, 1.0f), // accent #64D2FF
-    MA_RGBA(0, 0, 0, 1.0f),       // onAccent (black on #64D2FF)
+    MA_RGBA(180, 184, 255, 1.0f), // accent #B4B8FF
+    MA_RGBA(0, 0, 0, 1.0f),       // onAccent (black on #B4B8FF)
     MA_RGBA(58, 58, 58, 1.0f),
     MA_RGBA(0, 0, 0, 0.75f),
-    MA_RGBA(100, 210, 255, 1.0f),
+    MA_RGBA(180, 184, 255, 1.0f),
     MA_RGBA(0, 0, 0, 0.92f),
     MA_RGBA(255, 255, 255, 1.0f)
 };
@@ -1382,7 +1384,12 @@ static UIColor* maTvNeutralColorForToken(MoonArcColorToken token) {
         case MoonArcColorTokenLabel: return [UIColor labelColor];
         case MoonArcColorTokenSecondaryLabel: return [UIColor secondaryLabelColor];
         case MoonArcColorTokenTertiaryLabel: return [UIColor tertiaryLabelColor];
-        case MoonArcColorTokenAccent: return [UIColor systemBlueColor];
+        case MoonArcColorTokenAccent:
+            return [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
+                BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+                return dark ? [UIColor colorWithRed:115.0 / 255.0 green:119.0 / 255.0 blue:1.0 alpha:1.0]
+                            : [UIColor colorWithRed:79.0 / 255.0 green:75.0 / 255.0 blue:230.0 / 255.0 alpha:1.0];
+            }];
         case MoonArcColorTokenOnAccent: return [UIColor whiteColor];
         case MoonArcColorTokenControlFill:
             return maTvDynamicColor(0.898, 0.898, 0.898, 0.227, 0.227, 0.227);
@@ -1391,7 +1398,12 @@ static UIColor* maTvNeutralColorForToken(MoonArcColorToken token) {
                 BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
                 return [UIColor colorWithWhite:0.0 alpha:(dark ? 0.62 : 0.38)];
             }];
-        case MoonArcColorTokenSwitchOn: return [UIColor systemBlueColor];
+        case MoonArcColorTokenSwitchOn:
+            return [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
+                BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+                return dark ? [UIColor colorWithRed:115.0 / 255.0 green:119.0 / 255.0 blue:1.0 alpha:1.0]
+                            : [UIColor colorWithRed:79.0 / 255.0 green:75.0 / 255.0 blue:230.0 / 255.0 alpha:1.0];
+            }];
         case MoonArcColorTokenOverlayBackground:
             return [UIColor colorWithDynamicProvider:^UIColor* (UITraitCollection* traits) {
                 BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
@@ -2605,6 +2617,9 @@ static UIFont* maPauseSubtitleFont(void) {
     UIStackView* _contentStack;
     UIView* _headerIconBadge;
     UIImageView* _headerIconView;
+    // The PC glyph sits inside the arc ring; the ring sweep is the progress.
+    UIView* _headerRingContainer;
+    MoonArcArcRingView* _headerRing;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -2650,7 +2665,7 @@ static UIFont* maPauseSubtitleFont(void) {
         _cardView.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) colorWithAlphaComponent:0.75f].CGColor;
     }
     if (_headerIconBadge != nil) {
-        _headerIconBadge.backgroundColor = [mcAccent() colorWithAlphaComponent:0.16f];
+        _headerIconBadge.backgroundColor = self.showingError ? [mcError() colorWithAlphaComponent:0.16f] : mcControlFill();
         _headerIconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusMedium);
     }
     if (_headerIconView != nil && !self.showingError) {
@@ -2690,6 +2705,7 @@ static UIFont* maPauseSubtitleFont(void) {
         button.configuration = config;
     }
     _progressView.accessibilityLabel = MoonArcLocalized(@"Connection progress");
+    _headerRingContainer.accessibilityLabel = _progressView.accessibilityLabel;
     if (self.showingError) {
         [self refreshStepRows];
     } else {
@@ -2743,10 +2759,11 @@ static UIFont* maPauseSubtitleFont(void) {
     _contentStack.spacing = MoonArcSpacingMedium;
     [_cardView addSubview:_contentStack];
 
-    // Native rounded-square symbol badge instead of a custom raster logo.
+    // The PC glyph in a neutral squircle, inside the arc ring that sweeps
+    // with the connection steps.
     _headerIconBadge = [[UIView alloc] init];
     _headerIconBadge.translatesAutoresizingMaskIntoConstraints = NO;
-    _headerIconBadge.backgroundColor = [mcAccent() colorWithAlphaComponent:0.16f];
+    _headerIconBadge.backgroundColor = mcControlFill();
     _headerIconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusMedium);
     _headerIconBadge.layer.cornerCurve = kCACornerCurveContinuous;
     NSString* connectSymbol = @"desktopcomputer";
@@ -2765,7 +2782,29 @@ static UIFont* maPauseSubtitleFont(void) {
         [_headerIconView.widthAnchor constraintEqualToConstant:28.0],
         [_headerIconView.heightAnchor constraintEqualToConstant:28.0],
     ]];
-    [_contentStack addArrangedSubview:_headerIconBadge];
+    _headerRingContainer = [[UIView alloc] init];
+    _headerRingContainer.translatesAutoresizingMaskIntoConstraints = NO;
+    _headerRingContainer.backgroundColor = [UIColor clearColor];
+    _headerRingContainer.isAccessibilityElement = YES;
+    _headerRingContainer.accessibilityTraits = UIAccessibilityTraitUpdatesFrequently;
+    _headerRingContainer.accessibilityLabel = MoonArcLocalized(@"Connection progress");
+    _headerRing = [[MoonArcArcRingView alloc] initWithFrame:CGRectMake(0.0, 0.0, 84.0, 84.0)];
+    _headerRing.translatesAutoresizingMaskIntoConstraints = NO;
+    _headerRing.lineWidth = 4.0;
+    _headerRing.progress = 0.0;
+    [_headerRingContainer addSubview:_headerRing];
+    [_headerRingContainer addSubview:_headerIconBadge];
+    [_contentStack addArrangedSubview:_headerRingContainer];
+    [NSLayoutConstraint activateConstraints:@[
+        [_headerRingContainer.widthAnchor constraintEqualToConstant:84.0],
+        [_headerRingContainer.heightAnchor constraintEqualToConstant:84.0],
+        [_headerRing.topAnchor constraintEqualToAnchor:_headerRingContainer.topAnchor],
+        [_headerRing.bottomAnchor constraintEqualToAnchor:_headerRingContainer.bottomAnchor],
+        [_headerRing.leadingAnchor constraintEqualToAnchor:_headerRingContainer.leadingAnchor],
+        [_headerRing.trailingAnchor constraintEqualToAnchor:_headerRingContainer.trailingAnchor],
+        [_headerIconBadge.centerXAnchor constraintEqualToAnchor:_headerRingContainer.centerXAnchor],
+        [_headerIconBadge.centerYAnchor constraintEqualToAnchor:_headerRingContainer.centerYAnchor],
+    ]];
 
     _titleLabel = [[UILabel alloc] init];
     _titleLabel.textColor = mcTextPrimary();
@@ -2791,11 +2830,9 @@ static UIFont* maPauseSubtitleFont(void) {
     _progressView.layer.cornerRadius = 2.0;
     _progressView.clipsToBounds = YES;
     _progressView.accessibilityLabel = MoonArcLocalized(@"Connection progress");
-    [_contentStack addArrangedSubview:_progressView];
-    [NSLayoutConstraint activateConstraints:@[
-        [_progressView.widthAnchor constraintEqualToAnchor:_contentStack.widthAnchor],
-        [_progressView.heightAnchor constraintEqualToConstant:4.0],
-    ]];
+    // The bar is no longer shown: the arc ring around the PC glyph carries the
+    // progress. The object is kept as the model for the progress value and
+    // its accessibility text, which the ring mirrors.
 
     _currentStepLabel = [[UILabel alloc] init];
     _currentStepLabel.textColor = mcTextPrimary();
@@ -3038,8 +3075,11 @@ static UIFont* maPauseSubtitleFont(void) {
         _headerIconView.image = [UIImage systemImageNamed:@"exclamationmark.triangle.fill"
                                           withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIImageSymbolWeightMedium]];
         _headerIconView.tintColor = mcError();
+        // Failed: neutral track only.
+        _headerRing.active = NO;
     } else {
-        _headerIconBadge.backgroundColor = [mcAccent() colorWithAlphaComponent:0.16f];
+        _headerRing.active = YES;
+        _headerIconBadge.backgroundColor = mcControlFill();
         NSString* connectSymbol = @"desktopcomputer";
         _headerIconView.image = [UIImage systemImageNamed:connectSymbol
                                           withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26 weight:UIImageSymbolWeightMedium]];
@@ -3081,6 +3121,9 @@ static UIFont* maPauseSubtitleFont(void) {
     }
     _progressView.progress = 0.0f;
     _progressView.accessibilityValue = @"0%";
+    [_headerRing setProgress:0.0 animated:NO];
+    _headerRingContainer.accessibilityLabel = MoonArcLocalized(@"Connection progress");
+    _headerRingContainer.accessibilityValue = @"0%";
     _currentStepLabel.text = MoonArcLocalized(@"Preparing...");
     _currentStepLabel.accessibilityLabel = MoonArcLocalized(@"Preparing connection");
     [self refreshStepRows];
@@ -3185,6 +3228,11 @@ static UIFont* maPauseSubtitleFont(void) {
     _currentStepLabel.text = stepText;
     _currentStepLabel.accessibilityLabel = stepText;
     _progressView.accessibilityLabel = MoonArcLocalizedFormat(@"Connection progress, %@", stepText);
+    // Step n of 5 sweeps n/5 of the ring.
+    CGFloat ringProgress = ((CGFloat)self.currentStep + 1.0) / (CGFloat)MoonArcConnectStepCount;
+    [_headerRing setProgress:ringProgress animated:MoonArcAnimationsEnabled()];
+    _headerRingContainer.accessibilityLabel = _progressView.accessibilityLabel;
+    _headerRingContainer.accessibilityValue = _progressView.accessibilityValue;
     [self refreshStepRows];
 }
 

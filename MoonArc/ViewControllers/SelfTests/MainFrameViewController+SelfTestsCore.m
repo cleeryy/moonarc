@@ -709,7 +709,8 @@
         BOOL zMenuOK = zMenuConfig != nil && [zMenuCopied containsString:@"192.0.2.32"];
         mSelfLog(@"host menu zurg config=%s copy=%@ %s", zMenuConfig != nil ? "YES" : "NO", zMenuCopied, zMenuOK ? "PASS" : "FAIL");
         mSelfLog(@"host latency zurg=%@ %s", zurg.latencyBadgeLabel.text,
-                 ([[zurg.latencyBadgeLabel.text lowercaseString] containsString:@"12 ms"] && [zurg.latencyBadgeLabel.text containsString:@"Excellent"]) ? "PASS" : "FAIL");
+                 // Latency is a number with its unit; the quality word moved to the arc ring and the accessibility label.
+                 ([[zurg.latencyBadgeLabel.text lowercaseString] isEqualToString:@"12 ms"] && [zurg.latencyBadgeLabel.accessibilityLabel containsString:@"Excellent"]) ? "PASS" : "FAIL");
         mSelfLog(@"host lastAccess zurg=%@ %s", zurg.lastAccessLabel.text,
                  ([zurg.lastAccessLabel.text containsString:@"h ago"] && [zurg.lastAccessLabel.text containsString:@"Cyberpunk 2077"]) ? "PASS" : "FAIL");
         mSelfLog(@"host stats zurg=%@ %s", zurg.statsLabel.text,
@@ -738,7 +739,7 @@
                  tA11yNetwork ? "YES" : "NO", tCopyOK ? "YES" : "NO", tAddrHidden ? "YES" : "NO",
                  (tA11yNetwork && tCopyOK && tAddrHidden) ? "PASS" : "FAIL");
         mSelfLog(@"host latency tatooine=%@ %s", tatooine.latencyBadgeLabel.text,
-                 ([[tatooine.latencyBadgeLabel.text lowercaseString] containsString:@"45 ms"] && [tatooine.latencyBadgeLabel.text containsString:@"Good"]) ? "PASS" : "FAIL");
+                 ([[tatooine.latencyBadgeLabel.text lowercaseString] isEqualToString:@"45 ms"] && [tatooine.latencyBadgeLabel.accessibilityLabel containsString:@"Good"]) ? "PASS" : "FAIL");
         mSelfLog(@"host lastAccess tatooine=%@ %s", tatooine.lastAccessLabel.text,
                  ([tatooine.lastAccessLabel.text containsString:@"1 d ago"] && [tatooine.lastAccessLabel.text containsString:@"Steam Big Picture"]) ? "PASS" : "FAIL");
 

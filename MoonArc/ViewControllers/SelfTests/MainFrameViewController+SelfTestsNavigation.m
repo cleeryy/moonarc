@@ -3428,9 +3428,11 @@ static UITableViewCell* mDevicesCellForHost(MoonArcDevicesViewController* vc, Te
         UILabel* badgeLabel = appView0.runningBadgeLabel;
         BOOL badgeVisible = appView0 != nil && appView0.showingRunningBadge && badge != nil && badge.superview == appView0 &&
             !badge.hidden && badgeLabel != nil && !badgeLabel.hidden && [badgeLabel.text isEqualToString:@"Playing"];
+        // The "Playing" capsule now sits over the poster's top-leading corner
+        // (the favourite star took the top-trailing one).
         BOOL badgeTopRight = badge != nil && badge.frame.origin.y >= 0.0 && badge.frame.origin.y <= 16.0 &&
+            CGRectGetMinX(badge.frame) >= 0.0 && CGRectGetMinX(badge.frame) <= 16.0 &&
             CGRectGetMaxX(badge.frame) <= CGRectGetWidth(appView0.bounds) + 0.5 &&
-            CGRectGetMaxX(badge.frame) >= CGRectGetWidth(appView0.bounds) - 20.0 &&
             CGRectGetMaxY(badge.frame) >= 28.0;
         BOOL badgeMono = badge != nil && badgeLabel != nil &&
             !mA11yIsGrayscale(badge.backgroundColor) && mA11yIsGrayscale(badgeLabel.textColor) &&

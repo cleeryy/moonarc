@@ -2,13 +2,21 @@
 //  MoonArcTVHostsViewController.m
 //  MoonArc
 //
-//  A35 — MoonArc TV home: hero navigation + large host cards.
+//  A35 — MoonArc TV home: calm top row + PC cards with the arc ring.
 //
 
 #import "MoonArcTVHostsViewController.h"
 #import "MoonArcTVRootViewController.h"
+#import "MoonArcCoverArt.h"
 #import "TemporaryHost.h"
 #import <QuartzCore/QuartzCore.h>
+
+// Shared geometry of the PC cards (host card and "Add another PC").
+static const CGFloat kTVHostCardPad = 32.0;
+static const CGFloat kTVHostRingSide = 116.0;
+static const CGFloat kTVHostAvatarSide = 78.0;
+static const CGFloat kTVHostRingLineWidth = 5.0;
+static const CGFloat kTVHostTextGap = 26.0;
 
 #pragma mark - Host cell
 
@@ -16,6 +24,7 @@
     TemporaryHost* _host;
     BOOL _showsDetails;
     BOOL _focused;
+    MoonArcArcRingView* _ringView;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -32,30 +41,21 @@
         _cardView.userInteractionEnabled = NO;
         _cardView.clipsToBounds = YES;
         _cardView.layer.cornerCurve = kCACornerCurveContinuous;
-        _cardView.layer.borderWidth = 1.5;
+        _cardView.layer.cornerRadius = MoonArcTVCardRadius;
         _cardView.isAccessibilityElement = NO;
         [self.contentView addSubview:_cardView];
 
-        self.contentView.layer.shadowColor = [UIColor blackColor].CGColor;
-        self.contentView.layer.shadowOffset = CGSizeMake(0.0, 14.0);
-        self.contentView.layer.shadowOpacity = 0.12f;
-        self.contentView.layer.shadowRadius = 16.0f;
-        self.contentView.layer.masksToBounds = NO;
+        // The arc ring is the status: swept with the moonrise gradient when the
+        // PC is online (sweep = connection quality), neutral track when not.
+        _ringView = [[MoonArcArcRingView alloc] initWithFrame:CGRectZero];
+        _ringView.translatesAutoresizingMaskIntoConstraints = YES;
+        _ringView.lineWidth = kTVHostRingLineWidth;
+        _ringView.active = NO;
+        [_cardView addSubview:_ringView];
 
         _iconView = [[MoonArcTVHostIconView alloc] initWithFrame:CGRectZero];
         _iconView.translatesAutoresizingMaskIntoConstraints = YES;
         [_cardView addSubview:_iconView];
-
-        if (MoonArcTVAnimationsEnabled()) {
-            UIInterpolatingMotionEffect* h = [[UIInterpolatingMotionEffect alloc] initWithKeyPath:@"center.x" type:UIInterpolatingMotionEffectTypeTiltAlongHorizontalAxis];
-            h.minimumRelativeValue = @(-5.0);
-            h.maximumRelativeValue = @(5.0);
-            UIInterpolatingMotionEffect* v = [[UIInterpolatingMotionEffect alloc] initWithKeyPath:@"center.y" type:UIInterpolatingMotionEffectTypeTiltAlongVerticalAxis];
-            v.minimumRelativeValue = @(-4.0);
-            v.maximumRelativeValue = @(4.0);
-            [_iconView addMotionEffect:h];
-            [_iconView addMotionEffect:v];
-        }
 
         _nameLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         _nameLabel.numberOfLines = 1;
@@ -68,19 +68,21 @@
         _statusDot = [[UIView alloc] initWithFrame:CGRectZero];
         _statusDot.userInteractionEnabled = NO;
         _statusDot.isAccessibilityElement = NO;
-        _statusDot.layer.cornerRadius = 6.0;
+        _statusDot.layer.cornerRadius = 5.0;
         [_cardView addSubview:_statusDot];
 
         _statusLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         _statusLabel.isAccessibilityElement = NO;
         [_cardView addSubview:_statusLabel];
 
-        _pinnedView = [[UIImageView alloc] initWithImage:MoonArcTVSymbol(@"star.fill", 26.0, UIFontWeightSemibold)];
+        _pinnedView = [[UIImageView alloc] initWithImage:MoonArcTVSymbol(@"star.fill", 22.0, UIFontWeightSemibold)];
         _pinnedView.contentMode = UIViewContentModeScaleAspectFit;
         _pinnedView.isAccessibilityElement = NO;
         _pinnedView.hidden = YES;
         [_cardView addSubview:_pinnedView];
 
+        // Latency ("12 ms"), set on the status line. Falls back to the address
+        // only when the card has nothing else to say.
         _detailsLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         _detailsLabel.isAccessibilityElement = NO;
         _detailsLabel.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -124,10 +126,14 @@
     _focused = NO;
     self.contentView.transform = CGAffineTransformIdentity;
 
-    [_iconView configureWithHost:host size:96.0];
+    [_iconView configureWithHost:host size:kTVHostAvatarSide];
+
+    BOOL online = (host != nil && host.state == StateOnline);
+    _ringView.active = online;
+    [_ringView setProgress:MoonArcArcProgressForLatency(host != nil ? host.latencyMs : 0) animated:NO];
 
     _nameLabel.text = [host displayName];
-    _nameLabel.font = MoonArcTVFont(35.0, UIFontWeightSemibold);
+    _nameLabel.font = MoonArcTVFont(38.0, UIFontWeightSemibold);
     _nameLabel.textColor = MoonArcTVColor(MoonArcColorTokenLabel);
 
     NSString* status = MoonArcTVHostStatusText(host);
@@ -136,7 +142,6 @@
     _statusLabel.textColor = MoonArcTVColor(MoonArcColorTokenSecondaryLabel);
 
     _pinnedView.hidden = !host.pinned;
-    _pinnedView.tintColor = MoonArcTVColor(MoonArcColorTokenAccent);
 
     if (_showsDetails) {
         [self updateDetailsForHost:host];
@@ -169,14 +174,16 @@
 }
 
 - (void)updateDetailsForHost:(TemporaryHost*)host {
-    NSString* address = [host displayAddress] ?: @"";
     NSString* latency = MoonArcTVLatencyText(host);
-    NSMutableArray<NSString*>* parts = [NSMutableArray array];
-    if (address.length > 0) [parts addObject:address];
-    if (latency.length > 0) [parts addObject:latency];
-    _detailsLabel.text = [parts componentsJoinedByString:@" · "];
-    _lastAccessLabel.text = MoonArcTVLastAccessText(host);
-    _detailsLabel.font = MoonArcTVFont(22.0, UIFontWeightRegular);
+    NSString* lastAccess = MoonArcTVLastAccessText(host);
+    NSString* details = latency;
+    if (details.length == 0 && lastAccess.length == 0) {
+        // Nothing else to show: the address is better than an empty card.
+        details = [host displayAddress] ?: @"";
+    }
+    _detailsLabel.text = details;
+    _lastAccessLabel.text = lastAccess;
+    _detailsLabel.font = MoonArcTVFont(24.0, UIFontWeightRegular);
     _lastAccessLabel.font = MoonArcTVFont(21.0, UIFontWeightRegular);
     _detailsLabel.textColor = MoonArcTVColor(MoonArcColorTokenSecondaryLabel);
     _lastAccessLabel.textColor = MoonArcTVColor(MoonArcColorTokenTertiaryLabel);
@@ -184,35 +191,19 @@
 
 - (void)refreshAppearance {
     UITraitCollection* traits = self.traitCollection;
-    UIColor* accent = MoonArcTVColorInTraits(MoonArcColorTokenAccent, traits);
-    UIColor* separator = MoonArcTVColorInTraits(MoonArcColorTokenSeparator, traits);
-    UIColor* surface = MoonArcTVColorInTraits(MoonArcColorTokenSurface, traits);
-    UIColor* surfaceFocused = MoonArcTVColorInTraits(MoonArcColorTokenSurfaceFocused, traits);
-    BOOL high = MoonArcTVHighContrast(traits);
-
-    _cardView.layer.cornerRadius = 20.0;
-    _cardView.backgroundColor = (_focused ? surfaceFocused : surface);
-    _cardView.layer.borderColor = (_focused ? accent : separator).CGColor;
-    _cardView.layer.borderWidth = _focused ? (high ? 4.0 : 3.0) : 1.0;
+    _cardView.layer.cornerRadius = MoonArcTVCardRadius;
+    MoonArcTVApplyCardFocus(_cardView, _focused, traits);
     _statusDot.backgroundColor = MoonArcTVHostStatusColor(_host);
-    _pinnedView.tintColor = accent;
+    _pinnedView.tintColor = MoonArcTVColorInTraits(MoonArcColorTokenSecondaryLabel, traits);
     _nameLabel.textColor = MoonArcTVColorInTraits(MoonArcColorTokenLabel, traits);
     _statusLabel.textColor = MoonArcTVColorInTraits(MoonArcColorTokenSecondaryLabel, traits);
     _detailsLabel.textColor = MoonArcTVColorInTraits(MoonArcColorTokenSecondaryLabel, traits);
     _lastAccessLabel.textColor = MoonArcTVColorInTraits(MoonArcColorTokenTertiaryLabel, traits);
-    self.contentView.layer.shadowColor = [UIColor blackColor].CGColor;
-    self.contentView.layer.shadowOpacity = _focused ? 0.30f : 0.10f;
-    self.contentView.layer.shadowRadius = _focused ? 22.0f : 12.0f;
-    self.contentView.layer.shadowOffset = CGSizeMake(0.0, _focused ? 14.0 : 8.0);
 }
 
 - (void)applyFocusState:(BOOL)focused {
     _focused = focused;
-    if (MoonArcTVAnimationsEnabled()) {
-        self.contentView.transform = focused ? CGAffineTransformMakeScale(1.045, 1.045) : CGAffineTransformIdentity;
-    } else {
-        self.contentView.transform = CGAffineTransformIdentity;
-    }
+    MoonArcTVApplyFocusLift(self.contentView, focused, MoonArcTVCardFocusScale);
     [self refreshAppearance];
 }
 
@@ -232,39 +223,59 @@
     _cardView.frame = self.contentView.bounds;
     CGFloat w = _cardView.bounds.size.width;
     CGFloat h = _cardView.bounds.size.height;
-    CGFloat pad = 32.0;
-    CGFloat iconSize = 96.0;
-    _iconView.frame = CGRectMake(pad, pad, iconSize, iconSize);
+    CGFloat pad = kTVHostCardPad;
 
-    CGFloat pinSlot = _pinnedView.hidden ? 0.0 : 46.0;
-    CGFloat textX = pad + iconSize + 22.0;
-    CGFloat textW = MAX(80.0, w - textX - pad - pinSlot);
-    _nameLabel.frame = CGRectMake(textX, pad - 2.0, textW, 46.0);
-    _statusDot.frame = CGRectMake(textX + 1.0, pad + iconSize - 24.0, 12.0, 12.0);
-    _statusLabel.frame = CGRectMake(textX + 20.0, pad + iconSize - 34.0, MAX(60.0, textW - 20.0), 34.0);
+    // Ring on the left, vertically centred; the avatar sits inside it.
+    CGFloat ringY = floor((h - kTVHostRingSide) / 2.0);
+    _ringView.frame = CGRectMake(pad, ringY, kTVHostRingSide, kTVHostRingSide);
+    CGFloat avatarInset = (kTVHostRingSide - kTVHostAvatarSide) / 2.0;
+    _iconView.frame = CGRectMake(pad + avatarInset, ringY + avatarInset, kTVHostAvatarSide, kTVHostAvatarSide);
 
+    CGFloat pinSlot = _pinnedView.hidden ? 0.0 : 36.0;
+    CGFloat textX = pad + kTVHostRingSide + kTVHostTextGap;
+    CGFloat textW = MAX(80.0, w - textX - pad);
+
+    // Text block: name, one status line, one quiet line. Centred as a block.
+    CGFloat nameH = 48.0;
+    CGFloat statusH = 32.0;
+    CGFloat lastH = 28.0;
+    BOOL showsLast = _showsDetails && _lastAccessLabel.text.length > 0;
+    CGFloat blockH = nameH + 4.0 + statusH + (showsLast ? 6.0 + lastH : 0.0);
+    CGFloat y = floor((h - blockH) / 2.0);
+
+    _nameLabel.frame = CGRectMake(textX, y, MAX(60.0, textW - pinSlot), nameH);
     if (!_pinnedView.hidden) {
-        _pinnedView.frame = CGRectMake(w - pad - 34.0, pad - 2.0, 34.0, 34.0);
+        _pinnedView.frame = CGRectMake(w - pad - 26.0, y + 11.0, 26.0, 26.0);
     } else {
         _pinnedView.frame = CGRectZero;
     }
 
-    if (_showsDetails) {
-        CGFloat detailsY = pad + iconSize + 28.0;
-        _detailsLabel.frame = CGRectMake(pad, detailsY, MAX(40.0, w - pad * 2.0), 30.0);
-        _lastAccessLabel.frame = CGRectMake(pad, detailsY + 34.0, MAX(40.0, w - pad * 2.0), 28.0);
+    CGFloat statusY = y + nameH + 4.0;
+    _statusDot.frame = CGRectMake(textX + 1.0, statusY + floor((statusH - 10.0) / 2.0) + 1.0, 10.0, 10.0);
+    CGFloat statusX = textX + 20.0;
+    CGFloat statusMaxW = MAX(60.0, textW - 20.0);
+    CGFloat statusW = MIN(statusMaxW, ceil([_statusLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, statusH)].width));
+    _statusLabel.frame = CGRectMake(statusX, statusY, statusW, statusH);
+
+    if (_showsDetails && _detailsLabel.text.length > 0) {
+        CGFloat detailsX = statusX + statusW + 16.0;
+        _detailsLabel.frame = CGRectMake(detailsX, statusY, MAX(0.0, textX + textW - detailsX), statusH);
     } else {
         _detailsLabel.frame = CGRectZero;
+    }
+    if (showsLast) {
+        _lastAccessLabel.frame = CGRectMake(textX, statusY + statusH + 6.0, textW, lastH);
+    } else {
         _lastAccessLabel.frame = CGRectZero;
     }
 
-    UIBezierPath* path = [UIBezierPath bezierPathWithRoundedRect:self.contentView.bounds cornerRadius:20.0];
+    UIBezierPath* path = [UIBezierPath bezierPathWithRoundedRect:self.contentView.bounds cornerRadius:MoonArcTVCardRadius];
     self.contentView.layer.shadowPath = path.CGPath;
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection*)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
-    [self refreshAppearance];
+    [self applyFocusState:_focused];
 }
 
 - (void)prepareForReuse {
@@ -308,14 +319,15 @@
         _cardView.userInteractionEnabled = NO;
         _cardView.clipsToBounds = YES;
         _cardView.layer.cornerCurve = kCACornerCurveContinuous;
-        _cardView.layer.borderWidth = 1.0;
+        _cardView.layer.cornerRadius = MoonArcTVCardRadius;
         _cardView.isAccessibilityElement = NO;
         [self.contentView addSubview:_cardView];
+        // Same footprint as a PC's ring, drawn as a plain outlined circle.
         _plusBadge = [[UIView alloc] initWithFrame:CGRectZero];
         _plusBadge.userInteractionEnabled = NO;
-        _plusBadge.layer.cornerCurve = kCACornerCurveContinuous;
+        _plusBadge.backgroundColor = [UIColor clearColor];
         [_cardView addSubview:_plusBadge];
-        _plusIcon = MoonArcTVSymbolView(@"plus", 38.0, MoonArcColorForToken(MoonArcColorTokenAccent));
+        _plusIcon = MoonArcTVSymbolView(@"plus", 34.0, MoonArcColorForToken(MoonArcColorTokenSecondaryLabel));
         _plusIcon.translatesAutoresizingMaskIntoConstraints = YES;
         [_plusBadge addSubview:_plusIcon];
         _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
@@ -356,35 +368,26 @@
 }
 - (void)applyFocusState:(BOOL)focused {
     _focused = focused;
-    if (MoonArcTVAnimationsEnabled()) {
-        self.contentView.transform = focused ? CGAffineTransformMakeScale(1.045, 1.045) : CGAffineTransformIdentity;
-    } else {
-        self.contentView.transform = CGAffineTransformIdentity;
-    }
+    MoonArcTVApplyFocusLift(self.contentView, focused, MoonArcTVCardFocusScale);
     UITraitCollection* traits = self.traitCollection;
-    UIColor* accent = MoonArcTVColorInTraits(MoonArcColorTokenAccent, traits);
     UIColor* separator = MoonArcTVColorInTraits(MoonArcColorTokenSeparator, traits);
-    UIColor* surface = MoonArcTVColorInTraits(MoonArcColorTokenSurface, traits);
-    UIColor* surfaceFocused = MoonArcTVColorInTraits(MoonArcColorTokenSurfaceFocused, traits);
     UIColor* label = MoonArcTVColorInTraits(MoonArcColorTokenLabel, traits);
     UIColor* secondary = MoonArcTVColorInTraits(MoonArcColorTokenSecondaryLabel, traits);
-    BOOL high = MoonArcTVHighContrast(traits);
-    _cardView.layer.cornerRadius = 20.0;
-    _cardView.backgroundColor = (_focused ? surfaceFocused : surface);
-    _cardView.layer.borderColor = (_focused ? accent : separator).CGColor;
-    _cardView.layer.borderWidth = _focused ? (high ? 4.0 : 3.0) : 1.0;
-    _plusBadge.backgroundColor = MoonArcTVColorInTraits(MoonArcColorTokenControlFill, traits);
-    _plusBadge.layer.borderWidth = 1.0;
-    _plusBadge.layer.borderColor = separator.CGColor;
-    _plusIcon.tintColor = accent;
-    _titleLabel.font = MoonArcTVFont(35.0, UIFontWeightSemibold);
-    _titleLabel.textColor = label;
-    _subtitleLabel.font = MoonArcTVFont(22.0, UIFontWeightRegular);
-    _subtitleLabel.textColor = secondary;
-    self.contentView.layer.shadowColor = [UIColor blackColor].CGColor;
-    self.contentView.layer.shadowOpacity = _focused ? 0.28f : 0.08f;
-    self.contentView.layer.shadowRadius = _focused ? 20.0f : 10.0f;
-    self.contentView.layer.shadowOffset = CGSizeMake(0.0, 10.0);
+    UIColor* tertiary = MoonArcTVColorInTraits(MoonArcColorTokenTertiaryLabel, traits);
+    // Quieter than a PC card: outlined and unfilled until it has focus.
+    _cardView.layer.cornerRadius = MoonArcTVCardRadius;
+    MoonArcTVApplyCardFocus(_cardView, focused, traits);
+    if (!focused) {
+        _cardView.backgroundColor = [UIColor clearColor];
+        _cardView.layer.borderWidth = 2.0;
+    }
+    _plusBadge.layer.borderWidth = 2.0;
+    _plusBadge.layer.borderColor = (focused ? secondary : separator).CGColor;
+    _plusIcon.tintColor = focused ? label : secondary;
+    _titleLabel.font = MoonArcTVFont(32.0, UIFontWeightMedium);
+    _titleLabel.textColor = focused ? label : secondary;
+    _subtitleLabel.font = MoonArcTVFont(21.0, UIFontWeightRegular);
+    _subtitleLabel.textColor = focused ? secondary : tertiary;
 }
 - (void)didUpdateFocusInContext:(UIFocusUpdateContext*)context withAnimationCoordinator:(UIFocusAnimationCoordinator*)coordinator {
     [super didUpdateFocusInContext:context withAnimationCoordinator:coordinator];
@@ -400,25 +403,23 @@
     _cardView.frame = self.contentView.bounds;
     CGFloat w = _cardView.bounds.size.width;
     CGFloat h = _cardView.bounds.size.height;
-    CGFloat pad = 32.0;
-    CGFloat badge = 96.0;
-    _plusBadge.frame = CGRectMake(pad, pad, badge, badge);
-    _plusBadge.layer.cornerRadius = 20.0;
-    _plusIcon.frame = CGRectMake((badge - 42.0) / 2.0, (badge - 42.0) / 2.0, 42.0, 42.0);
-    CGFloat textX = pad + badge + 22.0;
+    CGFloat pad = kTVHostCardPad;
+    CGFloat badge = kTVHostRingSide;
+    CGFloat badgeY = floor((h - badge) / 2.0);
+    _plusBadge.frame = CGRectMake(pad, badgeY, badge, badge);
+    _plusBadge.layer.cornerRadius = badge / 2.0;
+    _plusIcon.frame = CGRectMake((badge - 40.0) / 2.0, (badge - 40.0) / 2.0, 40.0, 40.0);
+    CGFloat textX = pad + badge + kTVHostTextGap;
     CGFloat textW = MAX(80.0, w - textX - pad);
     _titleLabel.adjustsFontSizeToFitWidth = YES;
     _titleLabel.minimumScaleFactor = 0.75;
-    _titleLabel.frame = CGRectMake(textX, pad - 2.0, textW, 46.0);
-    if (h >= 220.0) {
-        // Same rhythm as host cards: title top, supporting line at the bottom.
-        _subtitleLabel.numberOfLines = 1;
-        _subtitleLabel.frame = CGRectMake(pad, pad + badge + 28.0, MAX(40.0, w - pad * 2.0), 30.0);
-    } else {
-        _subtitleLabel.numberOfLines = 2;
-        _subtitleLabel.frame = CGRectMake(textX, pad + badge - 38.0, textW, 44.0);
-    }
-    self.contentView.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.contentView.bounds cornerRadius:20.0].CGPath;
+    _subtitleLabel.numberOfLines = 2;
+    CGFloat titleH = 44.0;
+    CGFloat subtitleH = MIN(60.0, ceil([_subtitleLabel sizeThatFits:CGSizeMake(textW, CGFLOAT_MAX)].height));
+    CGFloat y = floor((h - (titleH + 6.0 + subtitleH)) / 2.0);
+    _titleLabel.frame = CGRectMake(textX, y, textW, titleH);
+    _subtitleLabel.frame = CGRectMake(textX, y + titleH + 6.0, textW, subtitleH);
+    self.contentView.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.contentView.bounds cornerRadius:MoonArcTVCardRadius].CGPath;
 }
 - (void)traitCollectionDidChange:(UITraitCollection*)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
@@ -473,27 +474,17 @@
     _topBar.backgroundColor = [UIColor clearColor];
     [self.view addSubview:_topBar];
 
-    UIView* logoCircle = [[UIView alloc] initWithFrame:CGRectZero];
-    logoCircle.translatesAutoresizingMaskIntoConstraints = NO;
-    logoCircle.backgroundColor = MoonArcTVColor(MoonArcColorTokenAccent);
-    logoCircle.layer.cornerRadius = 14.0;
-    logoCircle.layer.cornerCurve = kCACornerCurveContinuous;
-    UIImageView* logoIcon = MoonArcTVSymbolView(@"moon.stars.fill", 30.0, [UIColor whiteColor]);
-    logoIcon.translatesAutoresizingMaskIntoConstraints = NO;
-    [logoCircle addSubview:logoIcon];
-    [NSLayoutConstraint activateConstraints:@[
-        [logoCircle.widthAnchor constraintEqualToConstant:60.0],
-        [logoCircle.heightAnchor constraintEqualToConstant:60.0],
-        [logoIcon.centerXAnchor constraintEqualToAnchor:logoCircle.centerXAnchor],
-        [logoIcon.centerYAnchor constraintEqualToAnchor:logoCircle.centerYAnchor],
-    ]];
+    // Brand mark (the only chrome that carries the moonrise gradient).
+    UIImageView* logoCircle = MoonArcTVBrandMarkView(64.0);
     [_topBar addSubview:logoCircle];
 
-    _titleLabel = MoonArcTVLabel(@"MoonArc", MoonArcTVFont(42.0, UIFontWeightBold), MoonArcColorForToken(MoonArcColorTokenLabel));
+    // One quiet line under the title: the PC counters, or the tagline while
+    // there is no PC yet. Both labels share the same spot.
+    _titleLabel = MoonArcTVLabel(@"MoonArc", MoonArcTVFont(44.0, UIFontWeightBold), MoonArcColorForToken(MoonArcColorTokenLabel));
     _titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
     _taglineLabel = MoonArcTVLabel(MoonArcLocalized(@"Moonlight & Apollo client"), MoonArcTVFont(22.0, UIFontWeightRegular), MoonArcColorForToken(MoonArcColorTokenSecondaryLabel));
     _countLabel = MoonArcTVLabel(@"", MoonArcTVFont(22.0, UIFontWeightRegular), MoonArcColorForToken(MoonArcColorTokenSecondaryLabel));
-    _countLabel.textAlignment = NSTextAlignmentRight;
+    _countLabel.textAlignment = NSTextAlignmentLeft;
     [_topBar addSubview:_titleLabel];
     [_topBar addSubview:_taglineLabel];
     [_topBar addSubview:_countLabel];
@@ -535,16 +526,17 @@
         [_settingsButton.heightAnchor constraintEqualToConstant:62.0],
         [_settingsButton.widthAnchor constraintGreaterThanOrEqualToConstant:190.0],
 
-        [_countLabel.trailingAnchor constraintEqualToAnchor:_settingsButton.leadingAnchor constant:-24.0],
-        [_countLabel.centerYAnchor constraintEqualToAnchor:_topBar.centerYAnchor],
-        [_countLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:_taglineLabel.trailingAnchor constant:20.0],
+        [_countLabel.leadingAnchor constraintEqualToAnchor:_titleLabel.leadingAnchor],
+        [_countLabel.topAnchor constraintEqualToAnchor:_taglineLabel.topAnchor],
+        [_countLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_settingsButton.leadingAnchor constant:-24.0],
+        [_taglineLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_settingsButton.leadingAnchor constant:-24.0],
     ]];
 }
 
 - (void)buildCollectionView {
     UICollectionViewFlowLayout* layout = [[UICollectionViewFlowLayout alloc] init];
     layout.minimumInteritemSpacing = 32.0;
-    layout.minimumLineSpacing = 24.0;
+    layout.minimumLineSpacing = 32.0;
     layout.sectionInset = UIEdgeInsetsZero;
     layout.scrollDirection = UICollectionViewScrollDirectionVertical;
     _collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
@@ -562,7 +554,7 @@
 
     UILayoutGuide* safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [_collectionView.topAnchor constraintEqualToAnchor:_topBar.bottomAnchor constant:18.0],
+        [_collectionView.topAnchor constraintEqualToAnchor:_topBar.bottomAnchor constant:30.0],
         [_collectionView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [_collectionView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [_collectionView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
@@ -588,19 +580,7 @@
         [_emptyStateView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
     ]];
 
-    UIView* mark = [[UIView alloc] initWithFrame:CGRectZero];
-    mark.translatesAutoresizingMaskIntoConstraints = NO;
-    mark.backgroundColor = MoonArcTVColor(MoonArcColorTokenAccent);
-    mark.layer.cornerRadius = 20.0;
-    mark.layer.cornerCurve = kCACornerCurveContinuous;
-    [mark.widthAnchor constraintEqualToConstant:88.0].active = YES;
-    [mark.heightAnchor constraintEqualToConstant:88.0].active = YES;
-    UIImageView* markIcon = MoonArcTVSymbolView(@"moon.stars.fill", 40.0, [UIColor whiteColor]);
-    [mark addSubview:markIcon];
-    [NSLayoutConstraint activateConstraints:@[
-        [markIcon.centerXAnchor constraintEqualToAnchor:mark.centerXAnchor],
-        [markIcon.centerYAnchor constraintEqualToAnchor:mark.centerYAnchor],
-    ]];
+    UIImageView* mark = MoonArcTVBrandMarkView(96.0);
 
     _emptyTitleLabel = MoonArcTVLabel(MoonArcLocalized(@"No PCs Yet"), MoonArcTVFont(52.0, UIFontWeightBold), MoonArcColorForToken(MoonArcColorTokenLabel));
     _emptyTitleLabel.textAlignment = NSTextAlignmentCenter;
@@ -611,7 +591,7 @@
     UIStackView* steps = [[UIStackView alloc] init];
     steps.translatesAutoresizingMaskIntoConstraints = NO;
     steps.axis = UILayoutConstraintAxisHorizontal;
-    steps.spacing = 24.0;
+    steps.spacing = 48.0;
     steps.distribution = UIStackViewDistributionFillEqually;
     steps.alignment = UIStackViewAlignmentFill;
 
@@ -629,13 +609,10 @@
     for (NSUInteger i = 0; i < stepTitles.count; i++) {
         UIView* card = [[UIView alloc] initWithFrame:CGRectZero];
         card.translatesAutoresizingMaskIntoConstraints = NO;
-        card.backgroundColor = MoonArcTVColor(MoonArcColorTokenSurface);
-        card.layer.cornerRadius = 16.0;
-        card.layer.cornerCurve = kCACornerCurveContinuous;
-        card.layer.borderWidth = 1.0;
-        card.layer.borderColor = [MoonArcTVColor(MoonArcColorTokenSeparator) CGColor];
+        // Steps are plain text columns, not objects: no card chrome.
+        card.backgroundColor = [UIColor clearColor];
         UIStackView* inner = [[UIStackView alloc] initWithArrangedSubviews:@[
-            MoonArcTVSymbolView(stepSymbols[i], 30.0, MoonArcColorForToken(MoonArcColorTokenAccent)),
+            MoonArcTVSymbolView(stepSymbols[i], 30.0, MoonArcColorForToken(MoonArcColorTokenSecondaryLabel)),
             ({ UILabel* l = MoonArcTVLabel(stepTitles[i], MoonArcTVFont(24.0, UIFontWeightSemibold), MoonArcColorForToken(MoonArcColorTokenLabel)); l.numberOfLines = 1; l.adjustsFontSizeToFitWidth = YES; l.minimumScaleFactor = 0.8; l; }),
             ({ UILabel* l = MoonArcTVLabel(stepBodies[i], MoonArcTVFont(19.0, UIFontWeightRegular), MoonArcColorForToken(MoonArcColorTokenSecondaryLabel)); l.numberOfLines = 3; l; })
         ]];
@@ -645,11 +622,11 @@
         inner.spacing = 12.0;
         [card addSubview:inner];
         [NSLayoutConstraint activateConstraints:@[
-            [inner.topAnchor constraintEqualToAnchor:card.topAnchor constant:24.0],
-            [inner.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:24.0],
-            [inner.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-24.0],
-            [card.heightAnchor constraintEqualToConstant:200.0],
-            [card.widthAnchor constraintEqualToConstant:500.0],
+            [inner.topAnchor constraintEqualToAnchor:card.topAnchor constant:8.0],
+            [inner.leadingAnchor constraintEqualToAnchor:card.leadingAnchor],
+            [inner.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
+            [card.heightAnchor constraintEqualToConstant:176.0],
+            [card.widthAnchor constraintEqualToConstant:460.0],
         ]];
         [steps addArrangedSubview:card];
     }
@@ -690,7 +667,10 @@
     orbit.axis = UILayoutConstraintAxisVertical;
     orbit.alignment = UIStackViewAlignmentCenter;
     orbit.spacing = 18.0;
-    [orbit setCustomSpacing:8.0 afterView:_emptySubtitleLabel];
+    [orbit setCustomSpacing:28.0 afterView:mark];
+    [orbit setCustomSpacing:8.0 afterView:_emptyTitleLabel];
+    [orbit setCustomSpacing:44.0 afterView:_emptySubtitleLabel];
+    [orbit setCustomSpacing:28.0 afterView:buttons];
     [_emptyStateView addSubview:orbit];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -728,12 +708,13 @@
         columns = 2;
         itemWidth = floor((available - spacing) / 2.0);
     }
+    // Ring (116) + padding; the clean variant drops the last-played line.
     BOOL clean = MoonArcCleanHostCardsEnabled();
-    CGFloat itemHeight = clean ? 168.0 : 252.0;
+    CGFloat itemHeight = clean ? 172.0 : 196.0;
     if (!CGSizeEqualToSize(layout.itemSize, CGSizeMake(itemWidth, itemHeight))) {
         layout.itemSize = CGSizeMake(itemWidth, itemHeight);
         layout.minimumInteritemSpacing = spacing;
-        layout.minimumLineSpacing = 24.0;
+        layout.minimumLineSpacing = 32.0;
         [layout invalidateLayout];
     }
 }
@@ -799,6 +780,9 @@
     _emptyStateView.hidden = !empty;
     _collectionView.hidden = empty;
     _countLabel.hidden = empty;
+    _taglineLabel.hidden = !empty;
+    // With no PC yet the centred button is the one primary action.
+    _addPCButton.primaryStyle = !empty;
     _countLabel.text = [self headerSubtitleText];
     _emptyTitleLabel.hidden = NO;
     _emptySubtitleLabel.hidden = NO;

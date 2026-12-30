@@ -7,6 +7,9 @@
 //
 
 #import "MainFrameViewController+Internal.h"
+#if !TARGET_OS_TV
+#import "MoonArcCoverArt.h"
+#endif
 
 #if !TARGET_OS_TV
 @implementation MoonArcAppGridHeaderView {
@@ -23,11 +26,14 @@
         _accentBar.layer.cornerRadius = MAX(2.5f, MoonArcThemeCornerRadius(1.5f));
         _accentBar.layer.cornerCurve = kCACornerCurveContinuous;
         _accentBar.userInteractionEnabled = NO;
+        // The header is a plain large title now; the bar is kept (hidden) only
+        // because it still carries the host accent colour for callers.
+        _accentBar.hidden = YES;
         _hostIconBadge = [[UIView alloc] init];
         _hostIconBadge.backgroundColor = MoonArcColorForToken(MoonArcColorTokenSurfaceElevated);
-        _hostIconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(9.0);
+        _hostIconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(9.5);
         _hostIconBadge.layer.cornerCurve = kCACornerCurveContinuous;
-        _hostIconBadge.layer.borderWidth = 1.0f;
+        _hostIconBadge.layer.borderWidth = 0.0f;
         _hostIconBadge.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
         _hostIconBadge.userInteractionEnabled = NO;
         _hostIconBadge.hidden = YES;
@@ -50,7 +56,7 @@
         _statusDot.layer.cornerRadius = 4.0;
         _hostTitleLabel = [[UILabel alloc] init];
         _hostTitleLabel.textColor = MoonArcColorForToken(MoonArcColorTokenLabel);
-        _hostTitleLabel.font = MoonArcFontForStyle(MoonArcTextStyleTitle1);
+        _hostTitleLabel.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleTitle1, UIFontWeightHeavy);
         _hostTitleLabel.adjustsFontForContentSizeCategory = YES;
         _hostTitleLabel.numberOfLines = 1;
         _hostTitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -102,14 +108,14 @@
         _hostIconView.tintColor = MoonArcColorForToken(MoonArcColorTokenAccent);
     }
     _hostIconBadge.backgroundColor = MoonArcColorForToken(MoonArcColorTokenSurfaceElevated);
-    _hostIconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(9.0);
+    _hostIconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(9.5);
     _hostIconBadge.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
     [self setNeedsLayout];
 }
 - (void)applyThemeAppearance {
     _accentBar.layer.cornerRadius = MAX(2.5f, MoonArcThemeCornerRadius(1.5f));
     _hostTitleLabel.textColor = MoonArcColorForToken(MoonArcColorTokenLabel);
-    _hostTitleLabel.font = MoonArcFontForStyle(MoonArcTextStyleTitle1);
+    _hostTitleLabel.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleTitle1, UIFontWeightHeavy);
     _hostSubtitleLabel.textColor = MoonArcColorForToken(MoonArcColorTokenSecondaryLabel);
     _hostSubtitleLabel.font = MoonArcFontForStyle(MoonArcTextStyleSubheadline);
     _sectionLabel.textColor = MoonArcColorForToken(MoonArcColorTokenSecondaryLabel);
@@ -122,8 +128,9 @@
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat inset = MoonArcLayoutMarginCompact;
-    CGFloat accentW = 3.0;
-    CGFloat accentGap = MoonArcSpacingSmall;
+    // No accent bar: the title starts at the page margin.
+    CGFloat accentW = 0.0;
+    CGFloat accentGap = 0.0;
     BOOL hasIcon = !_hostIconBadge.hidden;
     const CGFloat iconBadgeSize = 34.0;
     CGFloat textX = inset + accentW + accentGap + (hasIcon ? (iconBadgeSize + 10.0) : 0.0);
@@ -365,8 +372,12 @@
         _skeletonView.hidden = NO;
         [_cardView addSubview:_skeletonView];
     } else {
-        _boxArtView.image = nil;
-        _boxArtView.hidden = YES;
+        // No box art: the generated cover (same gradient and initials as the
+        // grid poster) fills the thumbnail; only Remote Input keeps a glyph.
+        _boxArtView.image = MoonArcCoverArtImage(app.displayName ?: app.name,
+                                                 remoteInputApp ? @"keyboard" : nil,
+                                                 CGSizeMake(56.0, 56.0));
+        _boxArtView.hidden = NO;
         NSString* derivedSymbol = remoteInputApp ? @"keyboard"
             : [UIAppView derivedSymbolNameForAppName:app.displayName ?: app.name];
         _derivedIconView = [[MoonArcDerivedIconView alloc] initWithInitials:[UIAppView derivedInitialsForAppName:app.displayName ?: MoonArcLocalized(@"App")]
@@ -374,7 +385,8 @@
                                                                 symbolName:derivedSymbol];
         _showingDerivedIcon = YES;
         _derivedIconView.hidden = NO;
-        [_cardView addSubview:_derivedIconView];
+        // Neutral monogram kept under the generated cover.
+        [_cardView insertSubview:_derivedIconView belowSubview:_boxArtView];
     }
 
     [self applyFocusBorder];

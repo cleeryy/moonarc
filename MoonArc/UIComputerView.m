@@ -9,6 +9,9 @@
 #import "UIComputerView.h"
 #import "WakeOnLanManager.h"
 #import "LoadingFrameViewController.h"
+#if !TARGET_OS_TV
+#import "MoonArcCoverArt.h"
+#endif
 #import <sys/socket.h>
 #import <netdb.h>
 #import <fcntl.h>
@@ -25,12 +28,15 @@ static const int LABEL_DY = 20;
 #endif
 
 #if !TARGET_OS_TV
-#define kMLCardCornerRadius MoonArcThemeCornerRadius(MoonArcRadiusSmall)
+// Each PC is its own card: 20 pt continuous corners.
+#define kMLCardCornerRadius MoonArcThemeCornerRadius(20.0f)
 #define kMLCardPaddingX MoonArcLayoutMarginCompact
 static const CGFloat kMLCardPaddingY = 14.0f;
 static const CGFloat kMLCardGap = 3.0f;
 static const CGFloat kMLCardGapAX = 4.0f;
 static const CGFloat kMLIconBadgeSize = 38.0f;
+// Outer diameter of the arc ring drawn around the avatar.
+static const CGFloat kMLRingSize = 56.0f;
 
 // A37 neutral Apple palette with system state colors.
 static inline UIColor* mlAccentColor(void) {
@@ -71,6 +77,19 @@ static inline UIColor* mlSeparatorColor(void) {
 }
 static inline UIColor* mlGoodLatencyColor(void) {
     return MoonArcColorForToken(MoonArcColorTokenSecondaryLabel);
+}
+// Same font with tabular (monospaced) digits, so "12 ms" does not jitter.
+// 6 / 0 are kNumberSpacingType / kMonospacedNumbersSelector.
+static UIFont* mlMonospacedDigits(UIFont* font) {
+    if (font == nil) {
+        return nil;
+    }
+    NSDictionary* feature = @{UIFontFeatureTypeIdentifierKey: @6,
+                              UIFontFeatureSelectorIdentifierKey: @0};
+    UIFontDescriptor* descriptor = [font.fontDescriptor fontDescriptorByAddingAttributes:
+                                    @{UIFontDescriptorFeatureSettingsAttribute: @[feature]}];
+    UIFont* result = [UIFont fontWithDescriptor:descriptor size:font.pointSize];
+    return result ?: font;
 }
 static CGFloat mlMeasuredTextHeight(NSString* text, UIFont* font, CGFloat width) {
     if (text.length == 0) {
@@ -113,6 +132,9 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     CGSize _labelSize;
 #if !TARGET_OS_TV
     UIView* _iconBadge;
+    MoonArcArcRingView* _ringView;
+    CAShapeLayer* _addOutline;
+    BOOL _isAddCard;
     UILabel* _hostEmojiLabel;
     UIColor* _accentColor;
     UIView* _statusDot;
@@ -198,11 +220,18 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     self.clipsToBounds = YES;
     _groupPosition = UIComputerViewGroupPositionSingle;
 
+    // The arc ring around the avatar is the status signature: swept with the
+    // moonrise gradient when the PC is online, neutral track when it is not.
+    _ringView = [[MoonArcArcRingView alloc] initWithFrame:CGRectMake(kMLCardPaddingX, 0, kMLRingSize, kMLRingSize)];
+    _ringView.lineWidth = 3.0f;
+    _ringView.active = NO;
+    _ringView.progress = 0.0f;
+
     _iconBadge = [[UIView alloc] initWithFrame:CGRectMake(kMLCardPaddingX, 0, kMLIconBadgeSize, kMLIconBadgeSize)];
     _iconBadge.backgroundColor = mlIconBadgeColor();
-    _iconBadge.layer.cornerRadius = MoonArcRadiusSmall;
+    _iconBadge.layer.cornerRadius = kMLIconBadgeSize * 0.28f;
     _iconBadge.layer.cornerCurve = kCACornerCurveContinuous;
-    _iconBadge.layer.borderWidth = 1.0f;
+    _iconBadge.layer.borderWidth = 0.0f;
     _iconBadge.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
     _iconBadge.userInteractionEnabled = NO;
 
@@ -246,7 +275,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     _statusLabel.lineBreakMode = NSLineBreakByTruncatingTail;
 
     _latencyBadge = [[UILabel alloc] init];
-    _latencyBadge.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleFootnote, UIFontWeightMedium);
+    _latencyBadge.font = mlMonospacedDigits(MoonArcFontForStyleWithWeight(MoonArcTextStyleFootnote, UIFontWeightMedium));
     _latencyBadge.adjustsFontForContentSizeCategory = YES;
     _latencyBadge.textAlignment = NSTextAlignmentRight;
     _latencyBadge.backgroundColor = [UIColor clearColor];
@@ -328,6 +357,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     _separator.userInteractionEnabled = NO;
     _separator.hidden = YES;
 
+    [self addSubview:_ringView];
     [self addSubview:_iconBadge];
     [self addSubview:_hostLabel];
     [self addSubview:_statusDot];
@@ -365,6 +395,24 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
         return;
     }
     _hostIcon.tintColor = mlAccentColor();
+    if (_isAddCard) {
+        // "Add PC" is an action, not a PC: no ring, a dashed accent outline.
+        _ringView.hidden = YES;
+        _iconBadge.backgroundColor = [UIColor clearColor];
+        _iconBadge.layer.borderWidth = 0.0f;
+        if (_addOutline == nil) {
+            _addOutline = [CAShapeLayer layer];
+            _addOutline.fillColor = [UIColor clearColor].CGColor;
+            _addOutline.lineWidth = 1.5f;
+            _addOutline.lineDashPattern = @[@4, @3];
+            [_iconBadge.layer addSublayer:_addOutline];
+        }
+        _addOutline.strokeColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, self.traitCollection) CGColor];
+    } else {
+        _iconBadge.backgroundColor = mlIconBadgeColor();
+        BOOL highContrast = MoonArcHighContrastForTraitCollection(self.traitCollection);
+        _iconBadge.layer.borderWidth = highContrast ? 1.0f : 0.0f;
+    }
     if (_host == nil) {
         if (_hostEmojiLabel != nil) {
             _hostEmojiLabel.hidden = YES;
@@ -409,7 +457,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
 - (void)mlUpdateDynamicAppearance {
 #if !TARGET_OS_TV
     if (_iconBadge != nil) {
-        _iconBadge.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusSmall);
+        _iconBadge.layer.cornerRadius = CGRectGetWidth(_iconBadge.bounds) * 0.28f;
         _iconBadge.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
         [self applyHostIconAppearance];
     }
@@ -421,7 +469,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
         _statusLabel.font = MoonArcFontForStyle(MoonArcTextStyleSubheadline);
     }
     if (_latencyBadge != nil) {
-        _latencyBadge.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleFootnote, UIFontWeightMedium);
+        _latencyBadge.font = mlMonospacedDigits(MoonArcFontForStyleWithWeight(MoonArcTextStyleFootnote, UIFontWeightMedium));
     }
     if (_lastAccessLabel != nil) {
         _lastAccessLabel.font = MoonArcFontForStyle(MoonArcTextStyleCaption2);
@@ -447,7 +495,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
         self.layer.borderWidth = MoonArcFocusBorderWidthForTraitCollection(self.traitCollection);
         self.backgroundColor = mlFocusedCardColor();
     } else {
-        self.backgroundColor = mlCardColor();
+        self.backgroundColor = [self mlRestingCardColor];
         if (self.layer.borderWidth > 0.0f || MoonArcHighContrastForTraitCollection(self.traitCollection)) {
             BOOL high = MoonArcHighContrastForTraitCollection(self.traitCollection);
             self.layer.borderWidth = high ? 1.0f : 0.0f;
@@ -489,7 +537,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     _hostOverlay.layer.opacity = 1.0f;
 #else
     MoonArcAnimate(^{
-        self.backgroundColor = self.layer.borderWidth >= 2.0f ? mlFocusedCardColor() : mlCardColor();
+        self.backgroundColor = self.layer.borderWidth >= 2.0f ? mlFocusedCardColor() : [self mlRestingCardColor];
     }, nil);
 #endif
 }
@@ -516,7 +564,10 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     _statusLabel.font = MoonArcFontForStyle(MoonArcTextStyleSubheadline);
     _statusLabel.textColor = mlSecondaryTextColor();
     _accentColor = nil;
-    _iconBadge.backgroundColor = mlIconBadgeColor();
+    // A quiet row on the screen background, clearly secondary to real PCs.
+    _isAddCard = YES;
+    self.backgroundColor = [self mlRestingCardColor];
+    [self applyHostIconAppearance];
     _chevron.hidden = YES;
     _statusDot.hidden = YES;
     _latencyBadge.hidden = YES;
@@ -558,6 +609,31 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
 }
 
 #if !TARGET_OS_TV
+- (UIColor*)mlRestingCardColor {
+    return _isAddCard ? MoonArcColorForToken(MoonArcColorTokenBackground) : mlCardColor();
+}
+
+// Lays out the ring and, centred inside it, the avatar squircle with its
+// glyph / emoji and the "connecting" spinner.
+- (void)mlLayoutAvatarInRect:(CGRect)ringFrame {
+    CGFloat ring = MIN(CGRectGetWidth(ringFrame), CGRectGetHeight(ringFrame));
+    CGFloat badge = MAX(24.0, ring - (_isAddCard ? 12.0 : 18.0));
+    _ringView.frame = ringFrame;
+    _iconBadge.frame = CGRectMake(CGRectGetMidX(ringFrame) - badge / 2.0,
+                                  CGRectGetMidY(ringFrame) - badge / 2.0,
+                                  badge, badge);
+    _iconBadge.layer.cornerRadius = badge * 0.28;
+    CGFloat glyph = MIN(20.0, badge - 8.0);
+    _hostIcon.frame = CGRectMake((badge - glyph) / 2.0, (badge - glyph) / 2.0, glyph, glyph);
+    _hostEmojiLabel.frame = CGRectMake(0.0, 0.0, badge, badge);
+    _hostSpinner.center = CGPointMake(CGRectGetMidX(ringFrame), CGRectGetMidY(ringFrame));
+    if (_addOutline != nil) {
+        CGRect outlineRect = CGRectInset(CGRectMake(0.0, 0.0, badge, badge), 0.75, 0.75);
+        _addOutline.frame = CGRectMake(0.0, 0.0, badge, badge);
+        _addOutline.path = [UIBezierPath bezierPathWithRoundedRect:outlineRect cornerRadius:badge * 0.28].CGPath;
+    }
+}
+
 + (CGFloat)preferredCardHeightForLandscape:(BOOL)landscape contentSizeCategory:(UIContentSizeCategory)category {
     // Compact native row: name + status/latency (2 main lines) and a discreet
     // last-played footnote. Network info stays in accessibility/details.
@@ -579,7 +655,8 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
         return MAX(clean ? 96.0 : 120.0, h);
     }
     if (clean) {
-        return MAX(64.0, MIN(84.0, h));
+        // Tall enough for the avatar ring even with two text lines only.
+        return MAX(72.0, MIN(84.0, h));
     }
     return MAX(90.0, MIN(96.0, h));
 }
@@ -618,7 +695,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     _textCategory = category;
     _hostLabel.font = MoonArcFontForStyleInCategory(MoonArcTextStyleHeadline, category);
     _statusLabel.font = MoonArcFontForStyleInCategory(MoonArcTextStyleSubheadline, category);
-    _latencyBadge.font = MoonArcFontForStyleWithWeightInCategory(MoonArcTextStyleFootnote, UIFontWeightMedium, category);
+    _latencyBadge.font = mlMonospacedDigits(MoonArcFontForStyleWithWeightInCategory(MoonArcTextStyleFootnote, UIFontWeightMedium, category));
     _lastAccessLabel.font = MoonArcFontForStyleInCategory(MoonArcTextStyleCaption2, category);
     _statsLabel.font = MoonArcFontForStyleInCategory(MoonArcTextStyleCaption, category);
 }
@@ -626,7 +703,8 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
 - (CGFloat)layoutAccessibilityContentForWidth:(CGFloat)w {
     const CGFloat pad = 16.0;
     const CGFloat gap = 6.0;
-    const CGFloat badgeSize = kMLIconBadgeSize;
+    // Leading block: the avatar inside its ring.
+    const CGFloat badgeSize = kMLRingSize;
     UIContentSizeCategory cat = _textCategory ?: UIContentSizeCategoryLarge;
     UIFont* nameFont = _hostLabel.font;
     UIFont* statusFont = _statusLabel.font;
@@ -639,11 +717,8 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
         _hostLabel.lineBreakMode = NSLineBreakByWordWrapping;
         _statusLabel.numberOfLines = 0;
         _statusLabel.lineBreakMode = NSLineBreakByWordWrapping;
-        _iconBadge.frame = CGRectMake(pad, pad, badgeSize, badgeSize);
-        _hostIcon.frame = CGRectMake((badgeSize - 20.0) / 2.0, (badgeSize - 20.0) / 2.0, 20.0, 20.0);
-        _hostEmojiLabel.frame = CGRectMake(0.0, 0.0, badgeSize, badgeSize);
+        [self mlLayoutAvatarInRect:CGRectMake(pad, pad, badgeSize, badgeSize)];
         _hostEmojiLabel.hidden = YES;
-        _hostSpinner.center = CGPointMake(CGRectGetMidX(_iconBadge.frame), CGRectGetMidY(_iconBadge.frame));
         CGFloat nameX = pad + badgeSize + 12.0;
         CGFloat textW = MAX(80.0, w - pad - nameX);
         CGFloat nameH = mlMeasuredLineHeight(_hostLabel.text ?: @"", nameFont, textW);
@@ -671,10 +746,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     CGFloat firstLineH = ceil(nameFont.lineHeight);
     CGFloat nameH = mlMeasuredLineHeight(_hostLabel.text ?: @"", nameFont, nameW);
     CGFloat iconY = pad + MAX(0.0, (MIN(nameH, firstLineH) - badgeSize) / 2.0);
-    _iconBadge.frame = CGRectMake(pad, iconY, badgeSize, badgeSize);
-    _hostIcon.frame = CGRectMake((badgeSize - 20.0) / 2.0, (badgeSize - 20.0) / 2.0, 20.0, 20.0);
-    _hostEmojiLabel.frame = CGRectMake(0.0, 0.0, badgeSize, badgeSize);
-    _hostSpinner.center = CGPointMake(CGRectGetMidX(_iconBadge.frame), CGRectGetMidY(_iconBadge.frame));
+    [self mlLayoutAvatarInRect:CGRectMake(pad, iconY, badgeSize, badgeSize)];
 
     _hostLabel.numberOfLines = 0;
     _hostLabel.lineBreakMode = NSLineBreakByWordWrapping;
@@ -780,11 +852,9 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
         return;
     }
 
-    CGFloat badgeSize = kMLIconBadgeSize;
-    _iconBadge.frame = CGRectMake(kMLCardPaddingX, (h - badgeSize) / 2.0, badgeSize, badgeSize);
-    _hostIcon.frame = CGRectMake((badgeSize - 20.0) / 2.0, (badgeSize - 20.0) / 2.0, 20.0, 20.0);
-    _hostEmojiLabel.frame = CGRectMake(0.0, 0.0, badgeSize, badgeSize);
-    _hostSpinner.center = CGPointMake(CGRectGetMidX(_iconBadge.frame), CGRectGetMidY(_iconBadge.frame));
+    // Leading block: the avatar inside its ring, vertically centred.
+    CGFloat badgeSize = MAX(40.0, MIN(kMLRingSize, h - 16.0));
+    [self mlLayoutAvatarInRect:CGRectMake(kMLCardPaddingX, (h - badgeSize) / 2.0, badgeSize, badgeSize)];
 
     CGFloat gap = kMLCardGap;
 
@@ -924,7 +994,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
             self.layer.borderColor = high
                 ? [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor]
                 : [UIColor clearColor].CGColor;
-            self.backgroundColor = mlCardColor();
+            self.backgroundColor = [self mlRestingCardColor];
         }
     });
 #endif
@@ -994,7 +1064,7 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     NSString* displayName = host.customName.length > 0 ? host.customName : host.name;
     _hostLabel.font = MoonArcFontForStyle(MoonArcTextStyleHeadline);
     _statusLabel.font = MoonArcFontForStyle(MoonArcTextStyleSubheadline);
-    _latencyBadge.font = MoonArcFontForStyleWithWeight(MoonArcTextStyleFootnote, UIFontWeightMedium);
+    _latencyBadge.font = mlMonospacedDigits(MoonArcFontForStyleWithWeight(MoonArcTextStyleFootnote, UIFontWeightMedium));
     _lastAccessLabel.font = MoonArcFontForStyle(MoonArcTextStyleCaption2);
     _statsLabel.font = MoonArcFontForStyle(MoonArcTextStyleCaption);
     _hostLabel.text = displayName;
@@ -1028,6 +1098,16 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     _accentColor = MoonArcHostAccentColor(host);
     _iconBadge.backgroundColor = mlIconBadgeColor();
 
+    // Arc ring: swept with the moonrise gradient while the PC answers, its
+    // length following the latency; neutral track when offline or unknown.
+    BOOL ringActive = (host.state == StateOnline);
+    CGFloat ringProgress = ringActive ? MoonArcArcProgressForLatency((NSInteger)host.latencyMs) : 0.0;
+    _ringView.hidden = NO;
+    if (_ringView.active != ringActive || fabs(_ringView.progress - ringProgress) > 0.01) {
+        _ringView.active = ringActive;
+        [_ringView setProgress:ringProgress animated:(self.window != nil && MoonArcAnimationsEnabled())];
+    }
+
     // Network path/address are kept for accessibility, details and Copy Address,
     // but no longer drawn on the card.
     NSString* path = [host networkPathLabel];
@@ -1043,8 +1123,9 @@ static CGFloat mlMeasuredLineHeight(NSString* text, UIFont* font, CGFloat width)
     NSString* quality = [host latencyQualityLabel];
     if (host.state == StateOnline && host.latencyMs > 0) {
         _latencyBadge.hidden = clean;
-        _latencyBadge.text = MoonArcLocalizedFormat(@"%ld ms · %@", (long)host.latencyMs, quality);
-        // Latency stays quiet (secondary label); state is carried by the dot.
+        // The number with its unit; quality is carried by the ring sweep.
+        _latencyBadge.text = [NSString stringWithFormat:@"%ld ms", (long)host.latencyMs];
+        // Latency stays quiet (secondary label); state is carried by the ring and dot.
         _latencyBadge.textColor = mlSecondaryTextColor();
         _latencyBadge.accessibilityLabel = MoonArcLocalizedFormat(@"Latency %ld milliseconds, %@ quality", (long)host.latencyMs, quality);
     } else {

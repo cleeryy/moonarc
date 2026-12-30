@@ -86,7 +86,7 @@ static NSString* TVOnOff(BOOL value) {
         self.backgroundColor = [UIColor clearColor];
         self.contentView.backgroundColor = [UIColor clearColor];
         self.selectionStyle = UITableViewCellSelectionStyleNone;
-        // tvOS: avoid the system focus overlay (our card provides the single blue ring).
+        // tvOS: avoid the system focus overlay (our row provides the fill change and accent ring).
         self.focusStyle = UITableViewCellFocusStyleCustom;
         self.clipsToBounds = NO;
         self.contentView.clipsToBounds = NO;
@@ -95,7 +95,7 @@ static NSString* TVOnOff(BOOL value) {
         _cardView.translatesAutoresizingMaskIntoConstraints = YES;
         _cardView.userInteractionEnabled = NO;
         _cardView.layer.cornerCurve = kCACornerCurveContinuous;
-        _cardView.layer.borderWidth = 1.2;
+        _cardView.layer.cornerRadius = MoonArcTVRowRadius;
         _cardView.isAccessibilityElement = NO;
         [self.contentView addSubview:_cardView];
 
@@ -176,25 +176,20 @@ static NSString* TVOnOff(BOOL value) {
 - (void)applyAppearance {
     UITraitCollection* traits = self.traitCollection;
     UIColor* accent = MoonArcTVColorInTraits(MoonArcColorTokenAccent, traits);
-    UIColor* separator = MoonArcTVColorInTraits(MoonArcColorTokenSeparator, traits);
-    UIColor* surface = MoonArcTVColorInTraits(MoonArcColorTokenSurface, traits);
-    UIColor* surfaceFocused = MoonArcTVColorInTraits(MoonArcColorTokenSurfaceFocused, traits);
     UIColor* label = MoonArcTVColorInTraits(MoonArcColorTokenLabel, traits);
     UIColor* secondary = MoonArcTVColorInTraits(MoonArcColorTokenSecondaryLabel, traits);
-    UIColor* controlFill = MoonArcTVColorInTraits(MoonArcColorTokenControlFill, traits);
-    UIColor* onAccent = MoonArcTVColorInTraits(MoonArcColorTokenOnAccent, traits);
-    BOOL high = MoonArcTVHighContrast(traits);
+    UIColor* tertiary = MoonArcTVColorInTraits(MoonArcColorTokenTertiaryLabel, traits);
 
-    _cardView.layer.cornerRadius = 14.0;
-    _cardView.backgroundColor = (_focused ? surfaceFocused : surface);
-    _cardView.layer.borderColor = (_focused ? accent : separator).CGColor;
-    _cardView.layer.borderWidth = _focused ? (high ? 4.0 : 3.0) : 1.0;
+    // Same focus language as the PC cards: neutral fill change + accent ring.
+    _cardView.layer.cornerRadius = MoonArcTVRowRadius;
+    MoonArcTVApplyCardFocus(_cardView, _focused, traits);
 
+    // Row glyphs are neutral; the accent is kept for selection (check, switch) and focus.
     _titleLabel.textColor = _row.destructive ? [UIColor systemRedColor] : label;
     _valueLabel.textColor = secondary;
-    _chevronView.tintColor = secondary;
-    _rowIconView.tintColor = _row.destructive ? [UIColor systemRedColor] : accent;
-    _checkView.tintColor = (_row.switchOn ? accent : secondary);
+    _chevronView.tintColor = tertiary;
+    _rowIconView.tintColor = _row.destructive ? [UIColor systemRedColor] : secondary;
+    _checkView.tintColor = (_row.switchOn ? accent : tertiary);
 
     BOOL isToggle = _row.kind == MoonArcTVSettingRowKindToggle;
     if (isToggle) {
@@ -205,11 +200,8 @@ static NSString* TVOnOff(BOOL value) {
 
 - (void)applyFocusState:(BOOL)focused {
     _focused = focused;
-    if (MoonArcTVAnimationsEnabled()) {
-        self.contentView.transform = focused ? CGAffineTransformMakeScale(1.01, 1.01) : CGAffineTransformIdentity;
-    } else {
-        self.contentView.transform = CGAffineTransformIdentity;
-    }
+    // Wide rows lift less than cards so they stay inside the pane.
+    MoonArcTVApplyFocusLift(self.contentView, focused, 1.02);
     [self applyAppearance];
 }
 
@@ -227,10 +219,11 @@ static NSString* TVOnOff(BOOL value) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     _cardView.frame = CGRectInset(self.contentView.bounds, 0.0, 4.0);
+    self.contentView.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_cardView.frame cornerRadius:MoonArcTVRowRadius].CGPath;
     CGFloat w = _cardView.bounds.size.width;
     CGFloat h = _cardView.bounds.size.height;
     CGFloat iconSize = _row.symbolName.length > 0 ? 30.0 : 0.0;
-    CGFloat left = 24.0;
+    CGFloat left = 28.0;
     _rowIconView.frame = _row.symbolName.length > 0 ? CGRectMake(left, floor((h - iconSize) / 2.0), iconSize, iconSize) : CGRectZero;
     CGFloat titleX = left + (_row.symbolName.length > 0 ? iconSize + 16.0 : 0.0);
     BOOL isToggle = _row.kind == MoonArcTVSettingRowKindToggle;
@@ -379,7 +372,7 @@ static NSString* TVOnOff(BOOL value) {
     UIStackView* stack = [[UIStackView alloc] init];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 14.0;
+    stack.spacing = 6.0;
     stack.alignment = UIStackViewAlignmentFill;
     stack.accessibilityIdentifier = @"tvSettingsSidebar";
     [self.view addSubview:stack];
@@ -402,11 +395,13 @@ static NSString* TVOnOff(BOOL value) {
                                                                              symbol:symbols[i]
                                                                             primary:NO];
         button.leftAligned = YES;
+        // Sidebar rows are plain text; only the selected category is filled.
+        button.quietStyle = YES;
         button.focusScale = 1.03;
         button.tag = i;
         button.accessibilityIdentifier = [NSString stringWithFormat:@"tvSettingsCategory%ld", (long)i];
         [button addTarget:self action:@selector(categoryTapped:) forControlEvents:UIControlEventPrimaryActionTriggered];
-        [button.heightAnchor constraintEqualToConstant:88.0].active = YES;
+        [button.heightAnchor constraintEqualToConstant:84.0].active = YES;
         [stack addArrangedSubview:button];
         [_categoryButtons addObject:button];
     }
@@ -959,9 +954,10 @@ static void tvWriteLegacyDefaults(NSInteger bitrate,
     if (title.length == 0) return nil;
     UIView* container = [[UIView alloc] initWithFrame:CGRectMake(0.0, 0.0, 100.0, 54.0)];
     container.backgroundColor = [UIColor clearColor];
-    UILabel* label = MoonArcTVLabel(title, MoonArcTVFont(23.0, UIFontWeightSemibold), MoonArcColorForToken(MoonArcColorTokenSecondaryLabel));
+    // Section headers are quiet text aligned with the row content, not chrome.
+    UILabel* label = MoonArcTVLabel(title, MoonArcTVFont(22.0, UIFontWeightRegular), MoonArcColorForToken(MoonArcColorTokenSecondaryLabel));
     label.translatesAutoresizingMaskIntoConstraints = YES;
-    label.frame = CGRectMake(8.0, 18.0, MAX(100.0, tableView.bounds.size.width - 16.0), 32.0);
+    label.frame = CGRectMake(28.0, 18.0, MAX(100.0, tableView.bounds.size.width - 56.0), 32.0);
     label.accessibilityTraits = UIAccessibilityTraitHeader;
     [container addSubview:label];
     return container;

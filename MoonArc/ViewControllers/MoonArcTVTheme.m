@@ -7,6 +7,7 @@
 
 #import "MoonArcTVTheme.h"
 #import "TemporaryHost.h"
+#import "MoonArcCoverArt.h"
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>
 
@@ -59,6 +60,75 @@ BOOL MoonArcTVAnimationsEnabled(void) {
 
 BOOL MoonArcTVHighContrast(UITraitCollection* traits) {
     return MoonArcHighContrastForTraitCollection(traits);
+}
+
+void MoonArcTVApplyFocusLift(UIView* view, BOOL focused, CGFloat scale) {
+    if (view == nil) return;
+    BOOL lift = focused && MoonArcTVAnimationsEnabled();
+    view.transform = lift ? CGAffineTransformMakeScale(scale, scale) : CGAffineTransformIdentity;
+    // Shadows only read on light backgrounds; dark mode stays flat.
+    BOOL dark = (view.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+    CALayer* layer = view.layer;
+    layer.masksToBounds = NO;
+    layer.shadowColor = [UIColor blackColor].CGColor;
+    layer.shadowOffset = CGSizeMake(0.0, focused ? 16.0 : 0.0);
+    layer.shadowRadius = focused ? 24.0f : 0.0f;
+    layer.shadowOpacity = (focused && !dark) ? 0.22f : 0.0f;
+}
+
+void MoonArcTVApplyCardFocus(UIView* card, BOOL focused, UITraitCollection* traits) {
+    if (card == nil) return;
+    UIColor* accent = MoonArcTVColorInTraits(MoonArcColorTokenAccent, traits);
+    UIColor* separator = MoonArcTVColorInTraits(MoonArcColorTokenSeparator, traits);
+    UIColor* surface = MoonArcTVColorInTraits(MoonArcColorTokenSurface, traits);
+    UIColor* surfaceFocused = MoonArcTVColorInTraits(MoonArcColorTokenSurfaceFocused, traits);
+    card.backgroundColor = focused ? surfaceFocused : surface;
+    card.layer.borderColor = (focused ? accent : separator).CGColor;
+    card.layer.borderWidth = focused ? 4.0 : 1.0;
+}
+
+UIImageView* MoonArcTVBrandMarkView(CGFloat side) {
+    CGFloat s = MAX(24.0, side);
+    NSArray<UIColor*>* stops = MoonArcMoonriseColors();
+    UIColor* fallback = [MoonArcColorForToken(MoonArcColorTokenAccent) copy];
+    UIImage* glyph = MoonArcTVSymbol(@"moon.stars.fill", s * 0.44, UIFontWeightSemibold);
+    glyph = [glyph imageWithTintColor:[UIColor whiteColor] renderingMode:UIImageRenderingModeAlwaysOriginal];
+    UIGraphicsImageRenderer* renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(s, s)];
+    UIImage* image = [renderer imageWithActions:^(UIGraphicsImageRendererContext* context) {
+        CGContextRef cg = context.CGContext;
+        CGRect bounds = CGRectMake(0.0, 0.0, s, s);
+        [[UIBezierPath bezierPathWithRoundedRect:bounds cornerRadius:s * 0.28] addClip];
+        CGGradientRef gradient = NULL;
+        if (stops.count >= 2) {
+            NSMutableArray* cgColors = [NSMutableArray array];
+            for (UIColor* color in stops) {
+                [cgColors addObject:(__bridge id)color.CGColor];
+            }
+            CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+            gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)cgColors, NULL);
+            CGColorSpaceRelease(space);
+        }
+        if (gradient != NULL) {
+            CGContextDrawLinearGradient(cg, gradient, CGPointMake(0.0, s), CGPointMake(s, 0.0),
+                                        kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+            CGGradientRelease(gradient);
+        } else {
+            [fallback setFill];
+            UIRectFill(bounds);
+        }
+        if (glyph != nil) {
+            CGSize g = glyph.size;
+            [glyph drawInRect:CGRectMake((s - g.width) / 2.0, (s - g.height) / 2.0, g.width, g.height)];
+        }
+    }];
+    UIImageView* view = [[UIImageView alloc] initWithImage:image];
+    view.translatesAutoresizingMaskIntoConstraints = NO;
+    view.contentMode = UIViewContentModeScaleAspectFit;
+    view.isAccessibilityElement = NO;
+    view.userInteractionEnabled = NO;
+    [view.widthAnchor constraintEqualToConstant:s].active = YES;
+    [view.heightAnchor constraintEqualToConstant:s].active = YES;
+    return view;
 }
 
 NSString* MoonArcTVHostStatusText(TemporaryHost* host) {
@@ -334,11 +404,11 @@ static NSString* mtvHostInitials(NSString* name) {
 - (void)refreshAppearance {
     UITraitCollection* traits = self.traitCollection;
     CGFloat side = MAX(24.0, _size);
-    _badgeView.layer.cornerRadius = MIN(20.0, side * 0.24);
+    // Avatars are squircles at ~28% of their side.
+    _badgeView.layer.cornerRadius = side * 0.28;
     _badgeView.layer.cornerCurve = kCACornerCurveContinuous;
-    _badgeView.layer.borderWidth = 1.0;
-    UIColor* accent = MoonArcTVColorInTraits(MoonArcColorTokenAccent, traits);
-    UIColor* surface = MoonArcTVColorInTraits(MoonArcColorTokenSurfaceElevated, traits);
+    _badgeView.layer.borderWidth = MoonArcTVHighContrast(traits) ? 1.0 : 0.0;
+    UIColor* surface = MoonArcTVColorInTraits(MoonArcColorTokenControlFill, traits);
     UIColor* label = MoonArcTVColorInTraits(MoonArcColorTokenLabel, traits);
     UIColor* separator = MoonArcTVColorInTraits(MoonArcColorTokenSeparator, traits);
 
@@ -356,7 +426,7 @@ static NSString* mtvHostInitials(NSString* name) {
     } else if (_host != nil && _host.customSymbolName.length > 0) {
         _renderedSymbolName = _host.customSymbolName;
         _symbolView.image = MoonArcTVSymbol(_host.customSymbolName, _size * 0.44, UIFontWeightMedium);
-        _symbolView.tintColor = accent;
+        _symbolView.tintColor = label;
         _symbolView.hidden = NO;
     } else if (_host != nil) {
         _initialLabel.text = mtvHostInitials([_host displayName]);
@@ -387,7 +457,7 @@ static NSString* mtvHostInitials(NSString* name) {
         _itemTitle = [title copy] ?: @"";
         _itemSymbolName = [symbol copy];
         _primaryStyle = primary;
-        _focusScale = 1.05;
+        _focusScale = 1.06;
         self.translatesAutoresizingMaskIntoConstraints = NO;
         self.backgroundColor = [UIColor clearColor];
         self.clipsToBounds = NO;
@@ -459,6 +529,11 @@ static NSString* mtvHostInitials(NSString* name) {
     [self invalidateIntrinsicContentSize];
     [self refreshAppearance];
     [self setNeedsLayout];
+}
+
+- (void)setQuietStyle:(BOOL)quietStyle {
+    _quietStyle = quietStyle;
+    [self refreshAppearance];
 }
 
 - (void)setCompactStyle:(BOOL)compactStyle {
@@ -535,8 +610,9 @@ static NSString* mtvHostInitials(NSString* name) {
         self.transform = CGAffineTransformIdentity;
     }
     [self refreshAppearance];
-    self.layer.shadowOpacity = focused ? 0.32f : 0.0f;
-    self.layer.shadowRadius = focused ? 16.0f : 0.0f;
+    BOOL dark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+    self.layer.shadowOpacity = (focused && !dark) ? 0.22f : 0.0f;
+    self.layer.shadowRadius = focused ? 18.0f : 0.0f;
     self.alpha = 1.0;
 }
 
@@ -546,7 +622,8 @@ static NSString* mtvHostInitials(NSString* name) {
     UIColor* label = MoonArcTVColorInTraits(MoonArcColorTokenLabel, traits);
     UIColor* secondary = MoonArcTVColorInTraits(MoonArcColorTokenSecondaryLabel, traits);
     UIColor* surface = MoonArcTVColorInTraits(MoonArcColorTokenSurface, traits);
-    UIColor* surfaceElevated = MoonArcTVColorInTraits(MoonArcColorTokenSurfaceElevated, traits);
+    UIColor* background = MoonArcTVColorInTraits(MoonArcColorTokenBackground, traits);
+    UIColor* controlFill = MoonArcTVColorInTraits(MoonArcColorTokenControlFill, traits);
     UIColor* separator = MoonArcTVColorInTraits(MoonArcColorTokenSeparator, traits);
     UIColor* destructive = [UIColor systemRedColor];
     BOOL high = MoonArcTVHighContrast(traits);
@@ -554,40 +631,47 @@ static NSString* mtvHostInitials(NSString* name) {
     UIFont* font = MoonArcTVFont(_leftAligned ? 26.0 : (_compactStyle ? 22.0 : 26.0), UIFontWeightMedium);
     _titleLabel.font = font;
 
+    // One focus language: the focused control lifts and takes the label colour
+    // as its fill (inverted text). The accent button keeps its fill and gains
+    // a ring instead, so there is still only one accent-filled control.
     UIColor* bg;
     UIColor* fg;
     if (_primaryStyle) {
         bg = accent;
         fg = [UIColor whiteColor];
-    } else if (_destructiveStyle) {
-        bg = surface;
-        fg = destructive;
+    } else if (_focused) {
+        bg = label;
+        fg = _destructiveStyle ? destructive : background;
     } else if (_selectedItem) {
-        bg = surfaceElevated;
+        bg = controlFill;
         fg = label;
+    } else if (_quietStyle) {
+        bg = [UIColor clearColor];
+        fg = _destructiveStyle ? destructive : secondary;
     } else {
         bg = surface;
-        fg = label;
+        fg = _destructiveStyle ? destructive : label;
     }
     _titleLabel.textColor = fg;
     _iconView.tintColor = fg;
     self.backgroundColor = bg;
     self.layer.cornerCurve = kCACornerCurveContinuous;
     CGFloat height = MAX(44.0, self.bounds.size.height > 0 ? self.bounds.size.height : (_compactStyle ? 60.0 : 68.0));
-    self.layer.cornerRadius = _leftAligned ? 14.0 : height / 2.0;
-    self.layer.borderWidth = _focused ? (high ? 4.0 : 3.0) : (_selectedItem ? 1.5 : 1.0);
-    if (_focused) {
-        self.layer.borderColor = (_primaryStyle ? [[UIColor whiteColor] colorWithAlphaComponent:0.9] : accent).CGColor;
-    } else if (_selectedItem) {
-        self.layer.borderColor = [accent colorWithAlphaComponent:0.85].CGColor;
+    self.layer.cornerRadius = _leftAligned ? MoonArcTVRowRadius : height / 2.0;
+    if (_focused && (_primaryStyle || high)) {
+        self.layer.borderWidth = 4.0;
+        self.layer.borderColor = (_primaryStyle ? label : accent).CGColor;
+    } else if (high && !_primaryStyle) {
+        self.layer.borderWidth = 1.0;
+        self.layer.borderColor = secondary.CGColor;
     } else {
+        self.layer.borderWidth = 0.0;
         self.layer.borderColor = separator.CGColor;
     }
     self.layer.shadowColor = [UIColor blackColor].CGColor;
     self.layer.shadowOffset = CGSizeMake(0.0, 10.0);
     self.clipsToBounds = NO;
     self.layer.masksToBounds = NO;
-    (void)secondary;
     [self setNeedsLayout];
 }
 
@@ -598,7 +682,7 @@ static NSString* mtvHostInitials(NSString* name) {
     CGFloat spacing = _compactStyle ? 8.0 : 10.0;
     BOOL hasIcon = _itemSymbolName.length > 0;
     CGFloat height = self.bounds.size.height > 0 ? self.bounds.size.height : (_compactStyle ? 60.0 : 68.0);
-    self.layer.cornerRadius = _leftAligned ? 14.0 : height / 2.0;
+    self.layer.cornerRadius = _leftAligned ? MoonArcTVRowRadius : height / 2.0;
 
     if (_leftAligned) {
         CGFloat left = 22.0;
