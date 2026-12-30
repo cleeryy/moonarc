@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 #
-# MoonArc TV — A35 tvOS build + SHADOW_SELFTEST=tv + simulator screenshots.
+# MoonArc TV — A35 tvOS build + MOONARC_SELFTEST=tv + simulator screenshots.
 #
 # Runs on the Mac build host over SSH (same remote repo/derived data as the iOS
 # script). It:
-#   1. builds the "Moonlight TV" scheme (Debug by default, appletvsimulator)
+#   1. builds the "MoonArc TV" scheme (Debug by default, appletvsimulator)
 #   2. finds or creates an Apple TV 4K (3rd gen, 1080p) simulator named
 #      "MoonArc TV" (requires the tvOS simulator runtime, see below)
-#   3. installs the app fresh and runs SHADOW_SELFTEST=tv until TV_SELFTEST_DONE
+#   3. installs the app fresh and runs MOONARC_SELFTEST=tv until TV_SELFTEST_DONE
 #   4. collects Documents/selftest/tv_results.txt
 #   5. launches preview modes and saves 1080p PNGs via `simctl io screenshot`:
 #      tv-hosts.png, tv-apps.png, tv-settings.png, tv-typography.png,
@@ -28,7 +28,7 @@
 #   MAC_SSH_KEY         Optional SSH identity (default ~/.ssh/id_ed25519 if present)
 #   TV_UDID             Apple TV simulator UDID (default: auto-find/create "MoonArc TV")
 #   TV_DEVICE_NAME      Simulator name when auto-creating (default "MoonArc TV")
-#   BUNDLE_ID           App bundle id (default com.moonlight-stream.Moonlight)
+#   BUNDLE_ID           App bundle id (default org.moonarc.moonarc)
 #   REMOTE_REPO         Repo path on the Mac (default remote $HOME/moonarc)
 #   TV_DERIVED_DATA     DerivedData path on the Mac (default remote $HOME/moonarc-build-tv)
 #   SKIP_BUILD          Set to 1 to reuse the installed app
@@ -42,7 +42,7 @@ MAC_HOST="${MAC_HOST:-build-mac}"
 MAC_SSH_KEY="${MAC_SSH_KEY:-$HOME/.ssh/id_ed25519}"
 TV_UDID="${TV_UDID:-}"
 TV_DEVICE_NAME="${TV_DEVICE_NAME:-MoonArc TV}"
-BUNDLE_ID="${BUNDLE_ID:-com.moonlight-stream.Moonlight}"
+BUNDLE_ID="${BUNDLE_ID:-org.moonarc.moonarc}"
 REMOTE_REPO="${REMOTE_REPO:-}"
 TV_DERIVED_DATA="${TV_DERIVED_DATA:-}"
 SKIP_BUILD="${SKIP_BUILD:-0}"
@@ -80,7 +80,7 @@ if ! ssh "${SSH_OPTS[@]}" "$MAC_HOST" "${REMOTE_ENV}bash -s" > "$STREAM_FILE" <<
 set -u
 : "${TV_UDID:=}"
 : "${TV_DEVICE_NAME:=MoonArc TV}"
-: "${BUNDLE_ID:=com.moonlight-stream.Moonlight}"
+: "${BUNDLE_ID:=org.moonarc.moonarc}"
 : "${SKIP_BUILD:=0}"
 : "${TV_PREVIEW_WAIT:=4}"
 REPO_DIR="${REPO_DIR:-$HOME/moonarc}"
@@ -90,12 +90,12 @@ log() { printf '[tv] %s\n' "$*" >&2; }
 die() { printf '[tv] ERROR: %s\n' "$*" >&2; exit 1; }
 
 cd "$REPO_DIR" || die "repo not found: $REPO_DIR"
-APP_PATH="$DERIVED_DATA/Build/Products/Debug-appletvsimulator/Moonlight TV.app"
+APP_PATH="$DERIVED_DATA/Build/Products/Debug-appletvsimulator/MoonArc TV.app"
 
 if [ "$SKIP_BUILD" != "1" ]; then
-    log "building Moonlight TV (Debug, appletvsimulator) in $REPO_DIR"
+    log "building MoonArc TV (Debug, appletvsimulator) in $REPO_DIR"
     BUILD_LOG="${TMPDIR:-/tmp}/moonarc-tv-build.$$.log"
-    xcodebuild -project Moonlight.xcodeproj -scheme "Moonlight TV" -configuration Debug \
+    xcodebuild -project MoonArc.xcodeproj -scheme "MoonArc TV" -configuration Debug \
         -sdk appletvsimulator -destination "generic/platform=tvOS Simulator" \
         -derivedDataPath "$DERIVED_DATA" CODE_SIGNING_ALLOWED=NO build >"$BUILD_LOG" 2>&1
     BUILD_STATUS=$?
@@ -144,8 +144,8 @@ CONTAINER="$(xcrun simctl get_app_container "$TV_UDID" "$BUNDLE_ID" data 2>/dev/
 RESULTS="$CONTAINER/Documents/selftest/tv_results.txt"
 rm -f "$RESULTS"
 
-log "running SHADOW_SELFTEST=tv"
-SIMCTL_CHILD_SHADOW_SELFTEST=tv xcrun simctl launch "$TV_UDID" "$BUNDLE_ID" >/dev/null || die "launch failed"
+log "running MOONARC_SELFTEST=tv"
+SIMCTL_CHILD_MOONARC_SELFTEST=tv xcrun simctl launch "$TV_UDID" "$BUNDLE_ID" >/dev/null || die "launch failed"
 DONE=0
 for _ in $(seq 1 40); do
     if [ -f "$RESULTS" ] && grep -q "TV_SELFTEST_DONE" "$RESULTS"; then DONE=1; break; fi
@@ -167,7 +167,7 @@ cp "$RESULTS" "$TMPDIR_SHOTS/tv_results.txt"
 capture() {
     name="$1"; screen="$2"; extra="${3:-}"
     xcrun simctl terminate "$TV_UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
-    env SIMCTL_CHILD_SHADOW_PREVIEW_TV="$screen" $extra xcrun simctl launch "$TV_UDID" "$BUNDLE_ID" >/dev/null || return 1
+    env SIMCTL_CHILD_MOONARC_PREVIEW_TV="$screen" $extra xcrun simctl launch "$TV_UDID" "$BUNDLE_ID" >/dev/null || return 1
     sleep "$TV_PREVIEW_WAIT"
     xcrun simctl io "$TV_UDID" screenshot "$TMPDIR_SHOTS/${name}.png" >/dev/null 2>&1 || return 1
     xcrun simctl terminate "$TV_UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
