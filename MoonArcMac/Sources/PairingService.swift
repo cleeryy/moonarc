@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import CryptoKit
 
 enum PairingPhase: String {
     case preparing
@@ -34,6 +35,8 @@ final class PairingService {
     let appVersion: String
     let serverState: String?
     let expectedServerID: String?
+    /// SHA-256 of the server certificate announced by a pairing link (hex), if any.
+    let expectedFingerprint: String?
     let deviceName: String
 
     init(address: String,
@@ -44,6 +47,7 @@ final class PairingService {
          appVersion: String,
          serverState: String? = nil,
          expectedServerID: String? = nil,
+         expectedFingerprint: String? = nil,
          deviceName: String = "MoonArc Mac") {
         self.address = address
         self.httpPort = httpPort
@@ -53,6 +57,7 @@ final class PairingService {
         self.appVersion = appVersion
         self.serverState = serverState
         self.expectedServerID = expectedServerID
+        self.expectedFingerprint = expectedFingerprint
         self.deviceName = deviceName
     }
 
@@ -191,6 +196,16 @@ final class PairingService {
         if status == Int32(LI_PS_OK) {
             guard let pem = pinnedPEM, !pem.isEmpty else {
                 return .failure(status: Int32(LI_PS_CRYPTO_ERROR), detail: "The PC did not present a self-signed certificate")
+            }
+            if let expected = expectedFingerprint, !expected.isEmpty {
+                // The link pinned a certificate: refuse a host that presented another one.
+                let wanted = expected.lowercased().filter { $0.isHexDigit }
+                let actual = TLSMaterial.der(fromPEM: pem).map { der in
+                    SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+                }
+                guard actual == wanted else {
+                    return .failure(status: Int32(LI_PS_SERVER_ID_MISMATCH), detail: nil)
+                }
             }
             progress(.done)
             let serverID = CredentialStore.shared.computeServerID(certPEM: pem, address: address, httpsPort: UInt16(max(0, min(65535, httpsPort))))

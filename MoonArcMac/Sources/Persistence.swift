@@ -192,6 +192,7 @@ final class ClientCredential {
     let certPEM: String
     let keyPEM: String
     private var cachedIdentity: (SecIdentity, [SecCertificate])?
+    private let lock = NSLock()
 
     init(certPEM: String, keyPEM: String) {
         self.certPEM = certPEM
@@ -199,6 +200,8 @@ final class ClientCredential {
     }
 
     func identity() -> (SecIdentity, [SecCertificate])? {
+        lock.lock()
+        defer { lock.unlock() }
         if let cached = cachedIdentity { return cached }
         let built = TLSMaterial.identity(certPEM: certPEM, keyPEM: keyPEM)
         cachedIdentity = built
@@ -212,11 +215,15 @@ final class CredentialStore {
     static let shared = CredentialStore()
     private var cachedClient: ClientCredential?
     private var cachedDeviceID: String?
+    /// Guards the lazy caches: requests for several hosts run concurrently.
+    private let lock = NSRecursiveLock()
 
     private init() {}
 
     /// Stable 16-character hex client id (`uniqueid`).
     var deviceID: String {
+        lock.lock()
+        defer { lock.unlock() }
         if let id = cachedDeviceID { return id }
         AppPaths.ensureDirectories()
         if let existing = try? String(contentsOf: AppPaths.deviceIDFile, encoding: .utf8) {
@@ -239,6 +246,8 @@ final class CredentialStore {
     }
 
     var clientCredential: ClientCredential? {
+        lock.lock()
+        defer { lock.unlock() }
         if let cached = cachedClient { return cached }
         AppPaths.ensureDirectories()
         if let cert = try? String(contentsOf: AppPaths.clientCertFile, encoding: .utf8),
@@ -254,6 +263,8 @@ final class CredentialStore {
     /// Loads the client keypair, generating an RSA-2048 pair with m-c's helper on first use.
     @discardableResult
     func ensureClientCredential() -> ClientCredential? {
+        lock.lock()
+        defer { lock.unlock() }
         if let existing = clientCredential { return existing }
         AppPaths.ensureDirectories()
         let pair: PCLIENT_KEYPAIR? = "RSA".withCString { alg in
@@ -275,9 +286,18 @@ final class CredentialStore {
         guard let certPtr = pair.pointee.clientCertPem, let keyPtr = pair.pointee.clientKeyPem else { return nil }
         let cert = String(cString: certPtr)
         let key = String(cString: keyPtr)
-        try? cert.write(to: AppPaths.clientCertFile, atomically: true, encoding: .utf8)
-        try? key.write(to: AppPaths.clientKeyFile, atomically: true, encoding: .utf8)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: AppPaths.clientKeyFile.path)
+        // The private key is created owner-only, and a failed write fails the call: a keypair
+        // that is not on disk would make a pairing vanish at the next launch.
+        let fm = FileManager.default
+        try? fm.removeItem(at: AppPaths.clientKeyFile)
+        guard fm.createFile(atPath: AppPaths.clientKeyFile.path, contents: Data(key.utf8),
+                            attributes: [.posixPermissions: 0o600]) else { return nil }
+        do {
+            try cert.write(to: AppPaths.clientCertFile, atomically: true, encoding: .utf8)
+        } catch {
+            try? fm.removeItem(at: AppPaths.clientKeyFile)
+            return nil
+        }
         let cred = ClientCredential(certPEM: cert, keyPEM: key)
         cachedClient = cred
         return cred

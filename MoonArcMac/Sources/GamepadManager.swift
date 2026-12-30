@@ -121,8 +121,8 @@ final class GamepadManager {
         if pad.rightShoulder.isPressed { flags |= 0x0200 }
         if pad.leftThumbstickButton?.isPressed == true { flags |= 0x0040 }
         if pad.rightThumbstickButton?.isPressed == true { flags |= 0x0080 }
-        if pad.buttonOptions?.isPressed == true { flags |= 0x0010 }
-        if pad.buttonMenu.isPressed { flags |= 0x0020 }
+        if pad.buttonMenu.isPressed { flags |= 0x0010 } // PLAY_FLAG (Start)
+        if pad.buttonOptions?.isPressed == true { flags |= 0x0020 } // BACK_FLAG (Select)
         if #available(macOS 11.0, *) {
             if pad.buttonHome?.isPressed == true { flags |= 0x0400 }
         }
@@ -134,9 +134,9 @@ final class GamepadManager {
         let lt = UInt8(max(0, min(255, Int(pad.leftTrigger.value * 255))))
         let rt = UInt8(max(0, min(255, Int(pad.rightTrigger.value * 255))))
         let lx = stick(pad.leftThumbstick.xAxis.value)
-        let ly = stick(-pad.leftThumbstick.yAxis.value)
+        let ly = stick(pad.leftThumbstick.yAxis.value)
         let rx = stick(pad.rightThumbstick.xAxis.value)
-        let ry = stick(-pad.rightThumbstick.yAxis.value)
+        let ry = stick(pad.rightThumbstick.yAxis.value)
 
         engine?.sendController(index: slot, mask: maskOverride ?? activeMask(), buttons: flags, lt: lt, rt: rt, lx: lx, ly: ly, rx: rx, ry: ry)
     }

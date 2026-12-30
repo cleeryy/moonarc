@@ -158,12 +158,18 @@ final class StreamSession: ObservableObject {
 
     func toggleOverlay() {
         showOverlay.toggle()
-        if showOverlay { inputView?.endCapture() }
+        if showOverlay {
+            releaseAllKeys()
+            inputView?.endCapture()
+        }
     }
 
     func setOverlay(_ visible: Bool) {
         showOverlay = visible
-        if visible { inputView?.endCapture() }
+        if visible {
+            releaseAllKeys()
+            inputView?.endCapture()
+        }
     }
 
     // MARK: Video layer / input view
@@ -178,12 +184,24 @@ final class StreamSession: ObservableObject {
     }
 
     private func installInputIfNeeded() {
-        guard let engine = engine, gamepad == nil else { return }
-        gamepad = GamepadManager(engine: engine, swapAB: settings.swapABButtons)
+        guard let engine = engine else { return }
+        if gamepad == nil, settings.gamepadEnabled {
+            gamepad = GamepadManager(engine: engine, swapAB: settings.swapABButtons)
+        }
         inputView?.window?.makeFirstResponder(inputView)
     }
 
+    /// Keys currently held on the host. Released when input is paused so nothing stays stuck.
+    private var pressedKeys = Set<UInt16>()
+
+    private func releaseAllKeys() {
+        guard let engine = engine else { pressedKeys.removeAll(); return }
+        for vk in pressedKeys { engine.sendKey(vk: vk, down: false, modifiers: 0) }
+        pressedKeys.removeAll()
+    }
+
     private func teardownInput() {
+        releaseAllKeys()
         gamepad = nil
         inputView?.endCapture()
     }
@@ -222,7 +240,7 @@ final class StreamSession: ObservableObject {
     private func runLive(initialHost: Host) async {
         var host = initialHost
         if let probe = await ServerClient.probe(host: host, timeout: 4) {
-            host.apply(serverInfo: probe.info, latencyMs: probe.latencyMs)
+            host.apply(serverInfo: probe.info, latencyMs: probe.latencyMs, overHTTPS: probe.usedHTTPS)
         }
         if Task.isCancelled || isStopped { return }
         phase = .connecting(stage: Int32(STAGE_NONE))
@@ -471,6 +489,7 @@ final class StreamSession: ObservableObject {
         }
         guard phase == .streaming, !showOverlay, settings.captureKeyboard, let engine = engine else { return false }
         if let vk = KeyMap.vk(for: event.keyCode) {
+            if down { pressedKeys.insert(vk) } else { pressedKeys.remove(vk) }
             engine.sendKey(vk: vk, down: down, modifiers: KeyMap.modifiers(event.modifierFlags))
             return true
         }
@@ -480,6 +499,7 @@ final class StreamSession: ObservableObject {
     func handleFlagsChanged(_ event: NSEvent) -> Bool {
         guard phase == .streaming, !showOverlay, settings.captureKeyboard, let engine = engine else { return false }
         if let mod = KeyMap.modifier(keyCode: event.keyCode, flags: event.modifierFlags) {
+            if mod.down { pressedKeys.insert(mod.vk) } else { pressedKeys.remove(mod.vk) }
             engine.sendKey(vk: mod.vk, down: mod.down, modifiers: KeyMap.modifiers(event.modifierFlags))
             return true
         }
@@ -506,8 +526,10 @@ final class StreamSession: ObservableObject {
             let amount = Int16(clamping: Int(value.rounded()))
             if amount != 0 { engine.sendHighResScroll(amount) }
         } else {
-            let clicks = Int(value.rounded())
-            if clicks != 0 { engine.sendScroll(clicks: clicks) }
+            // Line-based wheels report fractional deltas for slow notches; send them as
+            // high-resolution units (120 per notch) instead of rounding them away.
+            let amount = Int16(clamping: Int((value * 120).rounded()))
+            if amount != 0 { engine.sendHighResScroll(amount) }
         }
     }
 }
