@@ -171,7 +171,7 @@ void MoonArcTVRunSelfTest(MoonArcTVRootViewController* root) {
         // 1. Defaults: SF Rounded typography + neutral system appearance.
         tvSelfCheck(@"defaults.typography.rounded", MoonArcTypographyModeValue() == MoonArcTypographyModeRounded, MoonArcTypographyModeName(MoonArcTypographyModeValue()));
 
-        // 2. Neutral Apple-style tokens (system surfaces + single blue accent, light + dark).
+        // 2. Neutral Apple-style tokens (system surfaces + single indigo accent, light + dark).
         for (int styleIdx = 0; styleIdx < 2; styleIdx++) {
             UIUserInterfaceStyle style = styleIdx == 0 ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
             UITraitCollection* traits = [UITraitCollection traitCollectionWithUserInterfaceStyle:style];
@@ -243,8 +243,12 @@ void MoonArcTVRunSelfTest(MoonArcTVRootViewController* root) {
         tvSelfCheck(@"hostCard.status", [cell.statusLabel.text isEqualToString:MoonArcLocalized(@"Online")], cell.statusLabel.text ?: @"");
         tvSelfCheck(@"hostCard.pinned", !cell.pinnedView.hidden, @"");
         tvSelfCheck(@"hostCard.detailsVisible", cell.showsDetails && !cell.detailsLabel.hidden && !cell.lastAccessLabel.hidden, @"");
-        tvSelfCheck(@"hostCard.detailsAddressLatency", [cell.detailsLabel.text rangeOfString:@"192.0.2.42"].location != NSNotFound &&
-                    [cell.detailsLabel.text rangeOfString:@"ms"].location != NSNotFound, cell.detailsLabel.text ?: @"");
+        // Redesign: the status line carries the latency only; the address is no longer on the card.
+        tvSelfCheck(@"hostCard.detailsLatencyNoAddress", [cell.detailsLabel.text isEqualToString:@"12 ms"] &&
+                    [cell.detailsLabel.text rangeOfString:@"192.0.2.42"].location == NSNotFound, cell.detailsLabel.text ?: @"");
+        tvSelfCheck(@"hostCard.shape", fabs(cell.cardView.layer.cornerRadius - MoonArcTVCardRadius) < 0.01 &&
+                    fabs(cell.iconView.badgeView.layer.cornerRadius - 78.0 * 0.28) < 0.5,
+                    [NSString stringWithFormat:@"%.1f/%.1f", cell.cardView.layer.cornerRadius, cell.iconView.badgeView.layer.cornerRadius]);
         tvSelfCheck(@"hostCard.lastAccess", [cell.lastAccessLabel.text rangeOfString:@"Last played"].location != NSNotFound, cell.lastAccessLabel.text ?: @"");
         tvSelfCheck(@"hostCard.a11y", cell.accessibilityLabel.length > 0 && cell.accessibilityHint.length > 0 && cell.accessibilityTraits == UIAccessibilityTraitButton, cell.accessibilityLabel ?: @"");
 
@@ -517,7 +521,14 @@ void MoonArcTVRunSelfTest(MoonArcTVRootViewController* root) {
         MoonArcTVAppCell* remoteCell = [[MoonArcTVAppCell alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
         [remoteCell configureWithApp:remote favorite:NO running:NO cache:[[NSCache alloc] init]];
         [remoteCell layoutIfNeeded];
-        tvSelfCheck(@"apps.cellRemoteInput", remoteCell.showsInputOnlyBadge && !remoteCell.derivedSymbolView.hidden && remoteCell.initialsLabel.hidden, @"");
+        // Redesign: the glyph (or initials) is drawn into the generated cover, so both legacy views stay hidden.
+        tvSelfCheck(@"apps.cellRemoteInput", remoteCell.showsInputOnlyBadge && remoteCell.showingDerivedTile &&
+                    remoteCell.coverImageView.image != nil && remoteCell.derivedSymbolView.hidden && remoteCell.initialsLabel.hidden, @"");
+        tvSelfCheck(@"apps.cellGeneratedCover", appCell.coverImageView.image != nil && appCell.initialsLabel.hidden &&
+                    fabs(appCell.artContainerView.layer.cornerRadius - MoonArcTVPosterRadius) < 0.01 &&
+                    fabs(appCell.artContainerView.bounds.size.height - 408.0) < 0.5,
+                    [NSString stringWithFormat:@"%.0fx%.0f", appCell.artContainerView.bounds.size.width, appCell.artContainerView.bounds.size.height]);
+        tvSelfCheck(@"apps.refreshNotPrimary", !appsVC.refreshButton.primaryStyle && appsVC.allFilterButton.selectedItem && !appsVC.favoritesFilterButton.selectedItem, @"");
 
         // Stream configuration on tvOS.
         TemporarySettings* outSettings = nil;

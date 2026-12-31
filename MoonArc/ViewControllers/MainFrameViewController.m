@@ -446,10 +446,12 @@ static void MoonArcMapPairingFailure(NSString* raw, NSString** outTitle, NSStrin
 
 #if !TARGET_OS_TV
     UINavigationBarAppearance *appearance = [[UINavigationBarAppearance alloc] init];
-    [appearance configureWithDefaultBackground];
-    appearance.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
-    appearance.backgroundColor = [MoonArcColorForToken(MoonArcColorTokenSurface) colorWithAlphaComponent:0.94f];
-    appearance.shadowColor = [MoonArcColorForToken(MoonArcColorTokenSeparator) colorWithAlphaComponent:0.55f];
+    // No header band: the bar takes the colour of the screen and has no
+    // hairline, so the large title reads as part of the page.
+    [appearance configureWithOpaqueBackground];
+    appearance.backgroundEffect = nil;
+    appearance.backgroundColor = MoonArcColorForToken(MoonArcColorTokenBackground);
+    appearance.shadowColor = [UIColor clearColor];
     appearance.titleTextAttributes = @{ NSForegroundColorAttributeName: MoonArcColorForToken(MoonArcColorTokenLabel),
                                         NSFontAttributeName: MoonArcFontForStyle(MoonArcTextStyleHeadline) };
 
@@ -3964,32 +3966,11 @@ referenceSizeForHeaderInSection:(NSInteger)section {
         NSInteger tileSetting = [self appsTileSizeSetting];
         NSInteger cols = MoonArcAppColumnsForWidth(containerWidth, ax, landscape, tileSetting);
         CGFloat width = MoonArcAppTileWidthForWidth(containerWidth, cols);
-        if (ax) {
-            // Accessibility sizes: large readable cards, 1 column in portrait
-            // and at most 2 columns in landscape; the grid scrolls vertically.
-            UIFont* labelFont = MoonArcFontForStyleWithWeightInCategory(MoonArcTextStyleHeadline, UIFontWeightSemibold, category);
-            CGFloat lineH = ceil(labelFont.lineHeight);
-            CGFloat height = MAX(210.0, lineH * 2.0 + 130.0);
-            if (width > 0) {
-                return CGSizeMake(width, height);
-            }
-        }
-        CGFloat height = floor(width * 1.28);
-        if (landscape) {
-            // Landscape: keep two rows visible without scrolling.
-            CGFloat headerH = 68.0;
-            CGFloat usableH = collectionView.bounds.size.height - adjusted.top - adjusted.bottom - headerH - flow.sectionInset.top - flow.sectionInset.bottom;
-            CGFloat twoRowH = floor((usableH - spacing) / 2.0);
-            // Never squeeze tiles below the height where the icon, badge and
-            // two-line label still fit; the extra bottom inset lets the second
-            // row scroll clear of the floating tab bar instead.
-            const CGFloat minReadableTileH = 112.0;
-            if (twoRowH >= 72.0) {
-                height = MIN(height, MAX(minReadableTileH, twoRowH));
-            } else {
-                height = MIN(height, minReadableTileH);
-            }
-        }
+        // Poster tiles: a portrait 2:3 poster with a two-line title below it.
+        // The grid scrolls vertically in every orientation and text size.
+        (void)spacing;
+        (void)landscape;
+        CGFloat height = [UIAppView preferredTileHeightForWidth:width contentSizeCategory:category];
         if (width > 0 && height > 0) {
             return CGSizeMake(width, height);
         }
@@ -5019,8 +5000,8 @@ referenceSizeForHeaderInSection:(NSInteger)section {
     UIComputerView* addComp = [[UIComputerView alloc] initForAddWithCallback:self];
 
 #if !TARGET_OS_TV
-    // Native inset-grouped list: contiguous host rows followed by a separate
-    // "Add PC" action row, or a focused empty state when nothing matches.
+    // One card per PC followed by a quiet "Add PC" action row, or a focused
+    // empty state when nothing matches.
     UIEdgeInsets safeInsets = self.view.safeAreaInsets;
     CGFloat margin = MoonArcLayoutMarginCompact;
     CGFloat baseSideInset = margin + safeInsets.left;
@@ -5127,19 +5108,13 @@ referenceSizeForHeaderInSection:(NSInteger)section {
                 [compView setGroupPosition:UIComputerViewGroupPositionSingle];
                 hostRows = row + 1;
             } else {
+                // Each PC is its own card, 12 pt apart.
                 compView.frame = CGRectMake(sideInset, cursorY, cardWidth, rowHeight);
-                UIComputerViewGroupPosition position = UIComputerViewGroupPositionSingle;
-                if (hostCount > 1) {
-                    if (i == 0) {
-                        position = UIComputerViewGroupPositionTop;
-                    } else if (i == hostCount - 1) {
-                        position = UIComputerViewGroupPositionBottom;
-                    } else {
-                        position = UIComputerViewGroupPositionMiddle;
-                    }
-                }
-                [compView setGroupPosition:position];
+                [compView setGroupPosition:UIComputerViewGroupPositionSingle];
                 cursorY += rowHeight;
+                if (i + 1 < hostCount) {
+                    cursorY += MoonArcSpacingMedium;
+                }
             }
             [hostScrollView addSubview:compView];
             [_hostCards addObject:compView];
@@ -5539,50 +5514,95 @@ referenceSizeForHeaderInSection:(NSInteger)section {
     if (_controllerBadge == nil) {
         return;
     }
-    if (_controllerBadge.hidden) {
+    // The legacy in-place app grid carries its own header: plain bar there.
+    BOOL listMode = (_selectedHost == nil || _hostAppsViewController != nil);
+    if (!listMode) {
         self.navigationItem.titleView = nil;
+        self.navigationItem.leftBarButtonItem = nil;
+        self.navigationItem.rightBarButtonItem = nil;
         return;
     }
+
+    // Large left-aligned screen title with the controller hint as a quiet
+    // line under it (only while a controller is connected), and "Add PC" at
+    // the trailing end of the same row.
+    BOOL controllerVisible = !_controllerBadge.hidden;
     if (_controllerTitleStack == nil) {
         _controllerNavTitleLabel = [[UILabel alloc] init];
-        _controllerNavTitleLabel.textAlignment = NSTextAlignmentCenter;
+        _controllerNavTitleLabel.textAlignment = NSTextAlignmentNatural;
         _controllerNavTitleLabel.textColor = MoonArcColorForToken(MoonArcColorTokenLabel);
-        _controllerNavTitleLabel.font = MoonArcFontForStyleWithWeightMaxSize(MoonArcTextStyleHeadline, UIFontWeightSemibold, 20.0);
-        _controllerNavTitleLabel.adjustsFontForContentSizeCategory = YES;
+        _controllerNavTitleLabel.adjustsFontForContentSizeCategory = NO;
         _controllerNavTitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
         _controllerNavTitleLabel.numberOfLines = 1;
+        _controllerNavTitleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
+        _controllerNavTitleLabel.accessibilityIdentifier = @"hostsScreenTitle";
 
         UIImage* icon = [UIImage systemImageNamed:@"gamecontroller.fill"
                                   withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightSemibold]];
         _controllerIconView = [[UIImageView alloc] initWithImage:icon];
-        _controllerIconView.tintColor = MoonArcColorForToken(MoonArcColorTokenLabel);
+        _controllerIconView.tintColor = MoonArcColorForToken(MoonArcColorTokenSecondaryLabel);
         _controllerIconView.contentMode = UIViewContentModeScaleAspectFit;
         _controllerIconView.isAccessibilityElement = NO;
 
+        _controllerBadge.textAlignment = NSTextAlignmentNatural;
         UIStackView* badgeRow = [[UIStackView alloc] initWithArrangedSubviews:@[_controllerIconView, _controllerBadge]];
         badgeRow.axis = UILayoutConstraintAxisHorizontal;
         badgeRow.alignment = UIStackViewAlignmentCenter;
-        badgeRow.spacing = 3.0;
+        badgeRow.spacing = 4.0;
 
         _controllerTitleStack = [[UIStackView alloc] initWithArrangedSubviews:@[_controllerNavTitleLabel, badgeRow]];
         _controllerTitleStack.axis = UILayoutConstraintAxisVertical;
-        _controllerTitleStack.alignment = UIStackViewAlignmentCenter;
+        _controllerTitleStack.alignment = UIStackViewAlignmentLeading;
         _controllerTitleStack.spacing = 0.0;
         _controllerTitleStack.translatesAutoresizingMaskIntoConstraints = YES;
     }
+    // The bar row is 44 pt high: the title steps down a little while the
+    // hint line shares the row with it.
+    _controllerNavTitleLabel.font = MoonArcFontForStyleWithWeightMaxSize(MoonArcTextStyleTitle1, UIFontWeightHeavy,
+                                                                         controllerVisible ? 24.0 : 30.0);
+    _controllerNavTitleLabel.textColor = MoonArcColorForToken(MoonArcColorTokenLabel);
     _controllerNavTitleLabel.text = self.title ?: @"";
     _controllerNavTitleLabel.hidden = (_controllerNavTitleLabel.text.length == 0);
-    _controllerBadge.hidden = NO;
-    _controllerIconView.hidden = NO;
-    CGFloat titleW = _controllerNavTitleLabel.hidden ? 0.0 : MIN(260.0, ceil([_controllerNavTitleLabel sizeThatFits:CGSizeMake(300.0, 30.0)].width));
-    CGFloat badgeW = 13.0 + 3.0 + ceil([_controllerBadge sizeThatFits:CGSizeMake(300.0, 30.0)].width);
+    _controllerIconView.hidden = !controllerVisible;
+    _controllerIconView.superview.hidden = !controllerVisible;
+    CGFloat maxW = MAX(120.0, self.view.bounds.size.width - 120.0);
+    CGFloat titleW = _controllerNavTitleLabel.hidden ? 0.0 : ceil([_controllerNavTitleLabel sizeThatFits:CGSizeMake(maxW, 44.0)].width);
+    CGFloat badgeW = controllerVisible ? (13.0 + 4.0 + ceil([_controllerBadge sizeThatFits:CGSizeMake(maxW, 30.0)].width)) : 0.0;
     CGFloat titleH = _controllerNavTitleLabel.hidden ? 0.0 : ceil(_controllerNavTitleLabel.font.lineHeight);
-    CGFloat badgeH = ceil(_controllerBadge.font.lineHeight);
-    CGFloat maxW = MAX(120.0, self.view.bounds.size.width - 150.0);
+    CGFloat badgeH = controllerVisible ? ceil(_controllerBadge.font.lineHeight) : 0.0;
     CGFloat w = MIN(maxW, MAX(60.0, MAX(titleW, badgeW)));
     CGFloat h = MIN(44.0, MAX(26.0, titleH + badgeH));
     _controllerTitleStack.frame = CGRectMake(0, 0, w, h);
-    self.navigationItem.titleView = _controllerTitleStack;
+
+    if (self.navigationItem.titleView == nil) {
+        // The title lives at the leading edge; keep the centred slot empty.
+        UIView* blank = [[UIView alloc] initWithFrame:CGRectZero];
+        blank.isAccessibilityElement = NO;
+        blank.userInteractionEnabled = NO;
+        self.navigationItem.titleView = blank;
+    }
+    if (self.navigationItem.leftBarButtonItem == nil ||
+        self.navigationItem.leftBarButtonItem.customView != _controllerTitleStack) {
+        UIBarButtonItem* titleItem = [[UIBarButtonItem alloc] initWithCustomView:_controllerTitleStack];
+        // Plain text, not a button: no shared glass capsule where the system offers the switch.
+        if ([titleItem respondsToSelector:NSSelectorFromString(@"setHidesSharedBackground:")]) {
+            [titleItem setValue:@YES forKey:@"hidesSharedBackground"];
+        }
+        self.navigationItem.leftBarButtonItem = titleItem;
+    }
+    if (self.navigationItem.rightBarButtonItem == nil) {
+        UIImage* plus = [UIImage systemImageNamed:@"plus"
+                                withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightSemibold]];
+        UIBarButtonItem* addItem = [[UIBarButtonItem alloc] initWithImage:plus
+                                                                    style:UIBarButtonItemStylePlain
+                                                                   target:self
+                                                                   action:@selector(addHostClicked)];
+        addItem.tintColor = MoonArcColorForToken(MoonArcColorTokenAccent);
+        addItem.accessibilityIdentifier = @"addPCNavButton";
+        self.navigationItem.rightBarButtonItem = addItem;
+    }
+    self.navigationItem.rightBarButtonItem.accessibilityLabel = MoonArcLocalized(@"Add PC");
+    self.navigationItem.rightBarButtonItem.accessibilityHint = MoonArcLocalized(@"Add a PC manually by IP address");
 #endif
 }
 

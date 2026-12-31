@@ -417,7 +417,7 @@ struct SettingsView: View {
         SettingsCard(title: strings.t("settings.preview"), systemImage: "eye") {
             let sample = DemoData.studioPC()
             HStack(spacing: 10) {
-                HostAvatarView(host: sample, size: 38)
+                RingedHostAvatar(host: sample, size: 46)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(strings.t("settings.preview.host"))
                         .font(.system(size: 13.5, weight: .semibold, design: theme.typography.design))
@@ -429,8 +429,8 @@ struct SettingsView: View {
                 Spacer()
                 Pill(text: strings.t("settings.preview.running"), systemImage: "play.fill", tint: theme.accentFill, filled: true)
                 if let app = sample.apps.first {
-                    AppArtworkView(app: app, index: 0, cornerRadius: 10)
-                        .frame(width: 58, height: 40)
+                    AppArtworkView(app: app, index: 0, cornerRadius: 6)
+                        .frame(width: 32, height: 48)
                 }
             }
             .padding(11)
@@ -754,7 +754,7 @@ struct SettingsView: View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: systemImage)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(theme.accent)
+                .foregroundStyle(theme.secondaryLabel)
                 .frame(width: 16)
             Text(title)
                 .font(.system(size: 11.5, weight: .regular, design: theme.typography.design))
@@ -802,7 +802,7 @@ struct SettingsCard<Content: View>: View {
                 if let symbol = systemImage {
                     Image(systemName: symbol)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(theme.accent)
+                        .foregroundStyle(theme.secondaryLabel)
                         .frame(width: 16)
                 }
                 Text(title)
@@ -864,7 +864,7 @@ struct SettingsCategoryRow: View {
             HStack(spacing: 8) {
                 Image(systemName: category.symbol)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(selected ? Color.white : theme.accent)
+                    .foregroundStyle(selected ? theme.onAccent : theme.secondaryLabel)
                     .frame(width: 18)
                 Text(strings.t(category.titleKey))
                     .font(.system(size: 13, weight: selected ? .semibold : .medium, design: theme.typography.design))

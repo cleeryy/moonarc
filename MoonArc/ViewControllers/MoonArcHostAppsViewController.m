@@ -153,6 +153,12 @@ static BOOL haIsPreviewOrSelftestEnvironment(void) {
     self.title = [self.host displayName] ?: self.host.name ?: @"";
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     self.navigationItem.hidesBackButton = NO;
+    // The grid header already shows the PC name as a large left-aligned
+    // title; keep the bar's centred slot empty instead of repeating it.
+    UIView* blankTitle = [[UIView alloc] initWithFrame:CGRectZero];
+    blankTitle.isAccessibilityElement = NO;
+    blankTitle.userInteractionEnabled = NO;
+    self.navigationItem.titleView = blankTitle;
     if (@available(iOS 17.0, *)) {
         [self registerForTraitChanges:@[[UITraitUserInterfaceStyle class], [UITraitAccessibilityContrast class]]
                            withAction:@selector(maUpdateDynamicAppearance)];
@@ -593,9 +599,8 @@ static BOOL haIsPreviewOrSelftestEnvironment(void) {
 
 - (UIColor*)statusColorForHost:(TemporaryHost*)host {
     if (host.state == StateOnline) {
-        return host.pairState == PairStatePaired
-            ? MoonArcColorForToken(MoonArcColorTokenLabel)
-            : MoonArcColorForToken(MoonArcColorTokenTertiaryLabel);
+        // Same status colours as the PC list, so the dot reads the same everywhere.
+        return host.pairState == PairStatePaired ? [UIColor systemGreenColor] : [UIColor systemOrangeColor];
     }
     if (host.state == StateOffline) {
         return MoonArcColorForToken(MoonArcColorTokenSecondaryLabel);
@@ -944,20 +949,9 @@ referenceSizeForHeaderInSection:(NSInteger)section {
         NSInteger tileSetting = [self appsTileSizeSetting];
         NSInteger cols = MoonArcAppColumnsForWidth(containerWidth, ax, landscape, tileSetting);
         CGFloat width = MoonArcAppTileWidthForWidth(containerWidth, cols);
-        if (ax) {
-            UIFont* labelFont = MoonArcFontForStyleWithWeightInCategory(MoonArcTextStyleHeadline, UIFontWeightSemibold, category);
-            CGFloat lineH = ceil(labelFont.lineHeight);
-            CGFloat height = MAX(210.0, lineH * 2.0 + 130.0);
-            if (width > 0) return CGSizeMake(width, height);
-        }
-        CGFloat height = floor(width * 1.28);
-        if (landscape) {
-            CGFloat headerH = 68.0;
-            CGFloat usableH = collectionView.bounds.size.height - adjusted.top - adjusted.bottom - headerH - flow.sectionInset.top - flow.sectionInset.bottom;
-            CGFloat twoRowH = floor((usableH - spacing) / 2.0);
-            if (twoRowH >= 72.0) height = MIN(height, twoRowH);
-            else height = MIN(height, 84.0);
-        }
+        // Poster tiles: a portrait 2:3 poster with a two-line title below it.
+        (void)spacing;
+        CGFloat height = [UIAppView preferredTileHeightForWidth:width contentSizeCategory:category];
         if (width > 0 && height > 0) return CGSizeMake(width, height);
     }
     return itemSize;

@@ -50,6 +50,8 @@ FOUNDATION_EXPORT MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection
 @property (nonatomic, strong, readonly) UIView* artContainerView;
 @property (nonatomic, strong, readonly) UIImageView* artImageView;
 @property (nonatomic, strong, readonly) UIView* derivedView;
+/// Generated cover (gradient + arc + initials or glyph) shown when there is no box art.
+@property (nonatomic, strong, readonly) UIImageView* coverImageView;
 @property (nonatomic, strong, readonly) UILabel* initialsLabel;
 @property (nonatomic, strong, readonly) UIImageView* derivedSymbolView;
 @property (nonatomic, strong, readonly) UILabel* appTitleLabel;

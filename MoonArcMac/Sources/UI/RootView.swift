@@ -204,10 +204,10 @@ struct SidebarView: View {
     }
 
     private var brandHeader: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 9) {
             BrandMark(size: 26)
             Text(model.strings.t("app.name"))
-                .font(.system(size: 15, weight: .semibold, design: theme.typography.design))
+                .font(.system(size: 15, weight: .bold, design: theme.typography.design))
                 .foregroundStyle(theme.label)
             Spacer(minLength: 0)
         }
@@ -220,7 +220,7 @@ struct SidebarView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "gearshape")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(theme.accent)
+                        .foregroundStyle(theme.secondaryLabel)
                         .frame(width: 18)
                     Text(model.strings.t("sidebar.settings"))
                         .font(.system(size: 13, weight: .medium, design: theme.typography.design))
@@ -264,16 +264,16 @@ struct SidebarRow: View {
         HStack(spacing: 8) {
             Image(systemName: section.symbol)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(selected ? Color.white : theme.accent)
+                .foregroundStyle(selected ? theme.onAccent : theme.secondaryLabel)
                 .frame(width: 18)
             Text(model.strings.t(section.titleKey))
                 .font(.system(size: 13, weight: selected ? .semibold : .medium, design: theme.typography.design))
-                .foregroundStyle(selected ? Color.white : theme.label)
+                .foregroundStyle(selected ? theme.onAccent : theme.label)
             Spacer(minLength: 4)
             if count > 0 {
                 Text(verbatim: "\(count)")
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(selected ? Color.white.opacity(0.85) : theme.secondaryLabel)
+                    .foregroundStyle(selected ? theme.onAccent.opacity(0.85) : theme.secondaryLabel)
             }
         }
         .padding(.horizontal, 8)
@@ -356,7 +356,7 @@ struct HostsHomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: model.settings.cleanHostCards ? 300 : 316, maximum: 520), spacing: 16, alignment: .top)]
+        [GridItem(.adaptive(minimum: model.settings.cleanHostCards ? 280 : 316, maximum: 520), spacing: 16, alignment: .top)]
     }
 
     private var titleKey: String {
@@ -413,9 +413,9 @@ struct HostsHomeView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(model.strings.t(titleKey))
-                        .font(.system(size: 28, weight: .bold, design: theme.typography.design))
+                        .font(.system(size: 32, weight: .heavy, design: theme.typography.design))
                         .foregroundStyle(theme.label)
                     Text(model.strings.t(subtitleKey))
                         .font(.system(size: 13, weight: .regular, design: theme.typography.design))
@@ -423,10 +423,11 @@ struct HostsHomeView: View {
                 }
                 Spacer(minLength: 8)
                 HStack(spacing: 8) {
-                    MoonButton(title: model.strings.t("hosts.refresh"), systemImage: "arrow.clockwise", kind: .soft) {
+                    MoonButton(title: model.strings.t("hosts.refresh"), systemImage: "arrow.clockwise", kind: .ghost) {
                         model.refreshAll()
                     }
-                    MoonButton(title: model.strings.t("hosts.add"), systemImage: "plus", kind: .primary) {
+                    // The empty state carries the primary action when there is nothing to show.
+                    MoonButton(title: model.strings.t("hosts.add"), systemImage: "plus", kind: emptyStateOwnsPrimary ? .soft : .primary) {
                         model.activeSheet = .addHost
                     }
                 }
@@ -437,6 +438,10 @@ struct HostsHomeView: View {
                     .foregroundStyle(theme.secondaryLabel)
             }
         }
+    }
+
+    private var emptyStateOwnsPrimary: Bool {
+        model.hosts(for: model.sidebar).isEmpty && model.searchText.trimmed.isEmpty
     }
 
     @ViewBuilder
@@ -473,7 +478,7 @@ struct HostsHomeView: View {
                         model.activeSheet = .addHost
                     }
                     if model.hosts.isEmpty {
-                        MoonButton(title: model.strings.t("add.demo"), systemImage: "plus.app", kind: .soft) {
+                        MoonButton(title: model.strings.t("add.demo"), systemImage: "plus.app", kind: .ghost) {
                             model.addDemoHosts()
                         }
                     }
@@ -494,18 +499,18 @@ struct EmptyStateView<Actions: View>: View {
     @Environment(\.moonTheme) private var theme
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
+            // An empty arc ring: the track with nothing swept yet.
             ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(theme.fill)
-                    .frame(width: 60, height: 60)
+                ArcRing(online: false, lineWidth: 3)
                 Image(systemName: systemImage)
                     .font(.system(size: 24, weight: .medium))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.secondaryLabel)
             }
+            .frame(width: 72, height: 72)
             VStack(spacing: 5) {
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold, design: theme.typography.design))
+                    .font(.system(size: 20, weight: .bold, design: theme.typography.design))
                     .foregroundStyle(theme.label)
                 Text(message)
                     .font(.system(size: 13, weight: .regular, design: theme.typography.design))

@@ -240,8 +240,14 @@ MoonArcTabBarPresentationMode MoonArcPreferredTabBarModeForIdiomWithSidebarSuppo
 
     UIColor* normalColor = MoonArcColorForToken(MoonArcColorTokenSecondaryLabel);
     UIColor* selectedColor = MoonArcColorForToken(MoonArcColorTokenAccent);
-    NSDictionary* normalAttrs = @{ NSForegroundColorAttributeName: normalColor };
-    NSDictionary* selectedAttrs = @{ NSForegroundColorAttributeName: selectedColor };
+    // Quiet chrome: the selected tab reads through the accent tint and a
+    // neutral selection capsule; unselected labels stay light so the bar
+    // never looks heavier than the content above it.
+    appearance.selectionIndicatorTintColor = MoonArcColorForToken(MoonArcColorTokenControlFill);
+    UIFont* normalFont = MoonArcFontForStyleWithWeightMaxSize(MoonArcTextStyleCaption2, UIFontWeightMedium, 11.0);
+    UIFont* selectedFont = MoonArcFontForStyleWithWeightMaxSize(MoonArcTextStyleCaption2, UIFontWeightSemibold, 11.0);
+    NSDictionary* normalAttrs = @{ NSForegroundColorAttributeName: normalColor, NSFontAttributeName: normalFont };
+    NSDictionary* selectedAttrs = @{ NSForegroundColorAttributeName: selectedColor, NSFontAttributeName: selectedFont };
 
     NSDictionary* badgeAttrs = @{ NSForegroundColorAttributeName: MoonArcColorForToken(MoonArcColorTokenOnAccent) };
     void (^styleItem)(UITabBarItemAppearance*) = ^(UITabBarItemAppearance* item) {

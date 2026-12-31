@@ -64,14 +64,11 @@ static UIView* tvMakeGlassCard(void) {
     UIView* card = [[UIView alloc] initWithFrame:CGRectZero];
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = tvSurface();
-    card.layer.cornerRadius = 18.0;
+    // Flat panel in the shared card shape: hairline, no shadow.
+    card.layer.cornerRadius = MoonArcTVCardRadius;
     card.layer.cornerCurve = kCACornerCurveContinuous;
     card.layer.borderWidth = 1.0;
     card.layer.borderColor = [MoonArcColorForToken(MoonArcColorTokenSeparator) CGColor];
-    card.layer.shadowColor = [UIColor blackColor].CGColor;
-    card.layer.shadowOpacity = 0.22f;
-    card.layer.shadowRadius = 26.0f;
-    card.layer.shadowOffset = CGSizeMake(0.0, 12.0);
     return card;
 }
 
@@ -99,19 +96,7 @@ static UIView* tvMakeGlassCard(void) {
     column.spacing = 24.0;
     [self.view addSubview:column];
 
-    UIView* mark = [[UIView alloc] initWithFrame:CGRectZero];
-    mark.translatesAutoresizingMaskIntoConstraints = NO;
-    mark.backgroundColor = [tvAccent() copy];
-    mark.layer.cornerRadius = 22.0;
-    mark.layer.cornerCurve = kCACornerCurveContinuous;
-    [mark.widthAnchor constraintEqualToConstant:96.0].active = YES;
-    [mark.heightAnchor constraintEqualToConstant:96.0].active = YES;
-    UIImageView* markIcon = MoonArcTVSymbolView(@"moon.stars.fill", 44.0, [UIColor whiteColor]);
-    [mark addSubview:markIcon];
-    [NSLayoutConstraint activateConstraints:@[
-        [markIcon.centerXAnchor constraintEqualToAnchor:mark.centerXAnchor],
-        [markIcon.centerYAnchor constraintEqualToAnchor:mark.centerYAnchor],
-    ]];
+    UIImageView* mark = MoonArcTVBrandMarkView(104.0);
 
     _titleLabel = tvLabelWithText(MoonArcLocalized(@"Welcome to MoonArc"),
                                  MoonArcTVFont(54.0, UIFontWeightBold), tvLabel());
@@ -125,7 +110,7 @@ static UIView* tvMakeGlassCard(void) {
     UIStackView* steps = [[UIStackView alloc] init];
     steps.translatesAutoresizingMaskIntoConstraints = NO;
     steps.axis = UILayoutConstraintAxisHorizontal;
-    steps.spacing = 24.0;
+    steps.spacing = 48.0;
     steps.distribution = UIStackViewDistributionFillEqually;
     steps.alignment = UIStackViewAlignmentFill;
 
@@ -142,11 +127,11 @@ static UIView* tvMakeGlassCard(void) {
     ];
     NSMutableArray<UIView*>* cards = [NSMutableArray array];
     for (NSUInteger i = 0; i < stepTitles.count; i++) {
+        // Steps are plain text columns, not objects: no card chrome.
         UIView* card = tvMakeGlassCard();
-        card.layer.cornerRadius = 16.0;
-        card.layer.shadowOpacity = 0.0f;
-        card.layer.shadowRadius = 0.0f;
-        UIImageView* icon = MoonArcTVSymbolView(stepSymbols[i], 30.0, tvAccent());
+        card.backgroundColor = [UIColor clearColor];
+        card.layer.borderWidth = 0.0;
+        UIImageView* icon = MoonArcTVSymbolView(stepSymbols[i], 30.0, tvSecondary());
         UILabel* title = tvLabelWithText(stepTitles[i], MoonArcTVFont(24.0, UIFontWeightSemibold), tvLabel());
         title.adjustsFontSizeToFitWidth = YES;
         title.minimumScaleFactor = 0.8;
@@ -160,11 +145,11 @@ static UIView* tvMakeGlassCard(void) {
         stack.spacing = 12.0;
         [card addSubview:stack];
         [NSLayoutConstraint activateConstraints:@[
-            [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:24.0],
-            [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:24.0],
-            [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-24.0],
-            [card.widthAnchor constraintEqualToConstant:500.0],
-            [card.heightAnchor constraintEqualToConstant:200.0],
+            [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:8.0],
+            [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor],
+            [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
+            [card.widthAnchor constraintEqualToConstant:460.0],
+            [card.heightAnchor constraintEqualToConstant:176.0],
         ]];
         [steps addArrangedSubview:card];
         [cards addObject:card];
@@ -206,6 +191,10 @@ static UIView* tvMakeGlassCard(void) {
     orbit.axis = UILayoutConstraintAxisVertical;
     orbit.alignment = UIStackViewAlignmentCenter;
     orbit.spacing = 18.0;
+    [orbit setCustomSpacing:28.0 afterView:mark];
+    [orbit setCustomSpacing:8.0 afterView:_titleLabel];
+    [orbit setCustomSpacing:48.0 afterView:_subtitleLabel];
+    [orbit setCustomSpacing:28.0 afterView:steps];
 
     [self.view addSubview:orbit];
     [NSLayoutConstraint activateConstraints:@[
@@ -261,7 +250,6 @@ static UIView* tvMakeGlassCard(void) {
         [card.widthAnchor constraintEqualToConstant:1180.0],
     ]];
 
-    UIImageView* icon = MoonArcTVSymbolView(@"plus.circle.fill", 48.0, tvAccent());
     UILabel* title = tvLabelWithText(MoonArcLocalized(@"Add PC"), MoonArcTVFont(50.0, UIFontWeightBold), tvLabel());
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UILabel* subtitle = tvLabelWithText(MoonArcLocalized(@"Enter your PC's IP address or hostname. You can also scan your network to find PCs running Sunshine or Apollo."),
@@ -273,7 +261,8 @@ static UIView* tvMakeGlassCard(void) {
     _addressField.textColor = tvLabel();
     _addressField.tintColor = tvAccent();
     _addressField.font = MoonArcTVFont(28.0, UIFontWeightMedium);
-    _addressField.layer.cornerRadius = 14.0;
+    _addressField.backgroundColor = MoonArcColorForToken(MoonArcColorTokenControlFill);
+    _addressField.layer.cornerRadius = MoonArcTVRowRadius;
     _addressField.layer.cornerCurve = kCACornerCurveContinuous;
     _addressField.layer.borderWidth = 1.0;
     _addressField.layer.borderColor = [tvSeparator() CGColor];
@@ -322,12 +311,14 @@ static UIView* tvMakeGlassCard(void) {
     buttons.spacing = 18.0;
     buttons.alignment = UIStackViewAlignmentCenter;
 
-    UIStackView* stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, title, subtitle, _addressField, _errorLabel, buttons]];
+    UIStackView* stack = [[UIStackView alloc] initWithArrangedSubviews:@[title, subtitle, _addressField, _errorLabel, buttons]];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.alignment = UIStackViewAlignmentLeading;
     stack.spacing = 16.0;
-    [stack setCustomSpacing:26.0 afterView:_addressField];
+    [stack setCustomSpacing:8.0 afterView:title];
+    [stack setCustomSpacing:28.0 afterView:subtitle];
+    [stack setCustomSpacing:28.0 afterView:_addressField];
     [card addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
         [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:44.0],
@@ -448,7 +439,7 @@ static NSString* hostNameTitle(NSString* name);
         [card.widthAnchor constraintEqualToConstant:1120.0],
     ]];
 
-    UIImageView* icon = MoonArcTVSymbolView(@"key.fill", 50.0, tvAccent());
+    UIImageView* icon = MoonArcTVSymbolView(@"key.fill", 44.0, tvSecondary());
     _titleLabel = tvLabelWithText(hostNameTitle(self.hostName), MoonArcTVFont(46.0, UIFontWeightBold), tvLabel());
     _titleLabel.textAlignment = NSTextAlignmentCenter;
     _titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
@@ -467,12 +458,10 @@ static NSString* hostNameTitle(NSString* name);
     _pinLabel.textColor = tvLabel();
     _pinLabel.font = MoonArcTVFont(108.0, UIFontWeightHeavy);
     _pinLabel.textAlignment = NSTextAlignmentCenter;
-    _pinLabel.backgroundColor = tvSurface();
-    _pinLabel.layer.cornerRadius = 16.0;
+    _pinLabel.backgroundColor = MoonArcColorForToken(MoonArcColorTokenControlFill);
+    _pinLabel.layer.cornerRadius = MoonArcTVCardRadius;
     _pinLabel.layer.cornerCurve = kCACornerCurveContinuous;
     _pinLabel.layer.masksToBounds = YES;
-    _pinLabel.layer.borderWidth = 1.0;
-    _pinLabel.layer.borderColor = [MoonArcColorForToken(MoonArcColorTokenSeparator) CGColor];
     _pinLabel.accessibilityIdentifier = @"tvPairingPin";
     _pinLabel.accessibilityLabel = MoonArcLocalizedFormat(@"Pairing PIN %@", spacedPin);
     [_pinLabel.widthAnchor constraintEqualToConstant:740.0].active = YES;
@@ -604,11 +593,9 @@ static NSString* hostNameTitle(NSString* name) {
 }
 - (void)commonInit {
     self.translatesAutoresizingMaskIntoConstraints = YES;
-    self.backgroundColor = [MoonArcColorForToken(MoonArcColorTokenSurface) copy];
-    self.layer.cornerRadius = 12.0;
+    self.backgroundColor = [MoonArcColorForToken(MoonArcColorTokenControlFill) copy];
+    self.layer.cornerRadius = MoonArcTVRowRadius;
     self.layer.cornerCurve = kCACornerCurveContinuous;
-    self.layer.borderWidth = 1.0;
-    self.layer.borderColor = [MoonArcColorForToken(MoonArcColorTokenSeparator) CGColor];
     self.accessibilityTraits = UIAccessibilityTraitButton;
     _textLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _textLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -638,17 +625,18 @@ static NSString* hostNameTitle(NSString* name) {
     UITraitCollection* traits = self.traitCollection;
     UIColor* accent = MoonArcTVColorInTraits(MoonArcColorTokenAccent, traits);
     UIColor* separator = MoonArcTVColorInTraits(MoonArcColorTokenSeparator, traits);
-    self.layer.cornerRadius = 12.0;
-    if (_selectedItem) {
-        self.backgroundColor = [MoonArcColorForToken(MoonArcColorTokenSurfaceElevated) copy];
+    // Tiles sit on the editor panel: neutral fill, accent ring for the
+    // selected icon (thin) and for focus (thick).
+    self.layer.cornerRadius = MoonArcTVRowRadius;
+    self.backgroundColor = [MoonArcColorForToken(MoonArcColorTokenControlFill) copy];
+    if (_focused || _selectedItem) {
         self.layer.borderColor = accent.CGColor;
         self.layer.borderWidth = _focused ? 4.0 : 2.0;
     } else {
-        self.backgroundColor = [MoonArcColorForToken(MoonArcColorTokenSurface) copy];
-        self.layer.borderColor = (_focused ? accent : separator).CGColor;
-        self.layer.borderWidth = _focused ? 3.0 : 1.0;
+        self.layer.borderColor = separator.CGColor;
+        self.layer.borderWidth = 0.0;
     }
-    _iconView.tintColor = _selectedItem ? accent : tvLabel();
+    _iconView.tintColor = tvLabel();
 }
 - (void)didUpdateFocusInContext:(UIFocusUpdateContext*)context withAnimationCoordinator:(UIFocusAnimationCoordinator*)coordinator {
     [super didUpdateFocusInContext:context withAnimationCoordinator:coordinator];
@@ -658,11 +646,7 @@ static NSString* hostNameTitle(NSString* name) {
     [coordinator addCoordinatedAnimations:^{
         MoonArcTVGlyphButton* s = weakSelf;
         if (s == nil) return;
-        if (MoonArcTVAnimationsEnabled()) {
-            s.transform = focused ? CGAffineTransformMakeScale(1.04, 1.04) : CGAffineTransformIdentity;
-        } else {
-            s.transform = CGAffineTransformIdentity;
-        }
+        MoonArcTVApplyFocusLift(s, focused, 1.08);
         [s refreshAppearance];
     } completion:nil];
 }
@@ -755,7 +739,7 @@ static NSString* hostNameTitle(NSString* name) {
     editorCard.frame = CGRectMake(620.0, 170.0, 1212.0, 740.0);
     [self.view addSubview:editorCard];
 
-    UILabel* nameSection = tvLabelWithText(MoonArcLocalized(@"Name"), MoonArcTVFont(24.0, UIFontWeightSemibold), tvLabel());
+    UILabel* nameSection = tvLabelWithText(MoonArcLocalized(@"Name"), MoonArcTVFont(22.0, UIFontWeightRegular), tvSecondary());
     nameSection.translatesAutoresizingMaskIntoConstraints = YES;
     nameSection.frame = CGRectMake(32.0, 28.0, 80.0, 32.0);
     [editorCard addSubview:nameSection];
@@ -768,11 +752,11 @@ static NSString* hostNameTitle(NSString* name) {
 
     _nameField = [[UITextField alloc] initWithFrame:CGRectMake(32.0, 64.0, 1148.0, 64.0)];
     _nameField.text = _draftName;
-    _nameField.backgroundColor = tvSurface();
+    _nameField.backgroundColor = MoonArcColorForToken(MoonArcColorTokenControlFill);
     _nameField.textColor = tvLabel();
     _nameField.tintColor = tvAccent();
     _nameField.font = MoonArcTVFont(26.0, UIFontWeightMedium);
-    _nameField.layer.cornerRadius = 14.0;
+    _nameField.layer.cornerRadius = MoonArcTVRowRadius;
     _nameField.layer.cornerCurve = kCACornerCurveContinuous;
     _nameField.layer.borderWidth = 1.0;
     _nameField.layer.borderColor = [tvSeparator() CGColor];
@@ -785,7 +769,7 @@ static NSString* hostNameTitle(NSString* name) {
     [_nameField addTarget:self action:@selector(nameChanged) forControlEvents:UIControlEventEditingChanged];
     [editorCard addSubview:_nameField];
 
-    UILabel* iconSection = tvLabelWithText(MoonArcLocalized(@"Choose an icon"), MoonArcTVFont(24.0, UIFontWeightSemibold), tvLabel());
+    UILabel* iconSection = tvLabelWithText(MoonArcLocalized(@"Choose an icon"), MoonArcTVFont(22.0, UIFontWeightRegular), tvSecondary());
     iconSection.translatesAutoresizingMaskIntoConstraints = YES;
     iconSection.frame = CGRectMake(32.0, 150.0, 500.0, 32.0);
     [editorCard addSubview:iconSection];
@@ -806,7 +790,7 @@ static NSString* hostNameTitle(NSString* name) {
     }
     _emojiPresetButtons = [emojiButtons copy];
 
-    UILabel* symbolSection = tvLabelWithText(MoonArcLocalized(@"Or an SF Symbol"), MoonArcTVFont(24.0, UIFontWeightSemibold), tvLabel());
+    UILabel* symbolSection = tvLabelWithText(MoonArcLocalized(@"Or an SF Symbol"), MoonArcTVFont(22.0, UIFontWeightRegular), tvSecondary());
     symbolSection.translatesAutoresizingMaskIntoConstraints = YES;
     symbolSection.frame = CGRectMake(32.0, 398.0, 500.0, 32.0);
     [editorCard addSubview:symbolSection];
@@ -890,7 +874,7 @@ static NSString* hostNameTitle(NSString* name) {
         _previewIconView.emojiLabel.hidden = YES;
         _previewIconView.initialLabel.hidden = YES;
         _previewIconView.symbolView.image = MoonArcTVSymbol(_draftSymbolName, 80.0, UIFontWeightMedium);
-        _previewIconView.symbolView.tintColor = [MoonArcColorForToken(MoonArcColorTokenAccent) resolvedColorWithTraitCollection:self.traitCollection];
+        _previewIconView.symbolView.tintColor = [MoonArcColorForToken(MoonArcColorTokenLabel) resolvedColorWithTraitCollection:self.traitCollection];
         _previewIconView.symbolView.hidden = NO;
     } else {
         // No draft icon (never set, or just reset): show the initial instead of the saved icon.

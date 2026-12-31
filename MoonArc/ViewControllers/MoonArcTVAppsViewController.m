@@ -13,7 +13,11 @@
 #import "AppAssetManager.h"
 #import "UIAppView.h"
 #import "MoonArcCloudSync.h"
+#import "MoonArcCoverArt.h"
 #import <QuartzCore/QuartzCore.h>
+
+// Height reserved under a poster for its (up to two-line) title.
+static const CGFloat kTVAppTitleAreaHeight = 72.0;
 
 static NSString* const kTVAppsSortKey = @"MoonArcAppsSort";
 static NSString* const kTVAppsFavoritesKey = @"MoonArcAppFavorites";
@@ -223,7 +227,8 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
     BOOL _showingBoxArt;
     BOOL _showingDerived;
     BOOL _focused;
-    UIImageView* _parallaxTarget;
+    NSString* _coverSymbolName;
+    NSString* _coverKey;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -239,7 +244,7 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
         _artContainerView.translatesAutoresizingMaskIntoConstraints = YES;
         _artContainerView.clipsToBounds = YES;
         _artContainerView.layer.cornerCurve = kCACornerCurveContinuous;
-        _artContainerView.layer.borderWidth = 1.0;
+        _artContainerView.layer.cornerRadius = MoonArcTVPosterRadius;
         _artContainerView.isAccessibilityElement = NO;
         _artContainerView.userInteractionEnabled = NO;
         [self.contentView addSubview:_artContainerView];
@@ -250,11 +255,20 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
         _derivedView.clipsToBounds = YES;
         [_artContainerView addSubview:_derivedView];
 
+        // Generated cover: the gradient, arc and initials (or glyph) are drawn
+        // into one image, so the two legacy views below stay hidden.
+        _coverImageView = [[UIImageView alloc] initWithFrame:CGRectZero];
+        _coverImageView.contentMode = UIViewContentModeScaleAspectFill;
+        _coverImageView.clipsToBounds = YES;
+        _coverImageView.isAccessibilityElement = NO;
+        [_derivedView addSubview:_coverImageView];
+
         _initialsLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         _initialsLabel.textAlignment = NSTextAlignmentCenter;
         _initialsLabel.adjustsFontSizeToFitWidth = YES;
         _initialsLabel.minimumScaleFactor = 0.5;
         _initialsLabel.isAccessibilityElement = NO;
+        _initialsLabel.hidden = YES;
         [_derivedView addSubview:_initialsLabel];
 
         _derivedSymbolView = [[UIImageView alloc] initWithFrame:CGRectZero];
@@ -298,9 +312,9 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
         _favoriteBadge.userInteractionEnabled = NO;
         _favoriteBadge.isAccessibilityElement = NO;
         _favoriteBadge.hidden = YES;
-        _favoriteBadge.layer.cornerRadius = 22.0;
+        _favoriteBadge.layer.cornerRadius = 20.0;
         [_artContainerView addSubview:_favoriteBadge];
-        _favoriteIcon = MoonArcTVSymbolView(@"star.fill", 21.0, MoonArcColorForToken(MoonArcColorTokenOnAccent));
+        _favoriteIcon = MoonArcTVSymbolView(@"star.fill", 18.0, MoonArcColorForToken(MoonArcColorTokenOnAccent));
         [_favoriteBadge addSubview:_favoriteIcon];
         _favoriteIcon.translatesAutoresizingMaskIntoConstraints = YES;
 
@@ -320,22 +334,7 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
         _inputOnlyBadgeLabel.isAccessibilityElement = NO;
         [_inputOnlyBadge addSubview:_inputOnlyBadgeLabel];
 
-        self.contentView.layer.shadowColor = [UIColor blackColor].CGColor;
-        self.contentView.layer.shadowOffset = CGSizeMake(0.0, 14.0);
-        self.contentView.layer.shadowOpacity = 0.16f;
-        self.contentView.layer.shadowRadius = 18.0f;
         self.contentView.layer.masksToBounds = NO;
-
-        if (MoonArcTVAnimationsEnabled()) {
-            UIInterpolatingMotionEffect* h = [[UIInterpolatingMotionEffect alloc] initWithKeyPath:@"center.x" type:UIInterpolatingMotionEffectTypeTiltAlongHorizontalAxis];
-            h.minimumRelativeValue = @(-4.0);
-            h.maximumRelativeValue = @(4.0);
-            UIInterpolatingMotionEffect* v = [[UIInterpolatingMotionEffect alloc] initWithKeyPath:@"center.y" type:UIInterpolatingMotionEffectTypeTiltAlongVerticalAxis];
-            v.minimumRelativeValue = @(-3.0);
-            v.maximumRelativeValue = @(3.0);
-            [_derivedView addMotionEffect:h];
-            [_derivedView addMotionEffect:v];
-        }
 
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(themeDidChange:) name:MoonArcThemeDidChangeNotification object:nil];
     }
@@ -373,32 +372,28 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
     NSString* title = app.displayName ?: app.name ?: MoonArcLocalized(@"App");
     _inputOnly = app.isRemoteInput || MoonArcIsRemoteInputUUID(app.uuid);
     _appTitleLabel.text = title;
-    _appTitleLabel.font = MoonArcTVFont(22.0, UIFontWeightMedium);
+    _appTitleLabel.font = MoonArcTVFont(23.0, UIFontWeightMedium);
     _runningBadge.hidden = !running;
     _runningBadgeLabel.text = MoonArcLocalized(@"Playing");
     _favoriteBadge.hidden = !favorite;
     _inputOnlyBadge.hidden = !_inputOnly;
     _inputOnlyBadgeLabel.text = MoonArcLocalized(@"Input Only");
 
+    // Only the two special tiles carry a glyph; every other app without box
+    // art gets its initials on the generated cover.
     _initialsLabel.text = [UIAppView derivedInitialsForAppName:title];
-    _initialsLabel.font = MoonArcTVFont(68.0, UIFontWeightSemibold);
     NSString* derivedSymbol = nil;
     if (_inputOnly) {
         derivedSymbol = @"keyboard";
     } else if (app.isTerminateApp || MoonArcIsTerminateAppUUID(app.uuid)) {
         derivedSymbol = @"power";
-    } else {
-        derivedSymbol = [UIAppView derivedSymbolNameForAppName:title];
     }
-    if (derivedSymbol.length > 0) {
-        _derivedSymbolView.image = MoonArcTVSymbol(derivedSymbol, 78.0, UIFontWeightMedium);
-        _derivedSymbolView.hidden = NO;
-        _initialsLabel.hidden = YES;
-    } else {
-        _derivedSymbolView.image = nil;
-        _derivedSymbolView.hidden = YES;
-        _initialsLabel.hidden = NO;
-    }
+    _coverSymbolName = [derivedSymbol copy];
+    _coverKey = nil;
+    _derivedSymbolView.image = nil;
+    _derivedSymbolView.hidden = YES;
+    _initialsLabel.hidden = YES;
+    [self updateCoverImage];
 
     NSMutableString* a11y = [NSMutableString stringWithString:title];
     if (running) [a11y appendString:MoonArcLocalized(@", currently running")];
@@ -415,6 +410,19 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
     [self refreshAppearance];
     [self applyFocusState:NO];
     [self setNeedsLayout];
+}
+
+- (void)updateCoverImage {
+    if (_app == nil) return;
+    CGFloat w = self.contentView.bounds.size.width;
+    CGFloat h = self.contentView.bounds.size.height;
+    CGFloat artH = MAX(80.0, h - kTVAppTitleAreaHeight);
+    if (w < 10.0) return;
+    NSString* name = _app.displayName ?: _app.name ?: @"";
+    NSString* key = [NSString stringWithFormat:@"%@|%@|%.0fx%.0f", name, _coverSymbolName ?: @"", w, artH];
+    if (_coverImageView.image != nil && [key isEqualToString:_coverKey]) return;
+    _coverKey = key;
+    _coverImageView.image = MoonArcCoverArtImage(name, _coverSymbolName, CGSizeMake(w, artH));
 }
 
 - (void)updateBoxArtWithCache:(NSCache*)cache {
@@ -445,48 +453,40 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
 - (void)refreshAppearance {
     UITraitCollection* traits = self.traitCollection;
     UIColor* accent = MoonArcTVColorInTraits(MoonArcColorTokenAccent, traits);
-    UIColor* onAccent = MoonArcTVColorInTraits(MoonArcColorTokenOnAccent, traits);
-    UIColor* separator = MoonArcTVColorInTraits(MoonArcColorTokenSeparator, traits);
     UIColor* label = MoonArcTVColorInTraits(MoonArcColorTokenLabel, traits);
-    UIColor* surfaceFocused = MoonArcTVColorInTraits(MoonArcColorTokenSurfaceFocused, traits);
+    UIColor* secondary = MoonArcTVColorInTraits(MoonArcColorTokenSecondaryLabel, traits);
+    UIColor* overlayBg = [MoonArcTVColorInTraits(MoonArcColorTokenOverlayBackground, traits) colorWithAlphaComponent:0.78];
+    UIColor* overlayLabel = MoonArcTVColorInTraits(MoonArcColorTokenOverlayLabel, traits);
     BOOL high = MoonArcTVHighContrast(traits);
 
-    _artContainerView.layer.cornerRadius = 16.0;
-    _artContainerView.layer.borderColor = (_focused ? accent : separator).CGColor;
-    _artContainerView.layer.borderWidth = _focused ? (high ? 4.0 : 3.0) : 1.0;
+    // Posters focus by lift and scale. A ring is only drawn when scale is not
+    // available (Reduce Motion) or when the user asked for more contrast.
+    BOOL ring = _focused && (high || !MoonArcTVAnimationsEnabled());
+    _artContainerView.layer.cornerRadius = MoonArcTVPosterRadius;
+    _artContainerView.layer.borderColor = accent.CGColor;
+    _artContainerView.layer.borderWidth = ring ? 4.0 : 0.0;
+    _artContainerView.backgroundColor = MoonArcTVColorInTraits(MoonArcColorTokenSurface, traits);
+    _derivedView.backgroundColor = [UIColor clearColor];
 
-    // Uniform neutral derived tile (same language as the iOS app tile fix).
-    _derivedView.backgroundColor = MoonArcTVColorInTraits(MoonArcColorTokenSurfaceElevated, traits);
-    _initialsLabel.textColor = label;
-    _initialsLabel.font = MoonArcTVFont(68.0, UIFontWeightSemibold);
-    _derivedSymbolView.tintColor = label;
-
+    // Overlays: "Playing" is the accent capsule; the star and the input-only
+    // tag sit on a dark translucent backing so they read on any cover.
     _runningBadge.backgroundColor = accent;
     _runningBadgeLabel.textColor = [UIColor whiteColor];
     _runningIcon.tintColor = [UIColor whiteColor];
-    _favoriteBadge.backgroundColor = accent;
-    _favoriteIcon.tintColor = [UIColor whiteColor];
-    _inputOnlyBadge.backgroundColor = [MoonArcTVColorInTraits(MoonArcColorTokenOverlayBackground, traits) colorWithAlphaComponent:0.90];
-    _inputOnlyBadge.layer.borderWidth = 1.0;
-    _inputOnlyBadge.layer.borderColor = [[MoonArcTVColorInTraits(MoonArcColorTokenOverlayLabel, traits) colorWithAlphaComponent:0.18] CGColor];
-    _inputOnlyBadgeLabel.textColor = MoonArcTVColorInTraits(MoonArcColorTokenOverlayLabel, traits);
-    _inputIcon.tintColor = MoonArcTVColorInTraits(MoonArcColorTokenOverlayLabel, traits);
-    _appTitleLabel.textColor = label;
+    _favoriteBadge.backgroundColor = overlayBg;
+    _favoriteIcon.tintColor = overlayLabel;
+    _inputOnlyBadge.backgroundColor = overlayBg;
+    _inputOnlyBadge.layer.borderWidth = 0.0;
+    _inputOnlyBadgeLabel.textColor = overlayLabel;
+    _inputIcon.tintColor = overlayLabel;
 
-    self.contentView.layer.shadowColor = [UIColor blackColor].CGColor;
-    self.contentView.layer.shadowOpacity = _focused ? 0.28f : 0.07f;
-    self.contentView.layer.shadowRadius = _focused ? 18.0f : 8.0f;
-    self.contentView.layer.shadowOffset = CGSizeMake(0.0, _focused ? 10.0 : 4.0);
-    (void)surfaceFocused;
+    // The title sits under the poster and brightens with focus.
+    _appTitleLabel.textColor = _focused ? label : secondary;
 }
 
 - (void)applyFocusState:(BOOL)focused {
     _focused = focused;
-    if (MoonArcTVAnimationsEnabled()) {
-        self.contentView.transform = focused ? CGAffineTransformMakeScale(1.045, 1.045) : CGAffineTransformIdentity;
-    } else {
-        self.contentView.transform = CGAffineTransformIdentity;
-    }
+    MoonArcTVApplyFocusLift(self.contentView, focused, MoonArcTVPosterFocusScale);
     [self refreshAppearance];
 }
 
@@ -505,56 +505,65 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
     [super layoutSubviews];
     CGFloat w = self.contentView.bounds.size.width;
     CGFloat h = self.contentView.bounds.size.height;
-    CGFloat artH = MAX(80.0, h - 72.0);
+    // Portrait 2:3 poster on top, title below.
+    CGFloat artH = MAX(80.0, h - kTVAppTitleAreaHeight);
     _artContainerView.frame = CGRectMake(0.0, 0.0, w, artH);
     _derivedView.frame = _artContainerView.bounds;
+    _coverImageView.frame = _derivedView.bounds;
     _artImageView.frame = _artContainerView.bounds;
+    _initialsLabel.frame = CGRectZero;
+    _derivedSymbolView.frame = CGRectZero;
+    [self updateCoverImage];
 
-    CGFloat initialsH = artH * 0.42;
-    _initialsLabel.frame = CGRectMake(16.0, floor((artH - initialsH) / 2.0), w - 32.0, initialsH);
-    CGFloat symSide = MIN(w * 0.44, artH * 0.42);
-    _derivedSymbolView.frame = CGRectMake(floor((w - symSide) / 2.0), floor((artH - symSide) / 2.0), symSide, symSide);
-
-    CGFloat pillH = 38.0;
+    CGFloat inset = 12.0;
+    CGFloat pillH = 36.0;
     if (!_runningBadge.hidden) {
-        NSString* labelText = _runningBadgeLabel.text ?: @"";
         CGSize fit = [_runningBadgeLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, 26.0)];
-        CGFloat pillW = 24.0 + 16.0 + 6.0 + ceil(fit.width) + 14.0;
-        _runningBadge.frame = CGRectMake(14.0, 14.0, pillW, pillH);
+        CGFloat pillW = MIN(w - inset * 2.0, 12.0 + 14.0 + 6.0 + ceil(fit.width) + 14.0);
+        _runningBadge.frame = CGRectMake(inset, inset, pillW, pillH);
         _runningBadge.layer.cornerRadius = pillH / 2.0;
-        _runningIcon.frame = CGRectMake(11.0, 11.0, 16.0, 16.0);
-        _runningBadgeLabel.frame = CGRectMake(33.0, 6.0, ceil(fit.width), 26.0);
+        _runningIcon.frame = CGRectMake(12.0, 11.0, 14.0, 14.0);
+        _runningBadgeLabel.frame = CGRectMake(32.0, 5.0, MAX(0.0, pillW - 32.0 - 10.0), 26.0);
     } else {
         _runningBadge.frame = CGRectZero;
     }
     if (!_favoriteBadge.hidden) {
-        _favoriteBadge.frame = CGRectMake(w - 14.0 - 44.0, 14.0, 44.0, 44.0);
-        _favoriteIcon.frame = CGRectMake(10.0, 10.0, 24.0, 24.0);
+        _favoriteBadge.frame = CGRectMake(w - inset - 40.0, inset, 40.0, 40.0);
+        _favoriteBadge.layer.cornerRadius = 20.0;
+        _favoriteIcon.frame = CGRectMake(10.0, 10.0, 20.0, 20.0);
         _favoriteIcon.contentMode = UIViewContentModeScaleAspectFit;
     } else {
         _favoriteBadge.frame = CGRectZero;
     }
     if (!_inputOnlyBadge.hidden) {
+        // Top-leading like "Playing" (the cover's glyph owns the bottom-leading
+        // corner); it moves under the capsule when both are shown.
         CGSize fit = [_inputOnlyBadgeLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, 26.0)];
-        CGFloat pillW = 24.0 + 18.0 + 6.0 + ceil(fit.width) + 14.0;
-        _inputOnlyBadge.frame = CGRectMake(14.0, artH - 14.0 - pillH, pillW, pillH);
+        CGFloat pillW = MIN(w - inset * 2.0, 12.0 + 18.0 + 6.0 + ceil(fit.width) + 14.0);
+        CGFloat pillY = _runningBadge.hidden ? inset : inset + pillH + 8.0;
+        _inputOnlyBadge.frame = CGRectMake(inset, pillY, pillW, pillH);
         _inputOnlyBadge.layer.cornerRadius = pillH / 2.0;
-        _inputIcon.frame = CGRectMake(11.0, 10.0, 18.0, 18.0);
-        _inputOnlyBadgeLabel.frame = CGRectMake(34.0, 6.0, ceil(fit.width), 26.0);
+        _inputIcon.frame = CGRectMake(12.0, 9.0, 18.0, 18.0);
+        _inputOnlyBadgeLabel.frame = CGRectMake(36.0, 5.0, MAX(0.0, pillW - 36.0 - 10.0), 26.0);
     } else {
         _inputOnlyBadge.frame = CGRectZero;
     }
 
-    _appTitleLabel.frame = CGRectMake(4.0, artH + 10.0, MAX(20.0, w - 8.0), MAX(30.0, h - artH - 12.0));
+    _appTitleLabel.frame = CGRectMake(2.0, artH + 12.0, MAX(20.0, w - 4.0), MAX(30.0, h - artH - 12.0));
+    // Top-align the title so one-line and two-line names start at the same height.
+    CGSize titleFit = [_appTitleLabel sizeThatFits:CGSizeMake(_appTitleLabel.frame.size.width, CGFLOAT_MAX)];
+    CGRect titleFrame = _appTitleLabel.frame;
+    titleFrame.size.height = MIN(titleFrame.size.height, ceil(titleFit.height));
+    _appTitleLabel.frame = titleFrame;
 
     UIBezierPath* path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0.0, 0.0, w, artH)
-                                                  cornerRadius:16.0];
+                                                  cornerRadius:MoonArcTVPosterRadius];
     self.contentView.layer.shadowPath = path.CGPath;
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection*)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
-    [self refreshAppearance];
+    [self applyFocusState:_focused];
 }
 
 - (void)prepareForReuse {
@@ -641,13 +650,14 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
     [_hostIconView configureWithHost:_host size:64.0];
     [_topBar addSubview:_hostIconView];
 
-    _hostNameLabel = MoonArcTVLabel([_host displayName], MoonArcTVFont(36.0, UIFontWeightBold), MoonArcColorForToken(MoonArcColorTokenLabel));
+    _hostNameLabel = MoonArcTVLabel([_host displayName], MoonArcTVFont(40.0, UIFontWeightBold), MoonArcColorForToken(MoonArcColorTokenLabel));
     _hostNameLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     _hostNameLabel.maximumContentSizeCategory = UIContentSizeCategoryAccessibilityMedium;
     [_topBar addSubview:_hostNameLabel];
 
-    _statusLabel = MoonArcTVLabel(@"", MoonArcTVFont(20.0, UIFontWeightMedium), MoonArcColorForToken(MoonArcColorTokenSecondaryLabel));
-    _summaryLabel = MoonArcTVLabel(@"", MoonArcTVFont(20.0, UIFontWeightRegular), MoonArcColorForToken(MoonArcColorTokenTertiaryLabel));
+    // One status line under the name: state, then the app count.
+    _statusLabel = MoonArcTVLabel(@"", MoonArcTVFont(21.0, UIFontWeightMedium), MoonArcColorForToken(MoonArcColorTokenSecondaryLabel));
+    _summaryLabel = MoonArcTVLabel(@"", MoonArcTVFont(21.0, UIFontWeightRegular), MoonArcColorForToken(MoonArcColorTokenSecondaryLabel));
     [_topBar addSubview:_statusLabel];
     [_topBar addSubview:_summaryLabel];
 
@@ -660,12 +670,14 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
     for (NSUInteger i = 0; i < filters.count; i++) {
         MoonArcTVFocusButton* button = filters[i];
         button.compactStyle = YES;
+        // Only the selected filter is emphasised (neutral fill); the others are plain text.
+        button.quietStyle = YES;
         button.accessibilityIdentifier = filterIds[i];
         button.tag = (NSInteger)i;
         [button addTarget:self action:@selector(filterTapped:) forControlEvents:UIControlEventPrimaryActionTriggered];
         [_topBar addSubview:button];
         [button.widthAnchor constraintEqualToConstant:148.0].active = YES;
-        [button.heightAnchor constraintEqualToConstant:64.0].active = YES;
+        [button.heightAnchor constraintEqualToConstant:60.0].active = YES;
     }
 
     _sortButton = [[MoonArcTVFocusButton alloc] initWithTitle:MoonArcLocalized(@"Sort: Name") symbol:nil primary:NO];
@@ -674,15 +686,16 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
     [_sortButton addTarget:self action:@selector(sortTapped) forControlEvents:UIControlEventPrimaryActionTriggered];
     [_topBar addSubview:_sortButton];
     [_sortButton.widthAnchor constraintEqualToConstant:206.0].active = YES;
-    [_sortButton.heightAnchor constraintEqualToConstant:64.0].active = YES;
+    [_sortButton.heightAnchor constraintEqualToConstant:60.0].active = YES;
 
-    _refreshButton = [[MoonArcTVFocusButton alloc] initWithTitle:MoonArcLocalized(@"Refresh") symbol:@"arrow.clockwise" primary:YES];
+    // Refresh is a utility here, not the primary action of the screen.
+    _refreshButton = [[MoonArcTVFocusButton alloc] initWithTitle:MoonArcLocalized(@"Refresh") symbol:@"arrow.clockwise" primary:NO];
     _refreshButton.compactStyle = YES;
     _refreshButton.accessibilityIdentifier = @"tvAppsRefreshButton";
     [_refreshButton addTarget:self action:@selector(refreshTapped) forControlEvents:UIControlEventPrimaryActionTriggered];
     [_topBar addSubview:_refreshButton];
     [_refreshButton.widthAnchor constraintEqualToConstant:168.0].active = YES;
-    [_refreshButton.heightAnchor constraintEqualToConstant:64.0].active = YES;
+    [_refreshButton.heightAnchor constraintEqualToConstant:60.0].active = YES;
 
     UILayoutGuide* safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -694,20 +707,20 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
         [_backButton.leadingAnchor constraintEqualToAnchor:_topBar.leadingAnchor],
         [_backButton.centerYAnchor constraintEqualToAnchor:_topBar.centerYAnchor],
         [_backButton.widthAnchor constraintEqualToConstant:166.0],
-        [_backButton.heightAnchor constraintEqualToConstant:64.0],
+        [_backButton.heightAnchor constraintEqualToConstant:60.0],
 
-        [_hostIconView.leadingAnchor constraintEqualToAnchor:_backButton.trailingAnchor constant:14.0],
+        [_hostIconView.leadingAnchor constraintEqualToAnchor:_backButton.trailingAnchor constant:22.0],
         [_hostIconView.centerYAnchor constraintEqualToAnchor:_topBar.centerYAnchor],
         [_hostIconView.widthAnchor constraintEqualToConstant:64.0],
         [_hostIconView.heightAnchor constraintEqualToConstant:64.0],
 
-        [_hostNameLabel.leadingAnchor constraintEqualToAnchor:_hostIconView.trailingAnchor constant:14.0],
-        [_hostNameLabel.topAnchor constraintEqualToAnchor:_topBar.topAnchor constant:4.0],
-        [_hostNameLabel.widthAnchor constraintLessThanOrEqualToConstant:390.0],
+        [_hostNameLabel.leadingAnchor constraintEqualToAnchor:_hostIconView.trailingAnchor constant:16.0],
+        [_hostNameLabel.topAnchor constraintEqualToAnchor:_topBar.topAnchor constant:6.0],
+        [_hostNameLabel.widthAnchor constraintLessThanOrEqualToConstant:380.0],
 
         [_statusLabel.leadingAnchor constraintEqualToAnchor:_hostNameLabel.leadingAnchor],
         [_statusLabel.topAnchor constraintEqualToAnchor:_hostNameLabel.bottomAnchor constant:0.0],
-        [_summaryLabel.leadingAnchor constraintEqualToAnchor:_statusLabel.trailingAnchor constant:10.0],
+        [_summaryLabel.leadingAnchor constraintEqualToAnchor:_statusLabel.trailingAnchor constant:14.0],
         [_summaryLabel.centerYAnchor constraintEqualToAnchor:_statusLabel.centerYAnchor],
 
         [_refreshButton.trailingAnchor constraintEqualToAnchor:_topBar.trailingAnchor],
@@ -716,13 +729,13 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
         [_sortButton.trailingAnchor constraintEqualToAnchor:_refreshButton.leadingAnchor constant:-12.0],
         [_sortButton.centerYAnchor constraintEqualToAnchor:_topBar.centerYAnchor],
 
-        [_hiddenFilterButton.trailingAnchor constraintEqualToAnchor:_sortButton.leadingAnchor constant:-12.0],
+        [_hiddenFilterButton.trailingAnchor constraintEqualToAnchor:_sortButton.leadingAnchor constant:-20.0],
         [_hiddenFilterButton.centerYAnchor constraintEqualToAnchor:_topBar.centerYAnchor],
-        [_recentsFilterButton.trailingAnchor constraintEqualToAnchor:_hiddenFilterButton.leadingAnchor constant:-10.0],
+        [_recentsFilterButton.trailingAnchor constraintEqualToAnchor:_hiddenFilterButton.leadingAnchor constant:-4.0],
         [_recentsFilterButton.centerYAnchor constraintEqualToAnchor:_topBar.centerYAnchor],
-        [_favoritesFilterButton.trailingAnchor constraintEqualToAnchor:_recentsFilterButton.leadingAnchor constant:-10.0],
+        [_favoritesFilterButton.trailingAnchor constraintEqualToAnchor:_recentsFilterButton.leadingAnchor constant:-4.0],
         [_favoritesFilterButton.centerYAnchor constraintEqualToAnchor:_topBar.centerYAnchor],
-        [_allFilterButton.trailingAnchor constraintEqualToAnchor:_favoritesFilterButton.leadingAnchor constant:-10.0],
+        [_allFilterButton.trailingAnchor constraintEqualToAnchor:_favoritesFilterButton.leadingAnchor constant:-4.0],
         [_allFilterButton.centerYAnchor constraintEqualToAnchor:_topBar.centerYAnchor],
         [_allFilterButton.leadingAnchor constraintGreaterThanOrEqualToAnchor:_summaryLabel.trailingAnchor constant:12.0],
     ]];
@@ -748,7 +761,7 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
 
     UILayoutGuide* safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [_collectionView.topAnchor constraintEqualToAnchor:_topBar.bottomAnchor constant:14.0],
+        [_collectionView.topAnchor constraintEqualToAnchor:_topBar.bottomAnchor constant:26.0],
         [_collectionView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [_collectionView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [_collectionView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
@@ -776,18 +789,16 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
 
     UIView* card = [[UIView alloc] initWithFrame:CGRectZero];
     card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.backgroundColor = MoonArcTVColor(MoonArcColorTokenSurface);
-    card.layer.cornerRadius = 20.0;
-    card.layer.cornerCurve = kCACornerCurveContinuous;
-    card.layer.borderWidth = 1.0;
-    card.layer.borderColor = [MoonArcTVColor(MoonArcColorTokenSeparator) CGColor];
+    // A message, not an object: no card chrome around it.
+    card.backgroundColor = [UIColor clearColor];
     [_emptyStateView addSubview:card];
 
     _emptyIconBadge = [[UIView alloc] initWithFrame:CGRectZero];
     _emptyIconBadge.translatesAutoresizingMaskIntoConstraints = NO;
     _emptyIconBadge.backgroundColor = MoonArcColorForToken(MoonArcColorTokenControlFill);
-    _emptyIconBadge.layer.cornerRadius = 18.0;
-    _emptyIconView = MoonArcTVSymbolView(@"square.grid.2x2", 34.0, MoonArcColorForToken(MoonArcColorTokenAccent));
+    _emptyIconBadge.layer.cornerRadius = 84.0 * 0.28;
+    _emptyIconBadge.layer.cornerCurve = kCACornerCurveContinuous;
+    _emptyIconView = MoonArcTVSymbolView(@"square.grid.2x2", 34.0, MoonArcColorForToken(MoonArcColorTokenSecondaryLabel));
     [_emptyIconBadge addSubview:_emptyIconView];
     [NSLayoutConstraint activateConstraints:@[
         [_emptyIconBadge.widthAnchor constraintEqualToConstant:84.0],
@@ -890,7 +901,7 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
     for (TemporaryApp* app in all) {
         if (!app.hidden) visibleCount++;
     }
-    _summaryLabel.text = MoonArcLocalizedFormat(@"· %ld apps", (long)visibleCount);
+    _summaryLabel.text = [NSString stringWithFormat:@"%ld %@", (long)visibleCount, MoonArcLocalized(@"apps")];
     _statusLabel.textColor = MoonArcTVHostStatusColor(host);
 
     NSInteger sort = MoonArcTVAppsSortValue();
@@ -1018,11 +1029,12 @@ MoonArcTVAppSelectionDecision MoonArcTVDecisionForAppSelection(TemporaryApp* app
         columns = 4;
         itemWidth = floor((available - spacing * (columns - 1)) / columns);
     }
-    CGFloat itemHeight = ceil(itemWidth * 1.20) + 72.0;
+    // Portrait 2:3 posters (box art is 600x900) with the title underneath.
+    CGFloat itemHeight = ceil(itemWidth * 1.5) + kTVAppTitleAreaHeight;
     if (!CGSizeEqualToSize(layout.itemSize, CGSizeMake(itemWidth, itemHeight))) {
         layout.itemSize = CGSizeMake(itemWidth, itemHeight);
         layout.minimumInteritemSpacing = spacing;
-        layout.minimumLineSpacing = 24.0;
+        layout.minimumLineSpacing = 28.0;
         [layout invalidateLayout];
     }
 }

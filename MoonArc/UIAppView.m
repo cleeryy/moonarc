@@ -12,6 +12,10 @@
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>
 
+#if !TARGET_OS_TV
+#import "MoonArcCoverArt.h"
+#endif
+
 static const float REFRESH_CYCLE = 1.0f;
 static const NSUInteger kMLDerivedToneCount = 10;
 
@@ -372,6 +376,11 @@ static const NSUInteger kMoonArcDitherSidePixels = 8;
     NSUInteger _derivedToneIndex;
     BOOL _boxArtLoading;
     BOOL _showingBoxArt;
+    // Generated cover (gradient + initials) shown when there is no box art.
+    BOOL _showingCoverArt;
+    NSString* _coverSymbolName;
+    CGSize _coverSize;
+    BOOL _focusHighlighted;
 #endif
     BOOL _favorite;
 }
@@ -390,6 +399,18 @@ static inline UIColor* mlAppOnAccentColor(void) {
 #if !TARGET_OS_TV
 static inline UIColor* mlAppBorderColor(void) {
     return MoonArcColorForToken(MoonArcColorTokenSeparator);
+}
+// Poster tiles: a portrait 2:3 poster with the title set below it.
+static const CGFloat kMLPosterAspect = 1.5f;
+static const CGFloat kMLPosterRadius = 14.0f;
+static const CGFloat kMLPosterTitleGap = 8.0f;
+static const CGFloat kMLPosterMaxAXHeight = 260.0f;
+static UIFont* mlAppTitleFont(CGFloat tileWidth, UIContentSizeCategory category) {
+    UIContentSizeCategory cat = category.length > 0 ? category : UIContentSizeCategoryLarge;
+    // Narrow tiles keep the Footnote label so words like "Cyberpunk" are not
+    // broken mid-word by a 17pt Headline font.
+    MoonArcTextStyle style = tileWidth < 112.0f ? MoonArcTextStyleFootnote : MoonArcTextStyleHeadline;
+    return MoonArcFontForStyleWithWeightInCategory(style, UIFontWeightSemibold, cat);
 }
 #endif
 
@@ -506,6 +527,53 @@ static inline UIColor* mlAppBorderColor(void) {
     return kMLDerivedToneCount;
 }
 
+#if !TARGET_OS_TV
++ (CGFloat)preferredTileHeightForWidth:(CGFloat)width contentSizeCategory:(UIContentSizeCategory)category {
+    UIContentSizeCategory cat = category.length > 0 ? category : UIContentSizeCategoryLarge;
+    UIFont* font = mlAppTitleFont(width, cat);
+    CGFloat posterH = floor(width * kMLPosterAspect);
+    if (UIContentSizeCategoryIsAccessibilityCategory(cat)) {
+        // One wide column at accessibility sizes: cap the poster, keep the title readable.
+        posterH = MIN(posterH, kMLPosterMaxAXHeight);
+    }
+    return posterH + kMLPosterTitleGap + ceil(font.lineHeight) * 2.0 + 2.0;
+}
+
+// Only the special tiles keep a glyph on their generated cover; every other
+// app shows its initials.
+- (NSString*)mlCoverSymbolName {
+    if (_app.isRemoteInput || MoonArcIsRemoteInputUUID(_app.uuid)) {
+        return @"keyboard";
+    }
+    NSString* name = _app.displayName ?: _app.name;
+    if ([[name lowercaseString] containsString:@"desktop"]) {
+        return [UIAppView derivedSymbolNameForAppName:name] ?: @"desktopcomputer";
+    }
+    return nil;
+}
+
+- (CGRect)mlPosterRectForSize:(CGSize)size {
+    CGFloat titleBlock = 0.0;
+    if (_appLabel != nil) {
+        titleBlock = kMLPosterTitleGap + ceil(_appLabel.font.lineHeight) * 2.0 + 2.0;
+    }
+    CGFloat maxH = MAX(24.0, size.height - titleBlock);
+    CGFloat posterW = MIN(size.width, floor(maxH / kMLPosterAspect));
+    CGFloat posterH = MIN(maxH, floor(posterW * kMLPosterAspect));
+    if (posterW >= size.width - 1.0) {
+        posterW = size.width;
+    }
+    return CGRectMake(0.0, 0.0, MAX(1.0, posterW), MAX(1.0, posterH));
+}
+
+- (void)mlApplyPosterBorder {
+    BOOL highContrast = MoonArcHighContrastForTraitCollection(self.traitCollection);
+    // Hairline so light box art keeps its edge on a light background.
+    _appImage.layer.borderWidth = highContrast ? 1.0f : 0.5f;
+    _appImage.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
+}
+#endif
+
 #pragma mark - Lifecycle
 
 - (id) initWithApp:(TemporaryApp*)app cache:(NSCache*)cache andCallback:(id<AppCallback>)callback {
@@ -549,7 +617,7 @@ static inline UIColor* mlAppBorderColor(void) {
     _placeholderIcon.hidden = YES;
     [self addSubview:_placeholderIcon];
 
-    // Favorite star badge, top-left (visible on box art and derived tiles).
+    // Favorite star badge, top-trailing over the poster, on a dark translucent backing.
     _favoriteBadgeView = [[UIView alloc] initWithFrame:CGRectZero];
     _favoriteBadgeView.backgroundColor = MoonArcColorForToken(MoonArcColorTokenOverlayBackground);
     _favoriteBadgeView.layer.cornerRadius = MoonArcThemeCornerRadius(11.0f);
@@ -623,12 +691,18 @@ static inline UIColor* mlAppBorderColor(void) {
     // but we want it unrasterized for tvOS where it must be scaled.
     self.layer.shouldRasterize = YES;
     self.layer.rasterizationScale = [UIScreen mainScreen].scale;
-    self.layer.cornerRadius = MoonArcThemeCornerRadius(MoonArcRadiusSmall);
+    // The tile itself is not a card any more: the poster carries the shape and
+    // the title sits below it on the screen background. The tile border is
+    // only used for the controller / keyboard focus ring.
+    self.layer.cornerRadius = MoonArcThemeCornerRadius(kMLPosterRadius);
     self.layer.cornerCurve = kCACornerCurveContinuous;
-    self.clipsToBounds = YES;
-    self.backgroundColor = mlAppCardColor();
-    self.layer.borderWidth = 0.5;
-    self.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
+    self.clipsToBounds = NO;
+    self.backgroundColor = MoonArcColorForToken(MoonArcColorTokenBackground);
+    self.layer.borderWidth = 0.0;
+    self.layer.borderColor = [UIColor clearColor].CGColor;
+    _appImage.layer.cornerRadius = MoonArcThemeCornerRadius(kMLPosterRadius);
+    _appImage.layer.cornerCurve = kCACornerCurveContinuous;
+    [self mlApplyPosterBorder];
     self.focusEffect = [UIFocusHaloEffect effectWithRoundedRect:self.bounds
                                                   cornerRadius:self.layer.cornerRadius
                                                          curve:kCACornerCurveContinuous];
@@ -748,21 +822,23 @@ static inline UIColor* mlAppBorderColor(void) {
 
 - (void)setFocusHighlighted:(BOOL)focused {
 #if !TARGET_OS_TV
+    _focusHighlighted = focused;
     MoonArcAnimateLayerChanges(^{
         if (focused) {
             self.layer.borderWidth = MoonArcFocusBorderWidthForTraitCollection(self.traitCollection);
             self.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenAccent, self.traitCollection) CGColor];
         } else {
-            self.layer.borderWidth = MoonArcHighContrastForTraitCollection(self.traitCollection) ? 1.0f : 0.5f;
-            self.layer.borderColor = [MoonArcColorForTokenInTraitCollection(MoonArcColorTokenSeparator, self.traitCollection) CGColor];
+            self.layer.borderWidth = 0.0f;
+            self.layer.borderColor = [UIColor clearColor].CGColor;
         }
+        [self mlApplyPosterBorder];
     });
 #endif
 }
 
 - (void)updateDynamicAppearance {
 #if !TARGET_OS_TV
-    [self setFocusHighlighted:(self.layer.borderWidth >= 2.0f)];
+    [self setFocusHighlighted:_focusHighlighted];
 #endif
 }
 
@@ -847,6 +923,9 @@ static inline UIColor* mlAppBorderColor(void) {
     _derivedInitials = nil;
     _derivedToneIndex = 0;
     _showingBoxArt = NO;
+    _showingCoverArt = NO;
+    _coverSymbolName = nil;
+    _coverSize = CGSizeZero;
 #endif
 
     // First check the memory cache
@@ -890,7 +969,7 @@ static inline UIColor* mlAppBorderColor(void) {
 
     BOOL running = [_app.id isEqualToString:_app.host.currentGame];
     if (running) {
-        // Compact "Playing" pill in the top-right corner, iOS-like.
+        // Compact accent "Playing" capsule over the poster's top-leading corner.
 #if TARGET_OS_TV
         _appOverlay = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"Play"]];
         _appOverlay.layer.shadowColor = [UIColor blackColor].CGColor;
@@ -937,6 +1016,7 @@ static inline UIColor* mlAppBorderColor(void) {
     } else if (noAppImage) {
         [_appImage setImage:nil];
         [_appImage setBackgroundColor:mlAppCardColor()];
+#if TARGET_OS_TV
         _appLabel = [[UILabel alloc] init];
         [_appLabel setTextColor:MoonArcColorForToken(MoonArcColorTokenLabel)];
         [_appLabel setText:_app.displayName ?: _app.name];
@@ -947,7 +1027,12 @@ static inline UIColor* mlAppBorderColor(void) {
         [_appLabel setLineBreakMode:NSLineBreakByWordWrapping];
         [_appLabel setNumberOfLines:2];
         [_appLabel setIsAccessibilityElement:NO];
+#endif
 #if !TARGET_OS_TV
+        // No box art: a generated cover (two-colour gradient, arc, initials).
+        // It is rendered once the poster size is known, in -positionSubviews.
+        _showingCoverArt = YES;
+        _coverSymbolName = [[self mlCoverSymbolName] copy];
         BOOL remoteInputApp = _app.isRemoteInput || MoonArcIsRemoteInputUUID(_app.uuid);
         _derivedInitials = [[UIAppView derivedInitialsForAppName:_app.displayName ?: MoonArcLocalized(@"App")] copy];
         _derivedToneIndex = [UIAppView derivedToneIndexForApp:_app];
@@ -962,6 +1047,19 @@ static inline UIColor* mlAppBorderColor(void) {
         _placeholderIcon.hidden = YES;
     }
 
+#if !TARGET_OS_TV
+    // The title always sits below the poster, with or without box art.
+    _appLabel = [[UILabel alloc] init];
+    [_appLabel setTextColor:MoonArcColorForToken(MoonArcColorTokenLabel)];
+    [_appLabel setText:_app.displayName ?: _app.name];
+    [_appLabel setFont:mlAppTitleFont(self.bounds.size.width, self.traitCollection.preferredContentSizeCategory)];
+    [_appLabel setAdjustsFontForContentSizeCategory:NO];
+    [_appLabel setTextAlignment:NSTextAlignmentNatural];
+    [_appLabel setLineBreakMode:NSLineBreakByTruncatingTail];
+    [_appLabel setNumberOfLines:2];
+    [_appLabel setIsAccessibilityElement:NO];
+#endif
+
     [self positionSubviews];
 
 #if TARGET_OS_TV
@@ -969,7 +1067,9 @@ static inline UIColor* mlAppBorderColor(void) {
     [_appImage.overlayContentView addSubview:_appOverlay];
 #else
     if (_derivedIconView != nil) {
-        [self addSubview:_derivedIconView];
+        // Neutral monogram kept under the poster: the generated cover drawn
+        // in the poster replaces it visually.
+        [self insertSubview:_derivedIconView belowSubview:_appImage];
     }
     if (_appLabel != nil) {
         [self addSubview:_appLabel];
@@ -994,6 +1094,7 @@ static inline UIColor* mlAppBorderColor(void) {
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+#if TARGET_OS_TV
     if (!CGRectEqualToRect(_appImage.frame, self.bounds)) {
         _appImage.frame = self.bounds;
     }
@@ -1006,11 +1107,18 @@ static inline UIColor* mlAppBorderColor(void) {
         _appLabel.font = MoonArcFontForStyleWithWeightInCategory(labelStyle, UIFontWeightSemibold, category);
         _appLabel.numberOfLines = 2;
     }
+#else
+    if (_appLabel != nil) {
+        _appLabel.font = mlAppTitleFont(self.bounds.size.width, self.traitCollection.preferredContentSizeCategory);
+        _appLabel.numberOfLines = 2;
+    }
+#endif
     [self positionSubviews];
 #if TARGET_OS_TV
     CGFloat maxRadius = MIN(20.0, MAX(10.0, self.bounds.size.height * 0.16f));
 #else
-    CGFloat maxRadius = MoonArcThemeCornerRadius(MoonArcRadiusSmall);
+    CGFloat maxRadius = MoonArcThemeCornerRadius(kMLPosterRadius);
+    _appImage.layer.cornerRadius = maxRadius;
 #endif
     self.layer.cornerRadius = maxRadius;
 #if !TARGET_OS_TV
@@ -1041,71 +1149,69 @@ static inline UIColor* mlAppBorderColor(void) {
         _appOverlay.center = CGPointMake(frameSize.width / 2, padding + _appOverlay.frame.size.height / 2);
     }
 #else
+    (void)padding;
+    (void)center;
+    // Poster on top (portrait 2:3), title below it.
+    CGRect poster = [self mlPosterRectForSize:frameSize];
+    if (!CGRectEqualToRect(_appImage.frame, poster)) {
+        _appImage.frame = poster;
+    }
+    if (_showingCoverArt && poster.size.width >= 8.0 && poster.size.height >= 8.0 &&
+        (fabs(_coverSize.width - poster.size.width) > 0.5 || fabs(_coverSize.height - poster.size.height) > 0.5)) {
+        _coverSize = poster.size;
+        _appImage.image = MoonArcCoverArtImage(_app.displayName ?: _app.name, _coverSymbolName, poster.size);
+    }
     if (_skeletonView != nil) {
-        _skeletonView.frame = self.bounds;
+        _skeletonView.frame = poster;
+        _skeletonView.layer.cornerRadius = MoonArcThemeCornerRadius(kMLPosterRadius);
+        _skeletonView.layer.cornerCurve = kCACornerCurveContinuous;
+        _skeletonView.clipsToBounds = YES;
         [self bringSubviewToFront:_skeletonView];
     }
     if (_appLabel != nil) {
-        CGFloat pad = 12.0;
-        CGFloat maxW = MAX(20.0, frameSize.width - pad * 2.0);
-        BOOL ax = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
-        CGSize fit = [_appLabel sizeThatFits:CGSizeMake(maxW, frameSize.height)];
-        CGFloat measuredH = ceil(fit.height);
-        CGFloat labelH = MIN(measuredH, floor(frameSize.height * (ax ? 0.74 : 0.56)));
-        CGFloat labelY = frameSize.height - pad - labelH;
-        _appLabel.frame = CGRectMake(pad, labelY, maxW, labelH);
-        BOOL hasFavorite = _favoriteBadgeView != nil && !_favoriteBadgeView.hidden;
-        BOOL hasRemote = _remoteInputBadgeView != nil && !_remoteInputBadgeView.hidden;
-        BOOL hasRunning = _appOverlay != nil;
-        BOOL hasTopBadges = hasRunning || hasFavorite || hasRemote;
-        CGFloat iconTop = hasTopBadges ? 32.0 : 12.0;
-        if (hasRemote) {
-            // The Input Only pill moves to a second row when the top row is
-            // already used by the favorite badge or a compact Playing badge.
-            iconTop = (hasFavorite || hasRunning) ? 60.0 : 36.0;
-        }
-        iconTop = MIN(iconTop, MAX(12.0, labelY - 8.0 - 24.0));
-        if (_derivedIconView != nil) {
-            CGFloat available = MAX(24.0, labelY - 8.0 - iconTop);
-            CGFloat maxIcon = MIN(76.0, MAX(48.0, frameSize.width * 0.50));
-            CGFloat iconSize = MAX(18.0, MIN(maxIcon, available));
-            _derivedIconView.hidden = NO;
-            _derivedIconView.frame = CGRectMake(floor((frameSize.width - iconSize) / 2.0),
-                                                iconTop + MAX(0.0, floor((available - iconSize) / 2.0)),
-                                                iconSize, iconSize);
-            [_derivedIconView setNeedsLayout];
-            [_derivedIconView layoutIfNeeded];
-        }
-        _placeholderIcon.hidden = YES;
-    } else {
-        if (_derivedIconView != nil) {
-            _derivedIconView.hidden = YES;
-        }
-        _placeholderIcon.hidden = YES;
+        CGFloat labelW = MAX(20.0, frameSize.width - 4.0);
+        CGFloat maxLabelH = ceil(_appLabel.font.lineHeight) * 2.0 + 2.0;
+        CGSize fit = [_appLabel sizeThatFits:CGSizeMake(labelW, maxLabelH)];
+        CGFloat labelH = MIN(ceil(fit.height), maxLabelH);
+        _appLabel.frame = CGRectMake(2.0, CGRectGetMaxY(poster) + kMLPosterTitleGap, labelW, labelH);
     }
+    if (_derivedIconView != nil) {
+        // Stays under the poster (see -updateAppImage).
+        CGFloat iconSize = MAX(24.0, MIN(76.0, floor(poster.size.width * 0.5)));
+        _derivedIconView.hidden = NO;
+        _derivedIconView.alpha = 0.0;
+        _derivedIconView.frame = CGRectMake(floor((poster.size.width - iconSize) / 2.0),
+                                            floor((poster.size.height - iconSize) / 2.0),
+                                            iconSize, iconSize);
+        [_derivedIconView setNeedsLayout];
+        [_derivedIconView layoutIfNeeded];
+    }
+    _placeholderIcon.hidden = YES;
 
+    // Overlays sit on the poster: "Playing" top-leading, favourite star
+    // top-trailing, the Input Only pill under the top row.
     BOOL remoteBadgeVisible = _remoteInputBadgeView != nil && !_remoteInputBadgeView.hidden;
     if (_appOverlay != nil) {
         CGFloat badgeH = 22.0;
         CGFloat iconSize = 9.0;
         if (_runningBadgeLabel != nil) {
             CGSize textSize = [_runningBadgeLabel sizeThatFits:CGSizeMake(120.0, badgeH)];
-            // Remote Input tiles already carry a wide pill; use the compact
-            // play circle so the two badges never collide.
-            BOOL compact = frameSize.width < 100.0 || textSize.width <= 0.0 || remoteBadgeVisible;
+            BOOL favoriteVisible = _favoriteBadgeView != nil && !_favoriteBadgeView.hidden;
+            CGFloat pad = 7.0;
+            CGFloat gap = 2.0;
+            CGFloat badgeW = ceil(pad + iconSize + gap + textSize.width + pad);
+            // Leave room for the favourite star on the same row.
+            CGFloat rowW = poster.size.width - 16.0 - (favoriteVisible ? 28.0 : 0.0);
+            BOOL compact = poster.size.width < 100.0 || textSize.width <= 0.0 || badgeW > rowW;
             if (compact) {
                 CGFloat compactSize = 20.0;
-                _appOverlay.frame = CGRectMake(frameSize.width - 8.0 - compactSize, 8.0, compactSize, compactSize);
+                _appOverlay.frame = CGRectMake(8.0, 8.0, compactSize, compactSize);
                 _appOverlay.layer.cornerRadius = compactSize / 2.0;
                 _runningBadgeLabel.hidden = YES;
                 _runningBadgeIconView.hidden = NO;
                 _runningBadgeIconView.frame = CGRectMake((compactSize - 8.0) / 2.0, (compactSize - 8.0) / 2.0, 8.0, 8.0);
             } else {
-                CGFloat pad = 7.0;
-                CGFloat gap = 2.0;
-                CGFloat badgeW = ceil(pad + iconSize + gap + textSize.width + pad);
-                badgeW = MIN(badgeW, MAX(24.0, frameSize.width - 16.0));
-                _appOverlay.frame = CGRectMake(frameSize.width - 8.0 - badgeW, 8.0, badgeW, badgeH);
+                _appOverlay.frame = CGRectMake(8.0, 8.0, badgeW, badgeH);
                 _appOverlay.layer.cornerRadius = badgeH / 2.0;
                 _runningBadgeLabel.hidden = NO;
                 _runningBadgeIconView.hidden = NO;
@@ -1119,7 +1225,7 @@ static inline UIColor* mlAppBorderColor(void) {
         }
     }
     if (_favoriteBadgeView != nil) {
-        _favoriteBadgeView.frame = CGRectMake(8.0, 8.0, 22.0, 22.0);
+        _favoriteBadgeView.frame = CGRectMake(MAX(8.0, poster.size.width - 8.0 - 22.0), 8.0, 22.0, 22.0);
         _favoriteBadgeView.layer.cornerRadius = 11.0;
         _favoriteIconView.frame = CGRectMake(5.0, 5.0, 12.0, 12.0);
         if (_favoriteBadgeView.superview == self) {
@@ -1133,8 +1239,8 @@ static inline UIColor* mlAppBorderColor(void) {
         CGFloat iconSize = 10.0;
         CGFloat pad = 6.0;
         CGFloat gap = 3.0;
-        CGSize textSize = [_remoteInputBadgeLabel sizeThatFits:CGSizeMake(MAX(20.0, frameSize.width - 16.0 - pad * 2.0 - iconSize - gap), badgeH)];
-        CGFloat maxW = MAX(42.0, frameSize.width - 16.0);
+        CGSize textSize = [_remoteInputBadgeLabel sizeThatFits:CGSizeMake(MAX(20.0, poster.size.width - 16.0 - pad * 2.0 - iconSize - gap), badgeH)];
+        CGFloat maxW = MAX(42.0, poster.size.width - 16.0);
         CGFloat badgeW = MIN(maxW, ceil(pad + iconSize + gap + textSize.width + pad));
         CGFloat badgeY = (hasFavorite || hasRunning) ? 34.0 : 8.0;
         _remoteInputBadgeView.frame = CGRectMake(8.0, badgeY, badgeW, badgeH);
@@ -1146,6 +1252,7 @@ static inline UIColor* mlAppBorderColor(void) {
             [self bringSubviewToFront:_remoteInputBadgeView];
         }
     }
+    (void)remoteBadgeVisible;
 #endif
 }
 

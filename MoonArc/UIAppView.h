@@ -57,6 +57,8 @@
 #if !TARGET_OS_TV
 /// A14.2 — force the loading skeleton while box art retrieval is pending.
 - (void) setBoxArtLoading:(BOOL)loading;
+/// Height of a poster tile (2:3 poster + two-line title below it) for a tile width.
++ (CGFloat) preferredTileHeightForWidth:(CGFloat)width contentSizeCategory:(nullable UIContentSizeCategory)category;
 #endif
 
 /// Stable monogram + deterministic tone helpers (shared with list cells and selftests).

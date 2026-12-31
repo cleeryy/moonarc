@@ -576,8 +576,8 @@ struct ConnectingView: View {
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
             VStack(spacing: 14) {
-                AppArtworkView(app: app, index: 0, cornerRadius: 16, prominent: true)
-                    .frame(width: 72, height: 72)
+                AppArtworkView(app: app, index: 0, cornerRadius: 12, prominent: true)
+                    .frame(width: 84, height: 126)
                     .shadow(color: Color.black.opacity(0.35), radius: 12, x: 0, y: 6)
                 VStack(spacing: 4) {
                     Text(session.request.appName)
@@ -775,7 +775,7 @@ struct StreamOverlayView: View {
                 HStack(spacing: 7) {
                     Image(systemName: item.2)
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(theme.accent)
+                        .foregroundStyle(theme.secondaryLabel)
                         .frame(width: 16)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(session.strings.t(item.0))

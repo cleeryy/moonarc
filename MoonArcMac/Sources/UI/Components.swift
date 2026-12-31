@@ -2,8 +2,8 @@
 //  Components.swift
 //  MoonArc for macOS
 //
-//  Standard macOS-style controls: bordered buttons, icon buttons, badges,
-//  segmented pickers, switches and app artwork tiles.
+//  Controls and identity pieces: buttons, badges, segmented pickers, switches,
+//  the brand mark, the arc ring around PC avatars and generated cover art.
 //
 
 import SwiftUI
@@ -128,9 +128,9 @@ struct BrandMark: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.23, style: .continuous)
-                .fill(LinearGradient(colors: [Color(hex: 0x2F9BFF), Color(hex: 0x0071E3)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .fill(LinearGradient(colors: MoonBrand.moonrise,
+                                     startPoint: .bottomLeading, endPoint: .topTrailing))
             Image(systemName: "moon.fill")
                 .font(.system(size: size * 0.46, weight: .semibold))
                 .foregroundStyle(Color.white)
@@ -203,7 +203,7 @@ struct HostAvatarView: View {
     private var symbol: String { host.customSymbol?.nonEmptyTrimmed ?? "desktopcomputer" }
 
     var body: some View {
-        let radius = size * 0.24
+        let radius = size * 0.28
         ZStack {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(theme.fill)
@@ -212,12 +212,65 @@ struct HostAvatarView: View {
                     .font(.system(size: size * 0.48))
             } else {
                 Image(systemName: symbol)
-                    .font(.system(size: size * 0.42, weight: .medium))
-                    .foregroundStyle(theme.accent)
+                    .font(.system(size: size * 0.44, weight: .medium))
+                    .foregroundStyle(theme.label)
             }
         }
         .frame(width: size, height: size)
-        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(theme.cardBorder, lineWidth: 1))
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Arc ring
+
+/// The MoonArc signature: a thin ring that starts bottom-left and sweeps
+/// clockwise. The neutral track is always drawn; when the PC is online the
+/// swept part uses the moonrise gradient and its length encodes latency.
+struct ArcRing: View {
+    var online: Bool
+    var latencyMs: Int? = nil
+    var lineWidth: CGFloat = 2.5
+
+    @Environment(\.moonTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var sweep: Double {
+        online ? MoonBrand.arcSweep(latencyMs: latencyMs) : 0
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(theme.label.opacity(theme.highContrast ? 0.28 : 0.14), lineWidth: lineWidth)
+            if online {
+                // Drawn from 3 o'clock, then rotated so it starts bottom-left.
+                // The gradient is declared in the unrotated space: trailing ->
+                // leading becomes bottom-left -> top-right once rotated.
+                Circle()
+                    .trim(from: 0, to: CGFloat(sweep))
+                    .stroke(LinearGradient(colors: MoonBrand.moonrise, startPoint: .trailing, endPoint: .leading),
+                            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(135))
+                    .animation(reduceMotion || theme.reduceMotion ? nil : .easeOut(duration: 0.5), value: sweep)
+            }
+        }
+        .padding(lineWidth / 2)
+        .accessibilityHidden(true)
+    }
+}
+
+/// PC avatar inside its arc ring. `size` is the outer diameter of the ring.
+struct RingedHostAvatar: View {
+    let host: Host
+    var size: CGFloat = 52
+
+    var body: some View {
+        let lineWidth = max(2, size * 0.05)
+        ZStack {
+            ArcRing(online: host.online, latencyMs: host.latencyMs, lineWidth: lineWidth)
+            HostAvatarView(host: host, size: size * 0.64)
+        }
+        .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 }
@@ -365,104 +418,96 @@ struct ToastView: View {
 // MARK: - App artwork
 
 enum AppArtwork {
-    private static let symbolMap: [(keys: [String], symbol: String)] = [
+    /// Tools rather than titles: their symbol says more than initials would.
+    private static let utilitySymbols: [(keys: [String], symbol: String)] = [
         (["remote input", "remote desktop"], "keyboard.fill"),
         (["terminate"], "power"),
-        (["cyberpunk"], "bolt.fill"),
-        (["baldur", "gate"], "shield.lefthalf.filled"),
-        (["hollow"], "moon.fill"),
-        (["stardew", "valley", "farm"], "leaf.fill"),
-        (["hades"], "flame.fill"),
         (["steam"], "gamecontroller.fill"),
-        (["celeste"], "mountain.2.fill"),
-        (["it takes two"], "person.2.fill"),
         (["desktop"], "menubar.dock.rectangle"),
         (["playnite"], "square.stack.3d.up.fill"),
-        (["retroarch", "retro"], "arcade.stick.console.fill"),
-        (["terraria"], "tree.fill"),
-        (["moonlight", "moonrise"], "moon"),
-        (["emulator"], "arcade.stick"),
-        (["minecraft", "craft"], "cube.fill"),
-        (["racing", "forza"], "car.fill"),
-        (["elden", "ring"], "crown.fill"),
-        (["music", "spotify"], "music.note"),
-        (["paint", "art"], "paintpalette.fill"),
+        (["retroarch", "emulator"], "arcade.stick.console.fill")
     ]
 
-    private static let genericSymbols = ["gamecontroller.fill", "play.square.fill", "app.fill", "cube.fill", "star.fill", "bolt.fill", "paintpalette.fill", "music.note"]
-
-    static func symbol(for app: RemoteApp) -> String {
+    /// Symbol drawn on generated cover art, or nil when the initials are used.
+    static func coverSymbol(for app: RemoteApp) -> String? {
         if app.kind == .remoteInput { return "keyboard.fill" }
         if app.kind == .terminate { return "power" }
         let lower = app.name.lowercased()
-        for entry in symbolMap where entry.keys.contains(where: { lower.contains($0) }) {
+        for entry in utilitySymbols where entry.keys.contains(where: { lower.contains($0) }) {
             return entry.symbol
         }
-        return genericSymbols[abs(app.name.hashValue % genericSymbols.count)]
-    }
-
-    static func monogram(for app: RemoteApp) -> String {
-        let words = app.name.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == ":" }).map(String.init)
-        if words.count >= 2 {
-            return words.prefix(2).compactMap { $0.first }.map { String($0).uppercased() }.joined()
-        }
-        return String(app.name.prefix(2)).uppercased()
-    }
-
-    static func hasPictorialSymbol(for app: RemoteApp) -> Bool {
-        if app.kind != .normal { return true }
-        let lower = app.name.lowercased()
-        return symbolMap.contains { entry in
-            entry.keys.contains(where: { lower.contains($0) })
-        }
+        return nil
     }
 }
 
-/// Uniform neutral tile with an accent-tinted glyph or monogram. `prominent`
-/// switches to a filled accent tile with a white glyph (stream badges, hero art).
-struct AppArtworkView: View {
-    let app: RemoteApp
-    var index: Int = 0
-    var cornerRadius: CGFloat = 16
-    var prominent: Bool = false
-
-    @Environment(\.moonTheme) private var theme
-
-    private var glyphTint: Color {
-        if prominent { return .white }
-        if app.kind == .terminate { return theme.danger }
-        return theme.accent
-    }
-
-    private var tileFill: Color {
-        if prominent { return theme.accentFill }
-        return theme.isDark ? theme.cardBackground.opacity(0.62) : Color.white.opacity(0.72)
-    }
+/// Generated poster for an app without box art: a two-colour diagonal
+/// gradient picked from the name, one thin arc and the initials (or a symbol)
+/// set bottom-leading in white.
+struct CoverArt: View {
+    let name: String
+    var symbol: String? = nil
+    var cornerRadius: CGFloat = 12
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
-            ZStack {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(tileFill)
-                if AppArtwork.hasPictorialSymbol(for: app) {
-                    Image(systemName: AppArtwork.symbol(for: app))
-                        .font(.system(size: min(w, h) * 0.40, weight: .medium))
-                        .foregroundStyle(glyphTint)
-                } else {
-                    Text(AppArtwork.monogram(for: app))
-                        .font(.system(size: min(w, h) * 0.32, weight: .bold, design: .rounded))
-                        .foregroundStyle(glyphTint)
+            let side = min(w, h)
+            let pair = MoonBrand.coverPair(for: name)
+            let arcRadius = side * 0.78
+            let discRadius = arcRadius * 0.62
+            let center = CGPoint(x: w * 0.92, y: h * 0.96)
+            let inset = max(4, side * 0.10)
+            let portrait = h > w * 1.15
+            ZStack(alignment: .bottomLeading) {
+                LinearGradient(colors: [Color(hex: pair.top), Color(hex: pair.bottom)],
+                               startPoint: .topTrailing, endPoint: .bottomLeading)
+                Circle()
+                    .fill(Color.white.opacity(0.07))
+                    .frame(width: discRadius * 2, height: discRadius * 2)
+                    .position(x: center.x, y: center.y)
+                Circle()
+                    .stroke(Color.white.opacity(0.22), lineWidth: max(1, side * 0.01))
+                    .frame(width: arcRadius * 2, height: arcRadius * 2)
+                    .position(x: center.x, y: center.y)
+                Group {
+                    if let symbol = symbol {
+                        Image(systemName: symbol)
+                            .font(.system(size: side * (portrait ? 0.26 : 0.40), weight: .bold))
+                    } else {
+                        Text(MoonBrand.initials(for: name))
+                            .font(.system(size: side * (portrait ? 0.30 : 0.38), weight: .heavy, design: .rounded))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                    }
                 }
+                .foregroundStyle(Color.white)
+                .padding(.leading, inset)
+                .padding(.bottom, inset * 0.8)
             }
             .frame(width: w, height: h)
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(prominent ? Color.white.opacity(0.14) : theme.cardBorder, lineWidth: 1)
-            )
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Artwork for an app. The macOS model carries no box art yet, so this is
+/// always the generated cover; `index` and `prominent` are kept for call sites.
+struct AppArtworkView: View {
+    let app: RemoteApp
+    var index: Int = 0
+    var cornerRadius: CGFloat = 12
+    var prominent: Bool = false
+
+    @Environment(\.moonTheme) private var theme
+
+    var body: some View {
+        CoverArt(name: app.name, symbol: AppArtwork.coverSymbol(for: app), cornerRadius: cornerRadius)
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(theme.isDark || prominent ? 0.10 : 0), lineWidth: 1)
+            )
     }
 }
 

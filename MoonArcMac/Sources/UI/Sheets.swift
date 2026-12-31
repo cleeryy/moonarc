@@ -175,7 +175,7 @@ struct AddHostSheet: View {
                                 RoundedRectangle(cornerRadius: 7, style: .continuous).fill(theme.fill).frame(width: 28, height: 28)
                                 Image(systemName: "desktopcomputer")
                                     .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(theme.accent)
+                                    .foregroundStyle(theme.label)
                             }
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(item.name)
@@ -597,7 +597,7 @@ struct CustomizeHostSheet: View {
 
                 // Live preview
                 HStack(spacing: 11) {
-                    HostAvatarView(host: previewHost, size: 48)
+                    RingedHostAvatar(host: previewHost, size: 56)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(previewHost.displayName)
                             .font(.system(size: 15, weight: .semibold, design: theme.typography.design))

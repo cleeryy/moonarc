@@ -2,8 +2,9 @@
 //  Theme.swift
 //  MoonArc for macOS
 //
-//  Apple HIG design tokens: system-like light/dark surfaces, one accent color,
-//  semantic text colors and SF Rounded typography by default.
+//  Design tokens: neutral light/dark surfaces, one indigo accent, semantic
+//  text colors, SF Rounded typography by default, and the MoonArc identity
+//  values (moonrise gradient, cover-art palette, arc-ring sweep).
 //
 
 import SwiftUI
@@ -146,13 +147,13 @@ enum ThemeTables {
         (0x1D1D1F, 1),          // label
         (0x636366, 1),          // secondaryLabel
         (0x8A8A8E, 1),          // tertiaryLabel
-        (0x0063D1, 1),          // accent
-        (0x0071E3, 1),          // accentFill
+        (0x4F4BE6, 1),          // accent
+        (0x4F4BE6, 1),          // accentFill
         (0xFFFFFF, 1),          // onAccent
         (0x787880, 0.14),       // fill
         (0x787880, 0.24),       // fillStrong
         (0xFFFFFF, 1),          // selectedSegment
-        (0x1F8A3B, 1),          // success
+        (0x197A33, 1),          // success (AA as text on window and card)
         (0xA95400, 1),          // warning
         (0xD70015, 1),          // danger
         (0x000000, 0.35)        // scrim
@@ -166,8 +167,8 @@ enum ThemeTables {
         (0x000000, 1),
         (0x3A3A3C, 1),
         (0x545458, 1),
-        (0x004FA8, 1),
-        (0x0059C8, 1),
+        (0x3730A3, 1),
+        (0x3730A3, 1),
         (0xFFFFFF, 1),
         (0x787880, 0.20),
         (0x787880, 0.32),
@@ -186,8 +187,8 @@ enum ThemeTables {
         (0xF5F5F7, 1),          // label
         (0xA1A1A6, 1),          // secondaryLabel
         (0x7C7C82, 1),          // tertiaryLabel
-        (0x4DA0FF, 1),          // accent
-        (0x0B6BE8, 1),          // accentFill
+        (0x9DA1FF, 1),          // accent
+        (0x5B5FEF, 1),          // accentFill
         (0xFFFFFF, 1),          // onAccent
         (0x787880, 0.32),       // fill
         (0x787880, 0.46),       // fillStrong
@@ -206,8 +207,8 @@ enum ThemeTables {
         (0xFFFFFF, 1),
         (0xD9D9DE, 1),
         (0xB5B5BB, 1),
-        (0x82BCFF, 1),
-        (0x0E66DB, 1),
+        (0xC3C6FF, 1),
+        (0x4A4EDB, 1),
         (0xFFFFFF, 1),
         (0x787880, 0.42),
         (0x787880, 0.58),
@@ -221,6 +222,66 @@ enum ThemeTables {
     static func tokens(isDark: Bool, highContrast: Bool) -> [RGBA] {
         if isDark { return highContrast ? darkHighContrast : dark }
         return highContrast ? lightHighContrast : light
+    }
+}
+
+// MARK: - Brand identity
+
+/// Identity values shared with the iOS and tvOS apps. Pure data and math so
+/// the views in Components.swift stay thin.
+enum MoonBrand {
+    /// Moonrise gradient stops: indigo -> violet -> warm peach-orange.
+    static let moonriseHexes: [UInt32] = [0x5B5FEF, 0xA070FF, 0xFFB08A]
+
+    static var moonrise: [Color] { moonriseHexes.map { Color(hex: $0) } }
+
+    /// Cover-art colour pairs: (top-trailing, bottom-leading).
+    static let coverPairs: [(top: UInt32, bottom: UInt32)] = [
+        (top: 0x5B5FEF, bottom: 0x2B1F7A),
+        (top: 0x9B6CFF, bottom: 0x3A1C8C),
+        (top: 0xE0569B, bottom: 0x6A1B5E),
+        (top: 0xFF8A5C, bottom: 0x9C2F3F),
+        (top: 0xE9A23B, bottom: 0x8A4A12),
+        (top: 0x2FB58A, bottom: 0x0E5A55),
+        (top: 0x2AA7C9, bottom: 0x144A8A),
+        (top: 0x4C8DFF, bottom: 0x1E2F8F),
+        (top: 0x7C8AA5, bottom: 0x2B3447),
+        (top: 0xC46BD8, bottom: 0x4B2A91)
+    ]
+
+    /// FNV-1a 32-bit hash of the lowercased UTF-8 name.
+    static func fnv1a(_ name: String) -> UInt32 {
+        var hash: UInt32 = 2166136261
+        for byte in name.lowercased().utf8 {
+            hash ^= UInt32(byte)
+            hash = hash &* 16777619
+        }
+        return hash
+    }
+
+    static func coverIndex(for name: String) -> Int {
+        Int(fnv1a(name) % UInt32(coverPairs.count))
+    }
+
+    static func coverPair(for name: String) -> (top: UInt32, bottom: UInt32) {
+        coverPairs[coverIndex(for: name)]
+    }
+
+    /// Initials for generated cover art: first letters of the first two words,
+    /// uppercased; a single letter when the name is one word.
+    static func initials(for name: String) -> String {
+        let words = name.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" })
+        let letters = words.prefix(2).compactMap { $0.first }.map { String($0).uppercased() }
+        return letters.joined()
+    }
+
+    /// Arc-ring sweep (0...1) for a latency: full at <= 10 ms, a quarter at
+    /// >= 120 ms, linear in between, 0.6 when the latency is unknown.
+    static func arcSweep(latencyMs: Int?) -> Double {
+        guard let latency = latencyMs else { return 0.6 }
+        if latency <= 10 { return 1.0 }
+        if latency >= 120 { return 0.25 }
+        return 1.0 - 0.75 * (Double(latency - 10) / 110.0)
     }
 }
 

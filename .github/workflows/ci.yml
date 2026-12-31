@@ -6,10 +6,16 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      screenshots:
+        description: 'Preview screenshots to capture (any of: ios tv mac). Empty = builds only.'
+        required: false
+        default: ''
 
 jobs:
   build-ios:
     name: Build iOS simulator
+    if: github.event_name != 'workflow_dispatch' || inputs.screenshots == ''
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +38,7 @@ jobs:
 
   build-tvos:
     name: Build tvOS
+    if: github.event_name != 'workflow_dispatch' || inputs.screenshots == ''
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +61,7 @@ jobs:
 
   build-macos:
     name: Build macOS
+    if: github.event_name != 'workflow_dispatch' || inputs.screenshots == ''
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,3 +79,24 @@ jobs:
         run: |
           xcodebuild -project MoonArcMac.xcodeproj -scheme MoonArcMac -configuration Release \
             -derivedDataPath build-mac CODE_SIGNING_ALLOWED=NO build
+
+  screenshots:
+    name: Preview screenshots
+    if: github.event_name == 'workflow_dispatch' && inputs.screenshots != ''
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Download prebuilt dependencies
+        run: python3 setup-deps.py
+      - name: Capture
+        env:
+          PRINT_BASE64: '1'
+          SHOTS: ${{ inputs.screenshots }}
+        run: ./scripts/ci_screenshots.sh $SHOTS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-shots
+          path: preview-shots/*.png
+          if-no-files-found: warn

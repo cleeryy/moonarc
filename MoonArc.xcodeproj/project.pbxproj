@@ -196,6 +196,8 @@
 		A35B000E2F00000100000001 /* MoonArcTVSelfTest.m in Sources */ = {isa = PBXBuildFile; fileRef = A35A000E2F00000100000001 /* MoonArcTVSelfTest.m */; };
 		A40002002F00000100000001 /* MoonArcAppGridComponents.m in Sources */ = {isa = PBXBuildFile; fileRef = A40001002F00000100000001 /* MoonArcAppGridComponents.m */; };
 		A40004002F00000100000001 /* MoonArcHostSheets.m in Sources */ = {isa = PBXBuildFile; fileRef = A40003002F00000100000001 /* MoonArcHostSheets.m */; };
+		A5000300300000010000000A /* MoonArcCoverArt.m in Sources */ = {isa = PBXBuildFile; fileRef = A5000100300000010000000A /* MoonArcCoverArt.m */; };
+		A5000400300000010000000A /* MoonArcCoverArt.m in Sources */ = {isa = PBXBuildFile; fileRef = A5000100300000010000000A /* MoonArcCoverArt.m */; };
 		A40008002F00000100000001 /* MoonArcSelfTestSupport.m in Sources */ = {isa = PBXBuildFile; fileRef = A40007002F00000100000001 /* MoonArcSelfTestSupport.m */; };
 		A4000A002F00000100000001 /* MainFrameViewController+SelfTestsCore.m in Sources */ = {isa = PBXBuildFile; fileRef = A40009002F00000100000001 /* MainFrameViewController+SelfTestsCore.m */; };
 		A4000C002F00000100000001 /* MainFrameViewController+SelfTestsAppearance.m in Sources */ = {isa = PBXBuildFile; fileRef = A4000B002F00000100000001 /* MainFrameViewController+SelfTestsAppearance.m */; };
@@ -507,6 +509,8 @@
 		A40003002F00000100000001 /* MoonArcHostSheets.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcHostSheets.m; sourceTree = "<group>"; };
 		A40005002F00000100000001 /* MainFrameViewController+Internal.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "MainFrameViewController+Internal.h"; sourceTree = "<group>"; };
 		A40006002F00000100000001 /* MoonArcHostSheets.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcHostSheets.h; sourceTree = "<group>"; };
+		A5000100300000010000000A /* MoonArcCoverArt.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcCoverArt.m; sourceTree = "<group>"; };
+		A5000200300000010000000A /* MoonArcCoverArt.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MoonArcCoverArt.h; sourceTree = "<group>"; };
 		A40007002F00000100000001 /* MoonArcSelfTestSupport.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MoonArcSelfTestSupport.m; sourceTree = "<group>"; };
 		A40009002F00000100000001 /* MainFrameViewController+SelfTestsCore.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "MainFrameViewController+SelfTestsCore.m"; sourceTree = "<group>"; };
 		A4000B002F00000100000001 /* MainFrameViewController+SelfTestsAppearance.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "MainFrameViewController+SelfTestsAppearance.m"; sourceTree = "<group>"; };
@@ -806,6 +810,8 @@
 				A40003002F00000100000001 /* MoonArcHostSheets.m */,
 				A40005002F00000100000001 /* MainFrameViewController+Internal.h */,
 				A40006002F00000100000001 /* MoonArcHostSheets.h */,
+				A5000100300000010000000A /* MoonArcCoverArt.m */,
+				A5000200300000010000000A /* MoonArcCoverArt.h */,
 				A40018002F00000100000001 /* SelfTests */,
 				FB89462619F646E200339C8A /* StreamFrameViewController.h */,
 				FB89462719F646E200339C8A /* StreamFrameViewController.m */,
@@ -1215,6 +1221,7 @@
 				FB1A681C213284FB00507771 /* AppCollectionView.m in Sources */,
 				9865DC37213287FE0005B9B9 /* StreamFrameViewController.m in Sources */,
 				9865DC38213287FE0005B9B9 /* LoadingFrameViewController.m in Sources */,
+				A5000400300000010000000A /* MoonArcCoverArt.m in Sources */,
 				FB1A67E32132498A00507771 /* MoonArc.xcdatamodeld in Sources */,
 				FB1A67DE2132460A00507771 /* Utils.m in Sources */,
 				FB1A67E02132460A00507771 /* Logger.m in Sources */,
@@ -1365,6 +1372,7 @@
 				FB9AFD3D1A7E111600872C98 /* AppAssetResponse.m in Sources */,
 				FBD349621A0089F6002D2A60 /* DataManager.m in Sources */,
 				FB4A23B81A9D3637004D2EF2 /* LoadingFrameViewController.m in Sources */,
+				A5000300300000010000000A /* MoonArcCoverArt.m in Sources */,
 				FB9AFD3A1A7E05CE00872C98 /* ServerInfoResponse.m in Sources */,
 				FB89463119F646E200339C8A /* StreamManager.m in Sources */,
 				988FCD41293B091B003050E2 /* KeyboardInputField.m in Sources */,

@@ -1047,9 +1047,9 @@ static NSString* tvHostDetailsMessage(TemporaryHost* host) {
             UIView* card = [[UIView alloc] initWithFrame:CGRectZero];
             card.translatesAutoresizingMaskIntoConstraints = NO;
             card.backgroundColor = [MoonArcColorForToken(MoonArcColorTokenSurface) colorWithAlphaComponent:0.96];
-            card.layer.cornerRadius = 18.0;
+            card.layer.cornerRadius = MoonArcTVCardRadius;
             card.layer.cornerCurve = kCACornerCurveContinuous;
-            card.layer.borderWidth = 1.5;
+            card.layer.borderWidth = 1.0;
             card.layer.borderColor = [MoonArcColorForToken(MoonArcColorTokenSeparator) CGColor];
             [self->_busyOverlay addSubview:card];
             self->_busySpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
