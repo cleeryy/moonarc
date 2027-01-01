@@ -474,7 +474,7 @@ static const CGFloat kTVHostTextGap = 26.0;
     _topBar.backgroundColor = [UIColor clearColor];
     [self.view addSubview:_topBar];
 
-    // Brand mark (the only chrome that carries the moonrise gradient).
+    // Brand mark (blue squircle with the moon glyph).
     UIImageView* logoCircle = MoonArcTVBrandMarkView(64.0);
     [_topBar addSubview:logoCircle];
 

@@ -89,15 +89,18 @@ void MoonArcTVApplyCardFocus(UIView* card, BOOL focused, UITraitCollection* trai
 
 UIImageView* MoonArcTVBrandMarkView(CGFloat side) {
     CGFloat s = MAX(24.0, side);
-    NSArray<UIColor*>* stops = MoonArcMoonriseColors();
-    UIColor* fallback = [MoonArcColorForToken(MoonArcColorTokenAccent) copy];
+    NSArray<UIColor*>* stops = @[
+        [UIColor colorWithRed:(0x2F / 255.0) green:(0x9B / 255.0) blue:(0xFF / 255.0) alpha:1.0],
+        [UIColor colorWithRed:(0x00 / 255.0) green:(0x71 / 255.0) blue:(0xE3 / 255.0) alpha:1.0]
+    ];
+    UIColor* fallback = [stops.firstObject copy];
     UIImage* glyph = MoonArcTVSymbol(@"moon.stars.fill", s * 0.44, UIFontWeightSemibold);
     glyph = [glyph imageWithTintColor:[UIColor whiteColor] renderingMode:UIImageRenderingModeAlwaysOriginal];
     UIGraphicsImageRenderer* renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(s, s)];
     UIImage* image = [renderer imageWithActions:^(UIGraphicsImageRendererContext* context) {
         CGContextRef cg = context.CGContext;
         CGRect bounds = CGRectMake(0.0, 0.0, s, s);
-        [[UIBezierPath bezierPathWithRoundedRect:bounds cornerRadius:s * 0.28] addClip];
+        [[UIBezierPath bezierPathWithRoundedRect:bounds cornerRadius:s * 0.23] addClip];
         CGGradientRef gradient = NULL;
         if (stops.count >= 2) {
             NSMutableArray* cgColors = [NSMutableArray array];
@@ -109,7 +112,7 @@ UIImageView* MoonArcTVBrandMarkView(CGFloat side) {
             CGColorSpaceRelease(space);
         }
         if (gradient != NULL) {
-            CGContextDrawLinearGradient(cg, gradient, CGPointMake(0.0, s), CGPointMake(s, 0.0),
+            CGContextDrawLinearGradient(cg, gradient, CGPointMake(0.0, 0.0), CGPointMake(s, s),
                                         kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
             CGGradientRelease(gradient);
         } else {

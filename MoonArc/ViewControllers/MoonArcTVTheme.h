@@ -37,7 +37,7 @@ FOUNDATION_EXPORT void MoonArcTVApplyFocusLift(UIView* view, BOOL focused, CGFlo
 /// Card focus: neutral fill change plus an accent ring, so focus never relies
 /// on scale alone. Unfocused cards keep a hairline.
 FOUNDATION_EXPORT void MoonArcTVApplyCardFocus(UIView* card, BOOL focused, UITraitCollection* _Nullable traits);
-/// The MoonArc brand mark: a moonrise-gradient squircle with the moon glyph.
+/// The MoonArc brand mark: a blue-gradient squircle with the moon glyph.
 /// The returned view is constrained to `side` x `side`.
 FOUNDATION_EXPORT UIImageView* MoonArcTVBrandMarkView(CGFloat side);
 

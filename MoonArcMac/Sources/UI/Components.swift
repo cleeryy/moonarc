@@ -128,9 +128,9 @@ struct BrandMark: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(LinearGradient(colors: MoonBrand.moonrise,
-                                     startPoint: .bottomLeading, endPoint: .topTrailing))
+            RoundedRectangle(cornerRadius: size * 0.23, style: .continuous)
+                .fill(LinearGradient(colors: [Color(hex: 0x2F9BFF), Color(hex: 0x0071E3)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
             Image(systemName: "moon.fill")
                 .font(.system(size: size * 0.46, weight: .semibold))
                 .foregroundStyle(Color.white)
